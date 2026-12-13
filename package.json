@@ -1,0 +1,76 @@
+{
+  "name": "yifshop",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "packageManager": "pnpm@10.28.1",
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "next typegen && tsc",
+    "test": "vitest run",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "check": "pnpm typecheck && pnpm lint && pnpm test",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "db:seed": "tsx src/db/seed.ts",
+    "db:setup": "tsx scripts/db-setup.ts",
+    "db:start": "docker compose up -d --wait db && tsx scripts/db-setup.ts --seed-if-empty",
+    "db:stop": "docker compose down",
+    "db:reset": "docker compose down -v && docker compose up -d --wait db && tsx scripts/db-setup.ts",
+    "admin": "tsx src/lib/auth/admin/cli.ts",
+    "product": "tsx src/lib/catalog/cli.ts",
+    "quickstart": "tsx scripts/quickstart.ts",
+    "stripe:setup": "tsx scripts/stripe-setup.ts",
+    "launch:check": "tsx scripts/launch-check.ts",
+    "jobs": "tsx --conditions=react-server scripts/jobs.ts"
+  },
+  "dependencies": {
+    "@base-ui/react": "^1.9.0",
+    "@better-auth/drizzle-adapter": "1.7.29",
+    "@better-auth/passkey": "1.7.29",
+    "@stripe/stripe-js": "^10.5.0",
+    "better-auth": "1.7.29",
+    "class-variance-authority": "^0.7.1",
+    "cmdk": "^1.1.1",
+    "cn": "^0.5.2",
+    "drizzle-orm": "^0.45.4",
+    "lucide-react": "^1.91.0",
+    "next": "16.5.0",
+    "postgres": "^3",
+    "qrcode": "^1.5.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "resend": "^6.41.0",
+    "server-only": "^0.0.1",
+    "shadcn": "^4.24.1",
+    "stripe": "^23.2.0",
+    "tw-animate-css": "^1.4.0",
+    "zod": "^4"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2",
+    "@tailwindcss/turbopack": "4.3.3",
+    "@types/node": "^24",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "dotenv": "^18.0.10",
+    "drizzle-kit": "^0.31",
+    "tailwindcss": "4.3.3",
+    "tsx": "^4.23.15",
+    "typescript": "^5",
+    "vitest": "^4"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "sharp"
+    ]
+  }
+}

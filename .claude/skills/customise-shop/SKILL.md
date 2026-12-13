@@ -1,0 +1,62 @@
+---
+name: customise-shop
+description: Change something about this Yifshop shop: its name or details, colours, font, logo, home page, markets and prices, delivery rates, tax, emails, footer links and pages, newsletter, discounts, stock, payment options, or opening checkout. Use for "change the colours", "change the name", "change delivery prices", "edit the home page", "change this text", and similar.
+---
+
+# Change something about the shop
+
+Find the request in the table, change the file it names, and check it the way the last column says. Each row says whether it is a **code** change (commit and deploy it) or an **admin** change (done at `/admin` on the running shop, stored in its database).
+
+Rules that always hold (from `CLAUDE.md`):
+
+- Shop-specific values live only in `src/shop.config.ts`, `src/db/seed.ts`, `public/`, the tokens on `:root` in `src/app/globals.css` and `BRAND` in `src/app/_brand/site.ts`. Read the shop's name and details from `shop`; never type them into a component.
+- Colours are theme tokens (`bg-primary`, `text-muted-foreground`, ...), never raw palette classes.
+- Money is integer minor units (1600 is 16.00).
+- Re-running `pnpm db:seed` on a live shop overwrites its products. On a live shop, change data in `/admin`.
+
+After any code change, run `pnpm check`. For anything visible, also run `pnpm dev` and look at the page.
+
+## Lookup table
+
+| Request | Where | How | Kind | Check |
+| --- | --- | --- | --- | --- |
+| Shop name, tagline, description, URL | `src/shop.config.ts`: `name`, `tagline`, `description`, `url` | Edit the values. `id` names the cookies and local database: change it only before launch. | code | Header, footer, page title, `/opengraph-image` |
+| Seller, legal details, VAT number | `src/shop.config.ts`: `seller`, `legal` | Edit. Set `legal.reviewed` to true only once the legal pages have been checked. | code | Footer and the legal pages (`legal` in `shop.config.ts` says where they are) |
+| Support email | `src/shop.config.ts`: `supportEmail` | Edit. The address emails are sent from is `EMAIL_FROM` in the environment, not this. | code | Footer; an order email in the terminal |
+| Order number prefix | `src/shop.config.ts`: `orderPrefix` | Upper-case letters and digits. Change before launch. | code | Place a test order |
+| Colours | `:root` in `src/app/globals.css`; `BRAND` in `src/app/_brand/site.ts` | Change token values, keep the names. Copy `foreground`, `muted`, `muted-foreground`, `border` into `BRAND`, which draws the icons and share card. Keep text on `primary` readable (contrast 4.5:1). | code | Home, product, cart, checkout, `/admin`; `/icon`, `/opengraph-image` |
+| Font | `src/app/layout.tsx` | Swap `Inter` for another `next/font/google` font, keeping `variable: "--font-sans-face"`. A separate heading font: the comment there explains. | code | Any page |
+| Logo | `src/app/_brand/logo.tsx` (`LogoMark`) | Replace the drawing. An image file goes in `public/`. | code | Header, footer, error pages |
+| Favicon and app icons | `src/app/_brand/mark.tsx` (`markImage`), used by `src/app/icon.tsx`, `icon1.tsx`, `apple-icon.tsx`; `src/app/favicon.ico` | Change `markImage`, and replace `favicon.ico`. | code | `/icon`, `/apple-icon`, the browser tab |
+| Share card | `src/app/_brand/og.tsx` (`shareImage`), used by `src/app/opengraph-image.tsx` | Edit the layout; text comes from `shop`. Product pages use their first photo. | code | `/opengraph-image` |
+| Home page: one product or a list | `src/shop.config.ts`: `home` | `"catalogue"`, or `{ product: "<slug>" }` for a one-page shop. | code | `/ie` (or the default market) |
+| Home page copy and layout | `src/app/[market]/page.tsx` | The heading is `shop.tagline`, the line under it `shop.description`. Change the layout here; keep the database reads inside `<Suspense>`. | code | The home page |
+| Product order on the home page | `sortOrder` per product | In the seed (array order), with `pnpm product add`, or in `/admin/catalogue`. | code or admin | The home page |
+| Products, prices, photos, sale, pre-order | See the `add-product` skill | | code or admin | |
+| Which markets | `src/shop.config.ts`: `markets` | Pick from `ie`, `uk`, `eu`, `us`, default first. Each needs prices on its variants and a delivery rate. A new country is a code change: see "Recipes" in `CLAUDE.md`. | code | `/<market>` for each |
+| Prices per market | Each variant's prices | Seed `prices`, `pnpm product add`, or the product page in `/admin/catalogue`. Each market has its own price in its own currency; nothing is converted. | code or admin | Product page in each market |
+| Delivery rates | `SHIPPING` in `src/db/seed.ts` (first seed only); `/admin/shipping` | The seed never changes a rate that exists. After the first seed, change rates in `/admin/shipping`. | admin (code before first seed) | Cart and checkout in each market |
+| Free-delivery threshold | `/admin/shipping`: "free over" on the rate | Minor units in that market's currency. The seed doesn't set it. | admin | The cart shows "Spend X more for free delivery" |
+| Tax category of a product | `PRODUCT_TAX_CATEGORY` in `src/lib/tax/rates.ts`; the product's `category` | Map the category to `reduced` or `zero`. Rates are in the same file. Every rate is to be confirmed with an accountant. | code | Checkout totals; `test/tax.test.ts` |
+| Change window after an order | `src/shop.config.ts`: `holdMinutes` | Minutes; 0 turns it off. | code | Order page after a test order |
+| Customer returns window | `src/shop.config.ts`: `returnWindowDays` | Days after delivery; 0 means only staff open returns. | code | Order page of a delivered order |
+| Bank transfer or cheque | `src/shop.config.ts`: `offlinePayment` | `enabled: true`, a `label` and the `instructions` lines. Staff mark the order paid in `/admin/orders`. | code | Checkout shows the option; the order page shows the instructions |
+| Footer links | `src/shop.config.ts`: `footerLinks` | `{ label, href }`; `href` is a path inside the market (`/about`) or a full URL. | code | Footer |
+| A new page (about, FAQ) | `src/app/[market]/<name>/page.tsx` | A server component that reads text from `shop` where it can. Add it to `footerLinks`. | code | `/ie/<name>` |
+| Email wording | `src/lib/email/` (orders, shipping, returns, back-in-stock), `src/lib/auth/email.ts` (sign-in links), `src/lib/subscriptions/emails.ts`, `src/lib/newsletter/email.ts` | Edit the text. Keep `escapeHtml` on anything a customer typed. | code | With no `RESEND_API_KEY`, emails print in the `pnpm dev` terminal |
+| Newsletter | `src/lib/newsletter/text.ts` (consent wording); `src/components/layout/NewsletterSignup.tsx` (the footer form); `/admin/newsletter` (subscribers) | Change the wording in `text.ts` only: each consent stores the text shown. | code and admin | The footer form; `/admin/newsletter` |
+| Discount codes | `/admin/discounts` | Percent, fixed amount or free delivery, with markets, dates and limits. | admin | Apply the code in the cart |
+| A sale | The product's page in `/admin/catalogue` ("Put on sale") | Rules in `README.md`, "Sales". | admin | Product card shows the sale badge |
+| Stock | `/admin/inventory` | Counts, adjustments, transfers. Changes go through the stock ledger; never update levels in SQL. Flows: `docs/operations.md`. | admin | `/admin/inventory/<variant>` |
+| Stock locations | `/admin/locations` | Add a warehouse or shop; set the default and which ones fulfil orders. | admin | `/admin/locations` |
+| Open or close checkout | `CHECKOUT_ENABLED` in the environment | `true` opens it. Unset means closed in production and open locally. Closed: visitors see an "opening soon" sign-up. | environment | Cart and checkout |
+| Turn a market on or off | `/admin/markets` | The switch per market. The UK also stays closed until `UK_VAT_REGISTERED` and `UK_VAT_NUMBER` are set (`src/lib/checkout/uk.ts`). | admin | Checkout in that market |
+| Parcel size for labels | `src/shop.config.ts`: `parcel` | Used when a variant has no weight. | code | Buying a label in `/admin/fulfilment` |
+| Limits on product options | `src/shop.config.ts`: `variantLimits` | `maxValuesPerOption` (default 100) and `maxVariantsPerProduct` (default 250). At most 3 options per product is a database rule. Adding options and values to products: the `add-product` skill. | code | Generating variants in `/admin/catalogue` |
+| Most products on the home grid | `src/shop.config.ts`: `productGridLimit` | Default 500, in shop order. Only matters for a very large catalogue. | code | The home page |
+
+## Where the docs are
+
+- `README.md`: sales, pre-order and coming soon, subscriptions, commands, where things are, and "Before you take real money".
+- `docs/operations.md`: stock, fulfilment, returns, purchasing, subscriptions.
+- `CLAUDE.md`: the rules and the recipes for code changes.

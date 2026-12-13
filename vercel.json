@@ -1,0 +1,12 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "tsx scripts/migrate.ts --optional && next build",
+  "crons": [
+    { "path": "/api/internal/cron/webhooks", "schedule": "0 2 * * *" },
+    { "path": "/api/internal/cron/payments", "schedule": "20 2 * * *" },
+    { "path": "/api/internal/cron/orders", "schedule": "40 2 * * *" },
+    { "path": "/api/internal/cron/subscriptions", "schedule": "0 3 * * *" },
+    { "path": "/api/internal/cron/notifications", "schedule": "10 3 * * *" },
+    { "path": "/api/internal/cron/cleanup", "schedule": "20 3 * * *" }
+  ]
+}

@@ -1,0 +1,73 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { connection } from "next/server";
+import { cache } from "react";
+import { ProductView } from "@/components/catalog/ProductView";
+import { getShopProduct } from "@/lib/catalog";
+import { resolveVariant } from "@/lib/catalog/variant-select";
+import { checkoutAvailabilityForRequest } from "@/lib/checkout/availability";
+import { getDb } from "@/lib/db";
+import { alternatesFor, getMarket, type Market, marketPath } from "@/lib/markets";
+import { getSubscribeOffer } from "@/lib/subscriptions/settings";
+import { shop } from "@/shop.config";
+
+// Rendered on each request, with no prerendered shell: prices and stock are always current, and a product
+// that doesn't exist (or isn't sold in this market) answers with a real 404.
+export const instant = false;
+
+/** One read per request, shared by the metadata and the page. */
+const loadProduct = cache((market: Market, slug: string) => getShopProduct(getDb(), market, slug));
+
+export async function generateMetadata({ params }: PageProps<"/[market]/p/[slug]">): Promise<Metadata> {
+  const { market, slug } = await params;
+  const m = getMarket(market);
+  if (!m) return {};
+  // Prices depend on the time (a sale's window), so this reads at request time.
+  await connection();
+  const product = await loadProduct(m, slug);
+  if (!product) return { title: "Page not found", robots: { index: false } };
+  const description = product.summary || product.description.slice(0, 200) || shop.description;
+  const photo = product.photos[0];
+  return {
+    title: product.title,
+    description,
+    alternates: alternatesFor(m.code, `/p/${slug}`),
+    openGraph: {
+      title: product.title,
+      description,
+      url: marketPath(m.code, `/p/${slug}`),
+      siteName: shop.name,
+      type: "website",
+      locale: m.locale.replace("-", "_"),
+      // With no photo the shop's own share card (app/opengraph-image.tsx) is used.
+      ...(photo ? { images: [{ url: photo.src, alt: photo.alt }] } : {}),
+    },
+  };
+}
+
+export default async function ProductPage({ params, searchParams }: PageProps<"/[market]/p/[slug]">) {
+  const { market, slug } = await params;
+  const m = getMarket(market);
+  if (!m) notFound();
+  await connection();
+  const [product, avail] = await Promise.all([
+    loadProduct(m, slug),
+    checkoutAvailabilityForRequest(getDb(), m.code),
+  ]);
+  if (!product) notFound();
+  const [subscribe, query] = await Promise.all([getSubscribeOffer(getDb(), product.id), searchParams]);
+  // ?variant=<id> or ?size=m&colour=navy opens on that variant, so a shared link or a reload keeps the
+  // choice. The canonical URL (generateMetadata) stays without parameters.
+  const variant = resolveVariant(product, query);
+  return (
+    <main id="main" className="mx-auto w-full max-w-[1200px] px-4 py-8 sm:px-6 sm:py-12">
+      <ProductView
+        product={product}
+        market={m}
+        open={avail.open}
+        subscribe={subscribe}
+        variantId={variant?.id ?? null}
+      />
+    </main>
+  );
+}

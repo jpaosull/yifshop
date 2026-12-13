@@ -1,0 +1,43 @@
+name: CodeQL
+
+# Static analysis for JavaScript and TypeScript (injection, unsafe redirects, secrets in code, and so on).
+# Results show under Security, Code scanning. It needs GitHub code scanning: free for public repositories,
+# and part of GitHub Code Security on private ones (if it is not on, the run fails at the upload step; turn
+# it off by deleting this file).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Mondays 04:17 UTC: new queries are published all the time, so code that passed last month is checked again.
+    - cron: "17 4 * * 1"
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+# Nothing by default; the job asks for what it needs.
+permissions: {}
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # Upload the results to code scanning.
+      security-events: write
+      # Read the workflow runs, which private repositories need for the analysis.
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: javascript-typescript
+          # TypeScript needs no build.
+          build-mode: none
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:javascript-typescript"

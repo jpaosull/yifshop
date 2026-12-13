@@ -1,0 +1,65 @@
+# Features in depth
+
+How sales, pre-orders, coming-soon products, subscriptions and the tax rules work. Running the shop day to day (fulfilment, returns, stock, purchase orders, scheduled jobs) is in [operations.md](operations.md).
+
+## Sales
+
+Any variant can have a **sale price** in any market, below its price there, with an optional start and end time (the shop's time zone, `timeZone` in `src/shop.config.ts`). Set it in the admin on the product's page: per variant in its price form, or for the whole product with **Put on sale** (a percentage off every variant in one market) and **End sale**.
+
+- While the sale is on, the product cards show a Sale badge, the sale price and the struck-through was-price; the product page adds the saving and when the sale ends; the cart, checkout, order page and confirmation email show what each line saves and "You save" in the totals.
+- The sale window is checked whenever a price is read, so a sale starts and stops on time with nothing to run. A cart priced at checkout pays what the price is at that moment.
+- **EU price-reduction rule (Omnibus Directive)**: in the IE and EU markets (`omnibus` in `src/lib/markets.ts`) the struck-through price is the lowest price charged in the 30 days before the sale started, taken from `price_history`, and the product page says so ("Lowest price in the 30 days before the sale"). The sale "started" when its price really began to be charged without a break: the later of its start time and when it was set (a start typed in the past doesn't count earlier), and a sale that ended and was set again starts again. If that lowest price isn't above the sale price, or no price was charged before the sale at all (a product priced on sale from the start), the sale price is charged but not shown as a reduction (no struck-through price, no badge, no saving). In the UK and US the was-price is the regular price.
+- Every price or sale change made in the admin is written to `price_history`, which the database refuses to edit, and to the audit log.
+- Discount codes apply on top of sale prices (a 10% code takes 10% off the sale price).
+- Each order line keeps the was-price the customer saw (`order_lines.compare_at_minor`), so the order and its emails show the saving even after the sale ends.
+
+The one function every price read goes through is `getEffectivePrices` in `src/lib/catalog/pricing.ts`.
+
+## Pre-order and coming soon
+
+Each product has an **availability**, set in the admin on the product's page or in the seed file:
+
+| Availability | In the shop | Can it be bought? |
+| --- | --- | --- |
+| On sale | A normal product | Yes |
+| Pre-order | Badge and a "Pre-order" button, with when it is expected | Yes. The customer pays today, exactly like any order |
+| Coming soon | Badge, no buy button, a sign-up form | No. It doesn't even need a price yet |
+
+**Expected** is free text read after the word "Expected" ("March 2027", "in spring"). Leave it empty to promise no date.
+
+How a pre-order runs:
+
+- The customer is charged when they order. The cart, checkout, confirmation email and order page all say it is a pre-order and when it is expected.
+- An order with a pre-order in it is sent in one parcel when the pre-ordered item is ready. Ordinary items in the same order wait with it, and the customer is told so before paying.
+- The order remembers what the customer was told, even if you change the product later.
+- A variant's stock count on a pre-order product is how many can still be pre-ordered (the size of the first batch). Leave stock uncounted for no limit.
+- In the admin, Orders has a "Pre-orders only" filter. Pre-orders wait in "Being prepared" until you mark them shipped.
+
+How coming soon runs:
+
+- Visitors leave an email on the product page. They agree to one email about that product and nothing else.
+- When you switch the product to on sale or pre-order, open it in the admin and press "Email the people waiting". Each person is emailed once; pressing again only reaches people who signed up since, or whose email failed.
+
+Before you offer pre-orders, know that the date is a promise and you are holding customers' money until you deliver. If the date slips, tell them and offer a refund (refunds work the same as for any order). Online buyers in the EU and UK can generally cancel before the goods arrive, and a long gap between payment and delivery leaves more room for card disputes. Check the rules for where you sell before taking pre-orders months ahead.
+
+## Subscriptions
+
+Any product can offer **Subscribe & save**: switch it on in the admin on the product's page, set the percentage off and the intervals customers choose from (every 2 weeks, every month, ...). Stripe Billing runs the schedule and charges the card; every paid renewal becomes an ordinary order in the admin.
+
+- A cart can mix one-off items and subscriptions. With a subscription in it the customer must be signed in with a verified email; the first delivery is paid at checkout and the card is saved for renewals.
+- Subscribers skip the next delivery, pause, resume or cancel from their account. Owner and staff can pause, resume or cancel under Subscriptions in the admin; support can see them.
+- **The price is fixed** for the life of a subscription, at the regular price less the subscribe & save % when it starts: a sale price applies to the first delivery only (the product page, cart and checkout then say what later deliveries cost), and later price changes or sales don't reach existing subscribers. **Discount codes** apply to the first order only.
+- Pre-order and coming-soon products can't be subscribed to.
+- Cancelling or fully refunding a subscription's first order cancels the subscription too (in Stripe as well; anything Stripe refuses shows in the exceptions queue).
+- How it works, and what to set up in Stripe: [docs/operations.md](operations.md#subscriptions).
+
+## Tax and money notes
+
+These are assumptions built into the code. They are marked in the source, and they are yours to confirm.
+
+- **Rates** in `src/lib/tax/rates.ts` are the standard, reduced and zero VAT rates for Ireland and the UK. A product's `category` picks its rate; everything is standard-rated unless you map a category there.
+- **EU sales** are charged Irish VAT until your cross-border sales in a year pass the EU's €10,000 one-stop-shop threshold. After that the shop charges the buyer's country's standard rate, which you then declare through an OSS registration.
+- **UK sales** stay closed until `UK_VAT_REGISTERED` and `UK_VAT_NUMBER` are set, and orders over £135 are refused (see `src/lib/checkout/uk.ts`).
+- **US sales** charge no sales tax; `src/lib/tax/us-nexus.ts` watches each state's threshold and warns in the exceptions queue. The thresholds there need checking against each state.
+- **Exchange rates** for the euro value of pound and dollar orders are fixed placeholders in `src/lib/checkout/fx.ts`. Replace them before a non-euro market takes real orders.
+

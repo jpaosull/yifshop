@@ -1,0 +1,56 @@
+# Yifshop: notes for Claude
+
+A reusable template for small online shops. A single Next.js 16 app (App Router, Cache Components on), React 19, Tailwind 4, Drizzle with Postgres, Stripe, Better Auth for customers and a separate sign-in for staff. `README.md` has the overview and the launch checklist; `docs/features.md` (sales, pre-orders, subscriptions, tax), `docs/operations.md` (fulfilment, stock, jobs), `docs/deploy.md` and `docs/updating.md` (template releases) have the detail. To make this template someone's shop, use the `new-shop` skill (see "Skills and recipes" below).
+
+`AGENTS.md` is written by `next dev`: this Next.js version differs from older ones, so read the guide in `node_modules/next/dist/docs/` before changing routing, caching or config.
+
+## Commands
+
+- `pnpm check` runs types, lint and tests. Run it before saying work is done.
+- `pnpm quickstart` sets up a fresh copy (database, test database, first admin). `pnpm db:setup` creates, migrates and seeds the local database and prepares the test one; tests need it. `pnpm db:start` runs Postgres in Docker.
+- After changing `src/db/tables/*`, run `pnpm db:generate` and commit the new file in `drizzle/`. Never edit an applied migration.
+- `pnpm admin dev-login --email ...` gets into `/admin` locally (local database only). On a deployed shop with no admin yet, `/admin/setup` creates the owner (guarded by `SETUP_TOKEN`).
+- `pnpm jobs run <job|all>` runs the scheduled jobs (`src/lib/jobs`, also called by Vercel Cron); `pnpm launch:check` lists what blocks going live.
+- `pnpm product add --file product.json [--dry-run]` adds or updates one product by slug through the admin's catalogue functions (`src/lib/catalog/import.ts`). Format: the `add-product` skill.
+
+## Rules that hold everywhere
+
+- **This is a template.** Nothing specific to one shop belongs outside `src/shop.config.ts`, `src/db/seed.ts`, `public/`, the shadcn theme tokens on `:root` in `src/app/globals.css` and the colours in `src/app/_brand/site.ts`. Read the shop's name and details from `shop`, never hard-code them.
+- **Money** is integer minor units plus an ISO currency (`src/lib/money`). Never floats, never converted between currencies for display.
+- **Prices** come from the database per variant and market at the moment they are used, always through `getEffectivePrices` (`src/lib/catalog/pricing.ts`), which applies a sale while its window is open and works out the was-price (in IE and EU the lowest price of the 30 days before the sale, from the append-only `price_history`). Admin price and sale changes write `price_history`. The cart and checkout never trust a price, a product field definition or stock sent by the browser.
+- **Order status** changes only through `moveOrder` (`src/lib/orders/status.ts`), which enforces the allowed steps and writes the status log. The status log and the audit log are append-only (database triggers).
+- **Input** from forms and webhooks is validated with zod before use. Admin changes go through the `MutationSpec` pattern in `src/lib/auth/admin/mutations.ts`, which checks the role and writes the audit log.
+- **Customer data** is always read scoped to its owner (signed-in customer, or the guest token for that order).
+- **Secrets and settings** are read only in `src/lib/security/env.ts`. The app must build and run locally with no env file.
+- **Colours** use the shadcn theme tokens only (`background`, `foreground`, `primary`, `muted`, `muted-foreground`, `accent`, `border`, `input`, `ring`, `destructive`, ...; hover on primary is `bg-primary/90`), never raw palette classes, so a new shop can be re-themed in one place. UI is built from shadcn/ui in `src/components/ui` (Base UI, lucide icons).
+
+## How pages render
+
+Cache Components is on and nothing is cached: the catalogue is read from the database per request.
+
+- The home page is a static shell; the parts that read the market or the database sit inside `<Suspense>`.
+- The product page, cart, checkout, order and account pages export `instant = false` and render per request. Private pages use a strict nonce Content-Security-Policy set in `src/proxy.ts`.
+- If you add caching to the catalogue, every admin change to products, prices or stock must refresh it.
+
+## Product model
+
+- A product has photos, a summary, a description, a category (which picks its tax rate) and `fields`: what the customer fills in per item (`text`, `textarea`, `date`, `select`). Answers are validated against the fields in `src/lib/cart/personalisation.ts` and stored on the cart line and order line with a snapshot of the fields.
+- A product's `availability` is `available`, `preorder` or `coming_soon`, with an optional free-text `expected` (`src/lib/catalog/availability.ts` holds the wording). A pre-order is an ordinary paid order whose line stores `preorder` and `expected` as the customer saw them; nothing is charged later. A coming-soon product can't be added to a cart, may have no variant or price, and collects sign-ups in `waitlist` (one row per email, market and product; `notifyProductWaitlist` emails each once).
+- A variant is what is bought: SKU, optional name, weighted-average cost, and a price per market. Stock is held per location (`inventory_levels`: on hand and committed). Every change goes through `src/lib/inventory` and is written to the append-only `stock_movements` ledger; never update levels directly. `product_variants.stock` is a cache of available-to-sell (`null` means not counted) kept in step by the inventory core. Orders reserve (commit) stock at a location when created and release it on cancel.
+- Operations (fulfilment with partial shipments, returns, purchase orders and suppliers, transfers) are described in `docs/operations.md`. `startFulfilment` in `src/lib/orders/create-from-payment.ts` is the place to hand off to an outside supplier.
+
+## Tests
+
+`test/` runs against a separate database (`<shop id>_test`). Tests never truncate tables; each makes its own uniquely named rows. Fake the payment gateway and email, never call Stripe or Resend from a test.
+
+## Skills and recipes
+
+Skills (in `.claude/skills/`): `new-shop` to turn this template into the user's shop; `add-product` to add or change products (seed before launch, `pnpm product add --file <json>` on a running shop); `customise-shop` for "change the colours / name / delivery / home page / this text" (a table of request, file, how, check).
+
+Code changes that come up often:
+
+- **Add a page**: `src/app/[market]/<name>/page.tsx`, text from `shop` where it applies, then a `footerLinks` entry in `src/shop.config.ts`.
+- **Add a product field type**: the `ProductField` type in `src/db/tables/catalog.ts` (jsonb, no migration), `fieldSchema` in `src/lib/catalog/admin.ts`, the field schema in `src/lib/checkout/quote.ts`, the check in `src/lib/cart/personalisation.ts`, the inputs in `src/components/cart/AddToCartForm.tsx` and `src/components/checkout/SelfServiceForms.tsx`. Test in `test/checkout/`.
+- **Add a market** (a new country): a `MarketCode`, `MarketKey` and entry in `MARKETS` in `src/lib/markets.ts`, a tax calculator in `src/lib/tax/`, its `SHIPPING` row in `src/db/seed.ts`, then list it in `markets` in `src/shop.config.ts`. Prices and the admin switch per market follow from the key.
+- **Change an email**: the text is in `src/lib/email/*`, `src/lib/auth/email.ts`, `src/lib/subscriptions/emails.ts` and `src/lib/newsletter/email.ts`. Escape anything a customer typed with `escapeHtml`.
+- **Add an admin screen**: a page in `src/app/admin/(console)/<slug>/` that calls `requireAdmin(permission)`, an entry in `ADMIN_SECTIONS` (`src/lib/auth/admin/roles.ts`), and each change as a `MutationSpec` plus function wired with `adminAction` (`src/lib/admin-data/action.ts`). Test with `run` from `test/admin/helpers.ts`.

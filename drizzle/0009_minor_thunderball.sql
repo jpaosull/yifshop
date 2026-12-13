@@ -1,0 +1,1 @@
+ALTER TABLE "order_lines" ADD COLUMN "unit_price_before_subscribe_minor" integer;

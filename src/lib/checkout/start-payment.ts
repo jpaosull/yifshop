@@ -1,0 +1,332 @@
+// Turn a cart into a PaymentIntent at the moment the customer presses Pay. The amount is recomputed here,
+// on the server, from database prices; the browser only ever receives the client secret.
+//
+// One PaymentIntent per cart is reused while it is unpaid (its amount updated), so pressing Pay twice or
+// changing the cart never creates a second charge. The priced snapshot saved on the payment row is what
+// the order is later built from, and the webhook refuses to build an order whose paid amount differs.
+
+import { randomUUID } from "node:crypto";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { z } from "zod";
+import { carts, type PostalAddress, payments, type StoreDb } from "@/db";
+import { type CartRow, saveCheckoutDetails } from "@/lib/cart/cart";
+import type { PaymentGateway } from "@/lib/payments/gateway";
+import { PaymentGatewayError } from "@/lib/payments/gateway";
+import { sha256Hex } from "@/lib/security/tokens";
+import { ensureStripeCustomer } from "@/lib/subscriptions/core";
+import { shop } from "@/shop.config";
+import { MIN_CHARGE_MINOR } from "./config";
+import { type CheckoutDetails, toPostalAddress } from "./details";
+import { DISCOUNT_MESSAGES } from "./discounts";
+import { type LineProblem, priceCart } from "./pricing";
+import { hasSubscription, type Quote, quoteSchema } from "./quote";
+
+export const SIGN_IN_TO_SUBSCRIBE_MESSAGE =
+  "Please sign in to subscribe: subscriptions are managed from your account, and your email needs to be confirmed";
+
+import { UK_OVER_LIMIT_MESSAGE, ukConsignmentAllowed } from "./uk";
+
+/** What is stored on payments.quote: the priced cart plus who and where. */
+export const snapshotSchema = z.object({
+  version: z.literal(1),
+  cartId: z.string(),
+  customerId: z.string().nullable(),
+  email: z.string(),
+  shippingAddress: z.object({
+    name: z.string(),
+    line1: z.string(),
+    line2: z.string().optional(),
+    city: z.string(),
+    region: z.string().optional(),
+    postalCode: z.string(),
+    country: z.string(),
+    phone: z.string().optional(),
+  }),
+  quote: quoteSchema,
+  /** Ticked the newsletter box at checkout. Recorded as consent only when the order is made. */
+  newsletter: z.boolean().optional(),
+});
+export type CheckoutSnapshot = z.infer<typeof snapshotSchema>;
+
+export type StartPaymentResult =
+  | {
+      ok: true;
+      paymentIntentId: string;
+      clientSecret: string;
+      amountMinor: number;
+      currency: string;
+      quote: Quote;
+    }
+  | {
+      ok: false;
+      error:
+        | "empty"
+        | "no_shipping"
+        | "too_small"
+        | "already_paid"
+        | "gateway"
+        | "uk_over_limit"
+        | "sign_in_to_subscribe"
+        | "subscription_card_only";
+      message: string;
+    }
+  | { ok: false; error: "lines"; message: string; problems: LineProblem[] }
+  | { ok: false; error: "discount"; message: string }
+  | { ok: false; error: "shipping_method"; message: string };
+
+/** Payments that may still be reused for this cart. A failed attempt leaves the intent usable. */
+const OPEN_STATUSES = ["requires_payment", "failed"] as const;
+
+export type PrepareError = Extract<StartPaymentResult, { ok: false }>;
+
+/**
+ * Save the checkout details to the cart, price it on the server and build the snapshot an order is made
+ * from. Shared by card payments and offline-payment orders, so both apply exactly the same checks.
+ */
+export async function prepareCheckout(
+  deps: { db: StoreDb; now?: Date },
+  args: {
+    cart: CartRow;
+    details: CheckoutDetails;
+    /** The signed-in customer, if any (from the session). Needed to subscribe. */
+    customer?: { id: string; emailVerified: boolean } | null;
+  },
+): Promise<{ ok: true; snapshot: CheckoutSnapshot; quote: Quote } | PrepareError> {
+  const { db } = deps;
+  const { cart, details } = args;
+  const shippingAddress: PostalAddress = toPostalAddress(details);
+  const discountCode = details.discountCode ? details.discountCode.toUpperCase() : null;
+
+  await saveCheckoutDetails(db, cart.id, {
+    email: details.email,
+    shippingAddress,
+    shippingMethod: details.shippingMethod,
+    // The code is only saved once pricing accepts it (below); a rejected code never replaces a good one.
+    discountCode: cart.discountCode ?? null,
+  });
+
+  const priced = await priceCart(
+    db,
+    { ...cart, email: details.email, shippingAddress, shippingMethod: details.shippingMethod, discountCode },
+    {
+      shippingMethod: details.shippingMethod,
+      discountCode,
+      email: details.email,
+      taxRegion: shippingAddress.region ?? null,
+      destinationCountry: shippingAddress.country,
+      now: deps.now,
+    },
+  );
+  if (!priced.ok) {
+    switch (priced.reason) {
+      case "empty":
+        return { ok: false, error: "empty", message: "Your cart is empty" };
+      case "lines":
+        return {
+          ok: false,
+          error: "lines",
+          message: "Something in your cart can't be ordered",
+          problems: priced.problems,
+        };
+      case "no_shipping":
+        return { ok: false, error: "no_shipping", message: "We can't deliver to this country yet" };
+      case "unknown_shipping_method":
+        return { ok: false, error: "shipping_method", message: "Choose a delivery option" };
+    }
+  }
+  if (discountCode && priced.discountError) {
+    return { ok: false, error: "discount", message: DISCOUNT_MESSAGES[priced.discountError] };
+  }
+  if (discountCode !== (cart.discountCode ?? null)) {
+    await db.update(carts).set({ discountCode, updatedAt: new Date() }).where(eq(carts.id, cart.id));
+  }
+  const quote = priced.quote;
+  if (quote.totalMinor < MIN_CHARGE_MINOR) {
+    return { ok: false, error: "too_small", message: "The order total is too small to charge" };
+  }
+  // UK: only low-value consignments until DDP shipping exists (see uk.ts). The UK VAT registration gate
+  // itself is checked with the other switches before this is reached.
+  if (quote.market === "GB" && !ukConsignmentAllowed(quote)) {
+    return { ok: false, error: "uk_over_limit", message: UK_OVER_LIMIT_MESSAGE };
+  }
+
+  // Subscriptions are managed (and renewed) from an account: the buyer must be signed in with a verified
+  // email. A cart started as a guest becomes the account's.
+  let customerId = cart.customerId;
+  if (hasSubscription(quote)) {
+    const c = args.customer;
+    if (!c?.emailVerified || (cart.customerId && cart.customerId !== c.id)) {
+      return { ok: false, error: "sign_in_to_subscribe", message: SIGN_IN_TO_SUBSCRIBE_MESSAGE };
+    }
+    if (!cart.customerId) {
+      await db
+        .update(carts)
+        .set({ customerId: c.id, updatedAt: new Date() })
+        .where(and(eq(carts.id, cart.id), isNull(carts.customerId)));
+    }
+    customerId = c.id;
+  }
+
+  const snapshot: CheckoutSnapshot = {
+    version: 1,
+    cartId: cart.id,
+    customerId,
+    email: details.email,
+    shippingAddress: shippingAddress as CheckoutSnapshot["shippingAddress"],
+    quote,
+    newsletter: details.newsletter,
+  };
+  return { ok: true, snapshot, quote };
+}
+
+export async function startPayment(
+  deps: { db: StoreDb; gateway: PaymentGateway; now?: Date },
+  args: { cart: CartRow; details: CheckoutDetails; customer?: { id: string; emailVerified: boolean } | null },
+): Promise<StartPaymentResult> {
+  const { db, gateway } = deps;
+  const { cart } = args;
+  const prepared = await prepareCheckout(deps, args);
+  if (!prepared.ok) return prepared;
+  const { snapshot, quote } = prepared;
+  // A subscription: charge as the customer's Stripe Customer and save the card for renewals.
+  let billing: { customerId: string; setupFutureUsage: "off_session" } | null = null;
+  if (hasSubscription(quote) && snapshot.customerId) {
+    try {
+      billing = {
+        customerId: await ensureStripeCustomer(db, gateway, snapshot.customerId),
+        setupFutureUsage: "off_session",
+      };
+    } catch (err) {
+      console.error("Stripe customer failed", err);
+      return {
+        ok: false,
+        error: "gateway",
+        message: "We couldn't start the payment. Please try again",
+      } as const;
+    }
+  }
+
+  // Serialise Pay presses for this cart: the cart row stays locked while Stripe is called.
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT id FROM ${carts} WHERE id = ${cart.id} FOR UPDATE`);
+    const [open] = await tx
+      .select({
+        id: payments.id,
+        idempotencyKey: payments.idempotencyKey,
+        intentId: payments.stripePaymentIntentId,
+      })
+      .from(payments)
+      .where(and(eq(payments.cartId, cart.id), inArray(payments.status, [...OPEN_STATUSES])))
+      .orderBy(desc(payments.createdAt))
+      .limit(1);
+
+    const metadata = (paymentId: string) => ({
+      cartId: cart.id,
+      paymentId,
+      market: quote.market,
+    });
+
+    let paymentId: string;
+    let intent: Awaited<ReturnType<PaymentGateway["createIntent"]>> | null = null;
+
+    if (open?.intentId) {
+      paymentId = open.id;
+      try {
+        intent = await gateway.updateIntent(open.intentId, {
+          amountMinor: quote.totalMinor,
+          currency: quote.currency,
+          metadata: metadata(open.id),
+          idempotencyKey: `pi-update:${open.id}:${randomUUID()}`,
+          // No subscription in the cart (any more): don't keep the card for renewals that won't happen.
+          ...(billing ?? { setupFutureUsage: null }),
+        });
+      } catch (err) {
+        if (!(err instanceof PaymentGatewayError)) throw err;
+        // Not updatable any more: paid already, or cancelled.
+        const current = await gateway.retrieveIntent(open.intentId);
+        if (current.status === "succeeded" || current.status === "processing") {
+          return {
+            ok: false,
+            error: "already_paid",
+            message: "This cart has already been paid for. Check your email for the confirmation",
+          } as const;
+        }
+        await tx
+          .update(payments)
+          .set({ status: "cancelled", updatedAt: new Date() })
+          .where(eq(payments.id, open.id));
+        intent = null;
+      }
+    }
+
+    if (!intent) {
+      const idempotencyKey = open && !open.intentId ? open.idempotencyKey : `pi-create:${randomUUID()}`;
+      if (open && !open.intentId) {
+        paymentId = open.id;
+      } else {
+        const [row] = await tx
+          .insert(payments)
+          .values({
+            cartId: cart.id,
+            provider: "stripe",
+            idempotencyKey,
+            amountMinor: quote.totalMinor,
+            currency: quote.currency,
+          })
+          .returning({ id: payments.id });
+        paymentId = row!.id;
+      }
+      try {
+        intent = await gateway.createIntent({
+          amountMinor: quote.totalMinor,
+          currency: quote.currency,
+          idempotencyKey,
+          metadata: metadata(paymentId),
+          description: `${shop.name} order (${quote.lines.length} item${quote.lines.length === 1 ? "" : "s"})`,
+          ...(billing ? billing : {}),
+        });
+      } catch (err) {
+        if (err instanceof PaymentGatewayError) {
+          console.error("Stripe createIntent failed", err.code, err.message);
+          return {
+            ok: false,
+            error: "gateway",
+            message: "We couldn't start the payment. Please try again",
+          } as const;
+        }
+        throw err;
+      }
+    }
+
+    if (!intent.clientSecret) throw new Error("PaymentIntent has no client secret");
+    if (intent.amountMinor !== quote.totalMinor || intent.currency !== quote.currency) {
+      throw new Error("PaymentIntent amount does not match the quote");
+    }
+
+    await tx
+      .update(payments)
+      .set({
+        stripePaymentIntentId: intent.id,
+        amountMinor: quote.totalMinor,
+        currency: quote.currency,
+        status: "requires_payment",
+        quote: snapshot as unknown as Record<string, unknown>,
+        clientSecretHash: hashClientSecret(intent.clientSecret),
+        updatedAt: new Date(),
+      })
+      .where(eq(payments.id, paymentId!));
+
+    return {
+      ok: true,
+      paymentIntentId: intent.id,
+      clientSecret: intent.clientSecret,
+      amountMinor: quote.totalMinor,
+      currency: quote.currency,
+      quote,
+    } as const;
+  });
+}
+
+export function hashClientSecret(secret: string): string {
+  return sha256Hex(`pi-secret:${secret}`);
+}

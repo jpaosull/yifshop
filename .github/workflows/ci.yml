@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # The shop id in src/shop.config.ts names the databases (yifshop, yifshop_test). If you change
+      # the id, change them here too.
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/yifshop
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/yifshop_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Creates, migrates and seeds the shop database and prepares the test one.
+      - run: pnpm db:setup
+      # Types, lint and tests.
+      - run: pnpm check
+      # The app must build with no secrets set (and no database: pages read it per request).
+      - run: pnpm build
+        env:
+          DATABASE_URL: ""

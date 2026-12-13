@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" role="img" aria-label="A tall steel flask with a dark lid">
+  <rect width="800" height="800" fill="#f6f5f2"/>
+  <ellipse cx="400" cy="668" rx="130" ry="16" fill="#e4e2dc"/>
+  <rect x="318" y="210" width="164" height="450" rx="34" fill="#c9ced6" stroke="#1f2937" stroke-width="10"/>
+  <rect x="330" y="130" width="140" height="96" rx="18" fill="#1f2937"/>
+  <rect x="372" y="96" width="56" height="44" rx="12" fill="#1f2937"/>
+  <path d="M352 290v300" stroke="#e9ecf0" stroke-width="16" stroke-linecap="round"/>
+  <path d="M318 560h164" stroke="#1f2937" stroke-width="8"/>
+</svg>

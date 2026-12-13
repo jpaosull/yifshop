@@ -1,0 +1,134 @@
+/**
+ * Everything that makes this shop this shop. Change this file first when starting a new shop; colours and
+ * fonts are in src/app/globals.css, products are in src/db/seed.ts (and then the admin).
+ *
+ * Pure data: safe to import from server and client code. No secrets here (those are in .env).
+ */
+import type { MarketCode } from "@/lib/markets";
+
+export interface ShopConfig {
+  /**
+   * Short machine name: lower-case letters, digits and dashes. Used in cookie names, the default local
+   * database name and the Stripe app name. Changing it after launch signs everyone out and empties carts.
+   */
+  id: string;
+  /** The shop's name wherever customers read it. */
+  name: string;
+  /** The live address, no trailing slash. Used for links in emails, the sitemap and share cards. */
+  url: string;
+  /** One short line: page titles, the share card, the footer. */
+  tagline: string;
+  /** One or two sentences for search engines and link previews. */
+  description: string;
+  /** Order numbers read `<prefix>-100001`. Upper-case letters and digits. */
+  orderPrefix: string;
+  /** Where customers can reach a person. Shown in the footer and in emails. */
+  supportEmail: string;
+  /**
+   * The markets this shop sells in, default first. Each is a section of the site (/ie, /uk, /eu, /us) with
+   * its own currency, prices and tax rules (src/lib/markets.ts). A market also needs prices and a shipping
+   * rate in the database, and its switch on in the admin, before anyone can buy there.
+   */
+  markets: readonly [MarketCode, ...MarketCode[]];
+  /** Who the customer is buying from, for the footer, emails and invoices. */
+  seller: {
+    legalName: string;
+    /** One line per array item. */
+    address: readonly string[];
+    /** VAT number in the seller's home country, if registered. */
+    vatNumber: string | null;
+  };
+  /** IANA time zone for the shop's books and for times shown to staff. */
+  timeZone: string;
+  /** Minutes after payment in which the customer may fix their details or cancel. 0 switches it off. */
+  holdMinutes: number;
+  /** Days after delivery in which a customer may ask to return items themselves. 0: only staff open returns. */
+  returnWindowDays: number;
+  /**
+   * The home page. "catalogue" lists every live product; a product slug makes that product the home page
+   * (a one-page shop), with the others, if any, listed underneath.
+   */
+  home: "catalogue" | { product: string };
+  /** Offline payment at checkout (bank transfer or cheque): the order waits until staff mark it paid. */
+  offlinePayment: {
+    enabled: boolean;
+    /** What the option is called at checkout, e.g. "Bank transfer" or "Cheque". */
+    label: string;
+    /** How to pay, shown after the order is placed and in its email. One line per array item. */
+    instructions: readonly string[];
+  };
+  /**
+   * The parcel used for carrier labels when a shipment's weight isn't known (some variant has no weight), and
+   * its size. Staff can change the weight when buying a label.
+   */
+  parcel: { weightGrams: number; lengthCm: number; widthCm: number; heightCm: number };
+  /**
+   * The terms, privacy, returns and delivery pages (src/app/[market]/legal) are templates filled from this
+   * file. Have them checked for the countries you sell in, then set `reviewed` to true to remove the
+   * "Template" notice from each page.
+   */
+  legal: {
+    reviewed: boolean;
+    /** Company registration number, if the seller has one. */
+    registrationNumber: string | null;
+    /** The law and courts the terms refer to, as a phrase: "the laws of Ireland". */
+    governingLaw: string;
+    /** When the pages were last changed, as shown on them: "1 January 2027". */
+    updated: string;
+  };
+  /** Links in the footer. `href` is a path inside the market section ("/about") or a full URL. */
+  footerLinks: readonly { label: string; href: string }[];
+  /**
+   * Limits on product options (size, colour). A product has at most 3 options (a database rule, as on
+   * Shopify); these cap the values of one option and the variants (combinations) of one product. Left out:
+   * 100 values and 250 variants.
+   */
+  variantLimits?: { maxValuesPerOption: number; maxVariantsPerProduct: number };
+  /**
+   * Most products the home page grid (and the "more" grid under a product) reads and shows, in shop order.
+   * A guard for very large catalogues, so a small shop never notices it. Left out: 500.
+   */
+  productGridLimit?: number;
+}
+
+export const shop: ShopConfig = {
+  id: "yifshop",
+  name: "Yifshop",
+  url: "https://example.com",
+  tagline: "A small shop, done properly",
+  description: "A small online shop with a few good things in it.",
+  orderPrefix: "SHOP",
+  supportEmail: "hello@example.com",
+  markets: ["ie", "uk", "eu", "us"],
+  seller: {
+    legalName: "Example Trading Ltd",
+    address: ["1 Example Street", "Dublin", "Ireland"],
+    vatNumber: null,
+  },
+  timeZone: "Europe/Dublin",
+  holdMinutes: 30,
+  returnWindowDays: 30,
+  home: "catalogue",
+  offlinePayment: {
+    enabled: false,
+    label: "Bank transfer",
+    instructions: [
+      "Transfer the total to IBAN IE00 XXXX 0000 0000 0000 00, with your order number as the reference.",
+    ],
+  },
+  parcel: { weightGrams: 500, lengthCm: 30, widthCm: 20, heightCm: 10 },
+  legal: {
+    reviewed: false,
+    registrationNumber: null,
+    governingLaw: "the laws of Ireland",
+    updated: "1 January 2027",
+  },
+  footerLinks: [
+    { label: "Delivery", href: "/legal/delivery" },
+    { label: "Returns and refunds", href: "/legal/returns" },
+    { label: "Terms of sale", href: "/legal/terms" },
+    { label: "Privacy", href: "/legal/privacy" },
+  ],
+  variantLimits: { maxValuesPerOption: 100, maxVariantsPerProduct: 250 },
+  productGridLimit: 500,
+};

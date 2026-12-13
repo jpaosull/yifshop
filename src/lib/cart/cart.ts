@@ -1,0 +1,401 @@
+// Server-side cart. The browser holds only an opaque random token in a cookie; the database stores its
+// SHA-256 hash. Every read and write is scoped to the cart found from that token (and, when the cart
+// belongs to an account, to the signed-in customer). Prices are never stored on cart lines: they are read
+// from the database each time the cart is shown or priced.
+import { and, asc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import {
+  cartLines,
+  carts,
+  type Personalisation,
+  type PostalAddress,
+  type ProductAvailability,
+  type ProductField,
+  type ProductPhoto,
+  productOptions,
+  productOptionValues,
+  products,
+  productVariants,
+  type StoreExecutor,
+  variantOptionValues,
+} from "@/db";
+import { getEffectivePrice, type OptionPair } from "@/lib/catalog";
+import { variantOptionPairs } from "@/lib/catalog/options";
+import { variantSellable } from "@/lib/catalog/sellable";
+import { CART_TTL_DAYS, MAX_CART_LINES } from "@/lib/checkout/config";
+import type { Currency, MarketKey } from "@/lib/markets";
+import { randomToken, sha256Hex } from "@/lib/security/tokens";
+import { offers, parseIntervalKey, type SubscriptionIntervalOption } from "@/lib/subscriptions/plan";
+import { getSubscribeOffer } from "@/lib/subscriptions/settings";
+import { MAX_QUANTITY } from "./limits";
+import { parsePersonalisation, sameAnswers } from "./personalisation";
+
+export type CartRow = {
+  id: string;
+  customerId: string | null;
+  market: string;
+  currency: string;
+  email: string | null;
+  discountCode: string | null;
+  shippingAddress: PostalAddress | null;
+  shippingMethod: string | null;
+};
+
+/** Who is asking: the cookie token (if any) and the signed-in customer (if any). */
+export type CartOwner = { token: string | null; customerId: string | null };
+
+const cartCols = {
+  id: carts.id,
+  customerId: carts.customerId,
+  market: carts.market,
+  currency: carts.currency,
+  email: carts.email,
+  discountCode: carts.discountCode,
+  shippingAddress: carts.shippingAddress,
+  shippingMethod: carts.shippingMethod,
+};
+
+export function hashCartToken(token: string): string {
+  return sha256Hex(`cart:${token}`);
+}
+
+const TOKEN_SHAPE = /^[A-Za-z0-9_-]{32,64}$/;
+
+/**
+ * The open cart for this owner in this market, or null. A cart that belongs to an account is only returned
+ * to that signed-in customer, even if someone else presents the cookie.
+ */
+export async function findCart(
+  db: StoreExecutor,
+  country: MarketKey,
+  owner: CartOwner,
+): Promise<CartRow | null> {
+  if (!owner.token || !TOKEN_SHAPE.test(owner.token)) return null;
+  const [row] = await db
+    .select(cartCols)
+    .from(carts)
+    .where(
+      and(
+        eq(carts.guestTokenHash, hashCartToken(owner.token)),
+        eq(carts.market, country),
+        isNull(carts.convertedOrderId),
+        gt(carts.expiresAt, sql`now()`),
+      ),
+    )
+    .limit(1);
+  if (!row) return null;
+  if (row.customerId && row.customerId !== owner.customerId) return null;
+  return row;
+}
+
+export async function createCart(
+  db: StoreExecutor,
+  opts: { country: MarketKey; currency: Currency; customerId: string | null },
+): Promise<{ cart: CartRow; token: string }> {
+  const token = randomToken();
+  const [row] = await db
+    .insert(carts)
+    .values({
+      market: opts.country,
+      currency: opts.currency,
+      customerId: opts.customerId,
+      guestTokenHash: hashCartToken(token),
+      expiresAt: new Date(Date.now() + CART_TTL_DAYS * 86_400_000),
+    })
+    .returning(cartCols);
+  return { cart: row!, token };
+}
+
+async function touch(db: StoreExecutor, cartId: string) {
+  await db
+    .update(carts)
+    .set({ updatedAt: new Date(), expiresAt: new Date(Date.now() + CART_TTL_DAYS * 86_400_000) })
+    .where(eq(carts.id, cartId));
+}
+
+export type AddLineInput = {
+  productSlug: string;
+  /** The variant picked: its id (what the option pickers send), or its SKU. One of the two is needed. */
+  variantId?: string | null;
+  sku?: string | null;
+  quantity: number;
+  /** The customer's answers to the product's fields, keyed by field key, as posted (unvalidated). */
+  answers: Record<string, unknown>;
+  /** Subscribe & save: the interval picked. Checked against what the product offers. */
+  subscription?: SubscriptionIntervalOption | null;
+};
+
+export type AddLineError =
+  | "product_unavailable"
+  | "not_on_sale_yet"
+  | "variant_unavailable"
+  | "not_sold_here"
+  | "out_of_stock"
+  | "fields_invalid"
+  | "subscription_unavailable"
+  | "cart_full";
+
+export const ADD_LINE_MESSAGES: Record<AddLineError, string> = {
+  product_unavailable: "Sorry, that product isn't available right now",
+  not_on_sale_yet: "That isn't on sale yet. Leave your email and we'll tell you when it is",
+  variant_unavailable: "Sorry, that option isn't available right now",
+  not_sold_here: "That option isn't sold in this country",
+  out_of_stock: "Sorry, that's out of stock",
+  fields_invalid: "Please check the highlighted fields",
+  subscription_unavailable: "That subscription option isn't available. Please choose another",
+  cart_full: `Your cart is full (${MAX_CART_LINES} items). Check out or remove something first`,
+};
+
+export type AddLineResult =
+  { ok: true; lineId: string } | { ok: false; error: AddLineError; fieldErrors?: Record<string, string[]> };
+
+/**
+ * Add an item. The product must be live and on sale or on pre-order (not coming soon), the variant active,
+ * in stock and priced in this market's currency, and the answers must fit the product's fields. The same
+ * item with the same answers adds to the quantity.
+ */
+export async function addLine(db: StoreExecutor, cart: CartRow, input: AddLineInput): Promise<AddLineResult> {
+  const [variant] = await db
+    .select({
+      variantId: productVariants.id,
+      productId: products.id,
+      productStatus: products.status,
+      availability: products.availability,
+      fields: products.fields,
+      sellable: variantSellable,
+      stock: productVariants.stock,
+    })
+    .from(productVariants)
+    .innerJoin(products, eq(products.id, productVariants.productId))
+    .where(
+      and(
+        eq(products.slug, input.productSlug),
+        input.variantId
+          ? eq(productVariants.id, input.variantId)
+          : input.sku
+            ? eq(productVariants.sku, input.sku)
+            : sql`false`,
+      ),
+    )
+    .limit(1);
+  if (variant?.productStatus !== "live") return { ok: false, error: "product_unavailable" };
+  if (variant.availability === "coming_soon") return { ok: false, error: "not_on_sale_yet" };
+  // Switched off, or on an archived option value (src/lib/catalog/sellable.ts).
+  if (!variant.sellable) return { ok: false, error: "variant_unavailable" };
+
+  const price = await getEffectivePrice(db, variant.variantId, { key: cart.market, currency: cart.currency });
+  if (!price) return { ok: false, error: "not_sold_here" };
+
+  const answers = parsePersonalisation(variant.fields, input.answers);
+  if (!answers.ok) return { ok: false, error: "fields_invalid", fieldErrors: answers.fieldErrors };
+
+  const subscription = input.subscription ?? null;
+  if (subscription && !offers(await getSubscribeOffer(db, variant.productId), subscription)) {
+    return { ok: false, error: "subscription_unavailable" };
+  }
+
+  const wanted = Math.min(Math.max(1, Math.trunc(input.quantity)), MAX_QUANTITY);
+  const existing = await db
+    .select({
+      id: cartLines.id,
+      variantId: cartLines.variantId,
+      quantity: cartLines.quantity,
+      personalisation: cartLines.personalisation,
+      subscriptionUnit: cartLines.subscriptionIntervalUnit,
+      subscriptionCount: cartLines.subscriptionIntervalCount,
+    })
+    .from(cartLines)
+    .where(eq(cartLines.cartId, cart.id));
+  // Stock is checked against everything of this variant already in the cart, whatever its answers.
+  const inCart = existing
+    .filter((l) => l.variantId === variant.variantId)
+    .reduce((n, l) => n + l.quantity, 0);
+  if (variant.stock !== null && inCart + wanted > variant.stock) return { ok: false, error: "out_of_stock" };
+
+  const dup = existing.find(
+    (l) =>
+      l.variantId === variant.variantId &&
+      sameAnswers(l.personalisation, answers.value) &&
+      // A one-off and a subscription (or two intervals) of the same item stay separate lines.
+      (l.subscriptionUnit ?? null) === (subscription?.unit ?? null) &&
+      (l.subscriptionCount ?? null) === (subscription?.count ?? null),
+  );
+  if (dup) {
+    await db
+      .update(cartLines)
+      .set({ quantity: Math.min(dup.quantity + wanted, MAX_QUANTITY), updatedAt: new Date() })
+      .where(and(eq(cartLines.id, dup.id), eq(cartLines.cartId, cart.id)));
+    await touch(db, cart.id);
+    return { ok: true, lineId: dup.id };
+  }
+  if (existing.length >= MAX_CART_LINES) return { ok: false, error: "cart_full" };
+
+  const [line] = await db
+    .insert(cartLines)
+    .values({
+      cartId: cart.id,
+      variantId: variant.variantId,
+      quantity: wanted,
+      personalisation: answers.value,
+      subscriptionIntervalUnit: subscription?.unit ?? null,
+      subscriptionIntervalCount: subscription?.count ?? null,
+    })
+    .returning({ id: cartLines.id });
+  await touch(db, cart.id);
+  return { ok: true, lineId: line!.id };
+}
+
+/** Change a line's quantity. Only lines of this cart can be touched; returns false otherwise. */
+export async function setLineQuantity(
+  db: StoreExecutor,
+  cartId: string,
+  lineId: string,
+  quantity: number,
+): Promise<boolean> {
+  const q = Math.trunc(quantity);
+  if (q < 1) return removeLine(db, cartId, lineId);
+  const updated = await db
+    .update(cartLines)
+    .set({ quantity: Math.min(q, MAX_QUANTITY), updatedAt: new Date() })
+    .where(and(eq(cartLines.id, lineId), eq(cartLines.cartId, cartId)))
+    .returning({ id: cartLines.id });
+  if (updated.length) await touch(db, cartId);
+  return updated.length === 1;
+}
+
+export async function removeLine(db: StoreExecutor, cartId: string, lineId: string): Promise<boolean> {
+  const deleted = await db
+    .delete(cartLines)
+    .where(and(eq(cartLines.id, lineId), eq(cartLines.cartId, cartId)))
+    .returning({ id: cartLines.id });
+  if (deleted.length) await touch(db, cartId);
+  return deleted.length === 1;
+}
+
+export type CartLineView = {
+  id: string;
+  variantId: string;
+  productId: string;
+  productSlug: string;
+  productStatus: "draft" | "live";
+  availability: ProductAvailability;
+  /** When a pre-order is expected, in the shop's words. */
+  expected: string | null;
+  productCategory: string;
+  title: string;
+  photos: ProductPhoto[];
+  /** The photo for this line: the variant's own, else its option values' (the navy one), else the first. */
+  photo: ProductPhoto | undefined;
+  fields: ProductField[];
+  sku: string;
+  /** "Size: M · Colour: Blue" (the variant's stored title). Empty when the product has nothing to choose. */
+  variantTitle: string;
+  /** The same as names and values, in option order. Empty when the product has no options. */
+  variantOptions: OptionPair[];
+  variantActive: boolean;
+  /** Can be sold: switched on and on no archived option value (src/lib/catalog/sellable.ts). */
+  sellable: boolean;
+  /** Units in stock, or null when the variant's stock isn't tracked. */
+  stock: number | null;
+  quantity: number;
+  personalisation: Personalisation;
+  /** Subscribe & save: how often (null for a one-off purchase). */
+  subscription: SubscriptionIntervalOption | null;
+};
+
+export async function listLines(db: StoreExecutor, cartId: string): Promise<CartLineView[]> {
+  const rows = await db
+    .select({
+      id: cartLines.id,
+      variantId: productVariants.id,
+      productId: products.id,
+      productSlug: products.slug,
+      productStatus: products.status,
+      availability: products.availability,
+      expected: products.expected,
+      productCategory: products.category,
+      title: products.title,
+      photos: products.photos,
+      fields: products.fields,
+      sku: productVariants.sku,
+      variantImage: productVariants.imageSrc,
+      variantTitle: productVariants.title,
+      variantActive: productVariants.active,
+      sellable: variantSellable,
+      stock: productVariants.stock,
+      quantity: cartLines.quantity,
+      personalisation: cartLines.personalisation,
+      subscriptionUnit: cartLines.subscriptionIntervalUnit,
+      subscriptionCount: cartLines.subscriptionIntervalCount,
+    })
+    .from(cartLines)
+    .innerJoin(productVariants, eq(productVariants.id, cartLines.variantId))
+    .innerJoin(products, eq(products.id, productVariants.productId))
+    .where(eq(cartLines.cartId, cartId))
+    .orderBy(asc(cartLines.createdAt), asc(cartLines.id));
+  const variantIds = rows.map((r) => r.variantId);
+  const [pairs, valueImages] = await Promise.all([
+    variantOptionPairs(db, variantIds),
+    variantValueImages(db, variantIds),
+  ]);
+  return rows.map(({ subscriptionUnit, subscriptionCount, variantImage, ...r }) => ({
+    ...r,
+    photo:
+      [variantImage, ...(valueImages.get(r.variantId) ?? [])]
+        .map((src) => (src ? r.photos.find((p) => p.src === src) : undefined))
+        .find(Boolean) ?? r.photos[0],
+    variantOptions: pairs.get(r.variantId) ?? [],
+    subscription:
+      subscriptionUnit && subscriptionCount
+        ? parseIntervalKey(`${subscriptionUnit}:${subscriptionCount}`)
+        : null,
+  }));
+}
+
+/** Each variant's option value photos (src), in option order; values without one are left out. */
+async function variantValueImages(
+  db: StoreExecutor,
+  variantIds: readonly string[],
+): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (variantIds.length === 0) return out;
+  const rows = await db
+    .select({ variantId: variantOptionValues.variantId, src: productOptionValues.imageSrc })
+    .from(variantOptionValues)
+    .innerJoin(productOptions, eq(productOptions.id, variantOptionValues.optionId))
+    .innerJoin(productOptionValues, eq(productOptionValues.id, variantOptionValues.valueId))
+    .where(
+      and(
+        inArray(variantOptionValues.variantId, [...new Set(variantIds)]),
+        isNotNull(productOptionValues.imageSrc),
+      ),
+    )
+    .orderBy(asc(productOptions.position), asc(productOptions.createdAt), asc(productOptions.id));
+  for (const r of rows) if (r.src) out.set(r.variantId, [...(out.get(r.variantId) ?? []), r.src]);
+  return out;
+}
+
+export async function countItems(db: StoreExecutor, cartId: string): Promise<number> {
+  const [row] = await db
+    .select({ n: sql<number>`coalesce(sum(${cartLines.quantity}), 0)::int` })
+    .from(cartLines)
+    .where(eq(cartLines.cartId, cartId));
+  return row?.n ?? 0;
+}
+
+/** Save what the customer typed at checkout so a reload keeps it. Scoped to the cart id. */
+export async function saveCheckoutDetails(
+  db: StoreExecutor,
+  cartId: string,
+  d: { email: string; shippingAddress: PostalAddress; shippingMethod: string; discountCode: string | null },
+): Promise<void> {
+  await db
+    .update(carts)
+    .set({
+      email: d.email,
+      shippingAddress: d.shippingAddress,
+      shippingMethod: d.shippingMethod,
+      discountCode: d.discountCode,
+      updatedAt: new Date(),
+    })
+    .where(eq(carts.id, cartId));
+}

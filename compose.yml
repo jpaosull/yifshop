@@ -1,0 +1,29 @@
+# Local Postgres for development: `pnpm db:start` (or `docker compose up -d`), then `pnpm quickstart`.
+#
+# It matches the default DATABASE_URL (postgres://localhost:5432/<shop id>) with no .env.local: the
+# database user is your own account name (the one the default URL connects as), and connections from
+# this machine need no password. The port is bound to 127.0.0.1 only, so nothing else can reach it.
+# If your account name can't be used as a Postgres role (Windows, for example), set POSTGRES_USER to
+# anything and put postgres://<that user>@localhost:5432/<shop id> in DATABASE_URL in .env.local.
+#
+# `pnpm quickstart` creates the shop database and the test database inside it. Local work only.
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-${USER:-postgres}}
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      # Postgres 18 images keep their data in a versioned folder under /var/lib/postgresql.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres-data:

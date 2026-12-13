@@ -1,0 +1,209 @@
+// Price a cart from the database: current prices for the market's currency and country, the shipping
+// rate, the discount code and tax. This is the only way totals are produced; the browser never sends a
+// price or a total.
+import { and, asc, eq } from "drizzle-orm";
+import { type StoreExecutor, shippingRates } from "@/db";
+import { type CartRow, listLines } from "@/lib/cart/cart";
+import { personalisationStillValid } from "@/lib/cart/personalisation";
+import { getEffectivePrices } from "@/lib/catalog";
+import type { MarketKey } from "@/lib/markets";
+import { isCurrency } from "@/lib/money";
+import { offers, subscribePriceMinor } from "@/lib/subscriptions/plan";
+import { getSubscribeOffers } from "@/lib/subscriptions/settings";
+import { euCrossBorderSales } from "@/lib/tax/eu-oss";
+import { countRedemptionsByEmail, type DiscountRejection, findDiscountByCode } from "./discounts";
+import { buildQuote, type PricedLineInput, type Quote, type ShippingOption } from "./quote";
+
+export type LineProblem = {
+  lineId: string;
+  reason:
+    | "unavailable"
+    | "not_on_sale_yet"
+    | "not_sold_here"
+    | "out_of_stock"
+    | "personalisation_invalid"
+    | "subscription_unavailable";
+};
+
+export const LINE_PROBLEM_MESSAGES: Record<LineProblem["reason"], string> = {
+  unavailable: "No longer available. Please remove it",
+  not_on_sale_yet: "Not on sale yet. Please remove it",
+  not_sold_here: "Not sold in this country. Please remove it",
+  out_of_stock: "We don't have that many in stock. Please lower the quantity or remove it",
+  personalisation_invalid: "The details need changing. Please remove it and add it again",
+  subscription_unavailable: "This subscription is no longer offered. Please remove it and choose again",
+};
+
+export type PriceCartOptions = {
+  shippingMethod?: string | null;
+  discountCode?: string | null;
+  /** Used for per-customer discount limits. */
+  email?: string | null;
+  taxRegion?: string | null;
+  /** Delivery country; defaults to the saved address, else the market key. */
+  destinationCountry?: string | null;
+  now?: Date;
+};
+
+export type PriceCartResult =
+  | {
+      ok: true;
+      quote: Quote;
+      shippingOptions: ShippingOption[];
+      discountError: DiscountRejection | "unknown" | null;
+    }
+  | { ok: false; reason: "empty" }
+  | { ok: false; reason: "lines"; problems: LineProblem[] }
+  | { ok: false; reason: "no_shipping" | "unknown_shipping_method" };
+
+export async function listShippingOptions(
+  db: StoreExecutor,
+  country: string,
+  currency: string,
+): Promise<ShippingOption[]> {
+  return db
+    .select({
+      method: shippingRates.method,
+      amountMinor: shippingRates.amountMinor,
+      currency: shippingRates.currency,
+      freeOverMinor: shippingRates.freeOverMinor,
+      minDays: shippingRates.minDays,
+      maxDays: shippingRates.maxDays,
+    })
+    .from(shippingRates)
+    .where(
+      and(
+        eq(shippingRates.country, country),
+        eq(shippingRates.currency, currency),
+        eq(shippingRates.active, true),
+      ),
+    )
+    .orderBy(asc(shippingRates.amountMinor), asc(shippingRates.method));
+}
+
+/** Load every line's current price and check it can still be sold, then build the quote. */
+export async function priceCart(
+  db: StoreExecutor,
+  cart: CartRow,
+  opts: PriceCartOptions = {},
+): Promise<PriceCartResult> {
+  const now = opts.now ?? new Date();
+  const market = cart.market as MarketKey;
+  if (!isCurrency(cart.currency)) throw new Error(`Cart currency ${cart.currency} unsupported`);
+  const currency = cart.currency;
+
+  const rows = await listLines(db, cart.id);
+  if (rows.length === 0) return { ok: false, reason: "empty" };
+
+  // Every line's price as it is at this moment (a sale counts only while its window is open).
+  const priceOf = await getEffectivePrices(
+    db,
+    [...new Set(rows.map((r) => r.variantId))],
+    { key: market, currency },
+    now,
+  );
+  // Subscribe & save: what each product offers now (a line's interval must still be one of them).
+  const offerOf = await getSubscribeOffers(
+    db,
+    rows.filter((r) => r.subscription).map((r) => r.productId),
+  );
+  const problems: LineProblem[] = [];
+  const lines: PricedLineInput[] = [];
+  // Stock is counted per variant across lines: two lines of one variant share the same shelf.
+  const wantedByVariant = new Map<string, number>();
+  for (const r of rows)
+    wantedByVariant.set(r.variantId, (wantedByVariant.get(r.variantId) ?? 0) + r.quantity);
+  for (const r of rows) {
+    // Switched off or on an archived option value: not sold any more (src/lib/catalog/sellable.ts).
+    if (r.productStatus !== "live" || !r.sellable) {
+      problems.push({ lineId: r.id, reason: "unavailable" });
+      continue;
+    }
+    if (r.availability === "coming_soon") {
+      problems.push({ lineId: r.id, reason: "not_on_sale_yet" });
+      continue;
+    }
+    const price = priceOf.get(r.variantId);
+    if (!price) {
+      problems.push({ lineId: r.id, reason: "not_sold_here" });
+      continue;
+    }
+    if (r.stock !== null && (wantedByVariant.get(r.variantId) ?? 0) > r.stock) {
+      problems.push({ lineId: r.id, reason: "out_of_stock" });
+      continue;
+    }
+    if (!personalisationStillValid(r.fields, r.personalisation)) {
+      problems.push({ lineId: r.id, reason: "personalisation_invalid" });
+      continue;
+    }
+    const offer = r.subscription ? (offerOf.get(r.productId) ?? null) : null;
+    if (r.subscription && (!offer || !offers(offer, r.subscription))) {
+      problems.push({ lineId: r.id, reason: "subscription_unavailable" });
+      continue;
+    }
+    lines.push({
+      id: r.id,
+      variantId: r.variantId,
+      productId: r.productId,
+      sku: r.sku,
+      title: r.title,
+      variantTitle: r.variantTitle,
+      variantOptions: r.variantOptions,
+      productCategory: r.productCategory,
+      quantity: r.quantity,
+      // A subscriber's first delivery is the effective price (sale included) less the subscribe & save %;
+      // renewals are the regular price less that % (a sale applies to the first delivery only).
+      unitPriceMinor: offer ? subscribePriceMinor(price.amountMinor, offer.discountBp) : price.amountMinor,
+      compareAtMinor: price.compareAtMinor,
+      unitPriceBeforeSubscribeMinor: offer ? price.amountMinor : null,
+      subscription:
+        offer && r.subscription
+          ? {
+              unit: r.subscription.unit,
+              count: r.subscription.count,
+              discountBp: offer.discountBp,
+              renewalUnitPriceMinor: subscribePriceMinor(price.regularMinor, offer.discountBp),
+            }
+          : null,
+      personalisation: r.personalisation,
+      fields: r.fields,
+      preorder: r.availability === "preorder",
+      expected: r.availability === "preorder" ? r.expected : null,
+    });
+  }
+  if (problems.length > 0) return { ok: false, reason: "lines", problems };
+
+  const shippingOptions = await listShippingOptions(db, market, currency);
+  if (shippingOptions.length === 0) return { ok: false, reason: "no_shipping" };
+  const wanted = opts.shippingMethod ?? cart.shippingMethod;
+  const shipping = wanted ? shippingOptions.find((s) => s.method === wanted) : shippingOptions[0];
+  if (!shipping) {
+    if (opts.shippingMethod) return { ok: false, reason: "unknown_shipping_method" };
+  }
+
+  let discountError: DiscountRejection | "unknown" | null = null;
+  let discount: Parameters<typeof buildQuote>[0]["discount"] = null;
+  const code = opts.discountCode !== undefined ? opts.discountCode : cart.discountCode;
+  if (code) {
+    const def = await findDiscountByCode(db, code);
+    if (!def) discountError = "unknown";
+    else {
+      const email = opts.email ?? cart.email;
+      discount = { def, customerRedemptions: await countRedemptionsByEmail(db, def.id, email) };
+    }
+  }
+
+  const destinationCountry = opts.destinationCountry ?? (cart.shippingAddress?.country || market);
+  const { quote, discountRejected } = await buildQuote({
+    market,
+    currency,
+    lines,
+    shipping: shipping ?? shippingOptions[0]!,
+    discount,
+    taxRegion: opts.taxRegion ?? cart.shippingAddress?.region ?? null,
+    destinationCountry,
+    euSales: market === "EU" ? await euCrossBorderSales(db, now) : undefined,
+    now,
+  });
+  return { ok: true, quote, shippingOptions, discountError: discountError ?? discountRejected };
+}

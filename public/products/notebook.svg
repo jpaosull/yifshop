@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" role="img" aria-label="A closed notebook with an elastic band">
+  <rect width="800" height="800" fill="#f6f5f2"/>
+  <ellipse cx="410" cy="660" rx="200" ry="18" fill="#e4e2dc"/>
+  <rect x="236" y="170" width="340" height="470" rx="18" fill="#fdfdfb" stroke="#d1d5db" stroke-width="6"/>
+  <rect x="220" y="160" width="340" height="470" rx="18" fill="#2f5d50" stroke="#1f3f36" stroke-width="10"/>
+  <rect x="468" y="160" width="26" height="470" fill="#1f3f36"/>
+  <rect x="270" y="230" width="150" height="70" rx="8" fill="#f6f5f2"/>
+  <path d="M290 256h110M290 278h70" stroke="#9ca3af" stroke-width="8" stroke-linecap="round"/>
+</svg>

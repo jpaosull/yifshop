@@ -1,0 +1,406 @@
+# Update shop: brings a new Yifshop template release into this shop's repository.
+#
+# Your shop started as a copy of the Yifshop template (the Vercel Deploy button, "Use this template",
+# or a plain copy). A copy doesn't receive template improvements by itself. This workflow does the git work:
+#
+#   1. It reads the template's latest release (or the one you ask for) from GitHub.
+#   2. It works out which template release your copy started from. Normally by comparing your repository's
+#      first commit with the template's release tags; after the first update, from a note this workflow
+#      leaves in its own commit ("Template-Commit: ..."). You can also say it yourself ("based on").
+#   3. It treats that template commit as the common ancestor of your shop and the new release (a graft) and
+#      does a three-way merge: what the template changed since then is applied on top of your shop, and
+#      your own changes are kept.
+#   4. It puts the result on a new branch, template-update/<version>, and opens a pull request. Vercel
+#      builds a preview of it. Merging the pull request deploys the update; the production build applies
+#      any database migration it brings (new files in drizzle/), and the pull request says when there is one.
+#
+# If you and the template changed the same lines of the same file, it stops before pushing anything and
+# lists those files in the run's summary. docs/updating.md explains how to merge by hand then.
+#
+# It runs every Monday and whenever you press "Run workflow" on the Actions tab. It never force-pushes and
+# never rewrites your history.
+#
+# One-time settings (optional, see docs/updating.md):
+#   - Settings, Actions, General, Workflow permissions: tick "Allow GitHub Actions to create and approve pull
+#     requests". Without it the run pushes the branch and its summary links to the page to open the PR.
+#   - A repository secret YIFSHOP_UPDATE_TOKEN: a fine-grained personal access token for this repository
+#     only, with read and write access to Contents, Pull requests and Workflows. GitHub doesn't let a
+#     workflow's own token change files in .github/workflows, so without this token those files are left as
+#     they are and the pull request lists any that differ from the release.
+#   - A repository variable YIFSHOP_AUTO_MERGE set to 1: when an update merges cleanly, push it straight
+#     to the production branch instead of opening a pull request. Vercel then deploys it unreviewed.
+#   - A repository variable YIFSHOP_PRODUCTION_BRANCH, if Vercel deploys from a branch other than the
+#     repository's default branch.
+#
+# In the template repository itself the job does nothing.
+#
+# The approach (graft by first-commit tree, three-way merge with git merge-tree, trailers to remember the
+# base, workflow files kept back without a token) is adapted from SignuDoc's update-signudoc.yml:
+#   Copyright (c) 2026 Nyllon Software. MIT License. https://github.com/NYLLON-SOFTWARE/SignuDoc
+
+name: Update shop
+
+on:
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Template release to update to, such as v0.2.0. Empty: the latest release."
+        required: false
+        default: ""
+      based_on:
+        description: "Only if a run asks for it: the template release (or commit) this shop started from, such as v0.1.0."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: update-shop
+  cancel-in-progress: false
+
+env:
+  # THE ONE PLACE to set where the template comes from: "owner/name" of its GitHub repository.
+  # (The admin's "Check for updates" reads src/lib/template/version.ts or the TEMPLATE_REPO env var.)
+  TEMPLATE_REPO: jpaosull/yifshop
+
+jobs:
+  update:
+    name: Bring in the template release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ secrets.YIFSHOP_UPDATE_TOKEN || github.token }}
+      HAS_UPDATE_TOKEN: ${{ secrets.YIFSHOP_UPDATE_TOKEN != '' }}
+      REQUESTED_VERSION: ${{ inputs.version }}
+      BASED_ON: ${{ inputs.based_on }}
+      AUTO_MERGE: ${{ vars.YIFSHOP_AUTO_MERGE == '1' }}
+      BASE_BRANCH: ${{ vars.YIFSHOP_PRODUCTION_BRANCH || github.event.repository.default_branch }}
+    steps:
+      - name: Skip in the template repository
+        id: guard
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${TEMPLATE_REPO,,}" = "${GITHUB_REPOSITORY,,}" ]; then
+            echo "This is the template repository itself: nothing to update." >> "$GITHUB_STEP_SUMMARY"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          case "${TEMPLATE_REPO,,}" in
+            owner/*)
+              echo "::error::TEMPLATE_REPO in .github/workflows/update-shop.yml is still the placeholder. Set it to the template's GitHub repository (owner/name)."
+              echo "**Set TEMPLATE_REPO in .github/workflows/update-shop.yml to the template's GitHub repository first.**" >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+              ;;
+          esac
+          [[ "$TEMPLATE_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || {
+            echo "::error::TEMPLATE_REPO \"$TEMPLATE_REPO\" is not owner/name."
+            exit 1
+          }
+          echo "run=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v5
+        if: steps.guard.outputs.run == 'true'
+        with:
+          fetch-depth: 0
+          ref: ${{ vars.YIFSHOP_PRODUCTION_BRANCH || github.event.repository.default_branch }}
+          token: ${{ secrets.YIFSHOP_UPDATE_TOKEN || github.token }}
+
+      - name: Merge the release onto a branch
+        id: merge
+        if: steps.guard.outputs.run == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          summary() { printf '%s\n' "$@" >> "$GITHUB_STEP_SUMMARY"; }
+          stop() { echo "::error::$1"; summary "**$1**"; exit 1; }
+          list() { sed 's/^/- `/; s/$/`/' >> "$GITHUB_STEP_SUMMARY"; }
+          semver='^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$'
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # --- 1. Which release -------------------------------------------------------------------------
+          if [ -n "${REQUESTED_VERSION:-}" ]; then
+            tag="$REQUESTED_VERSION"
+            case "$tag" in v*) ;; *) tag="v$tag" ;; esac
+            [[ "$tag" =~ $semver ]] || stop "\"$REQUESTED_VERSION\" is not a release version such as v0.2.0."
+            release_json=$(gh api "repos/$TEMPLATE_REPO/releases/tags/$tag") ||
+              stop "The template has no release $tag."
+          else
+            release_json=$(gh api "repos/$TEMPLATE_REPO/releases/latest") ||
+              stop "The template's latest release could not be read from GitHub ($TEMPLATE_REPO)."
+          fi
+          tag=$(jq -r '.tag_name' <<< "$release_json")
+          [[ "$tag" =~ $semver ]] || stop "The release tag \"$tag\" is not a version number."
+          release_url=$(jq -r '.html_url' <<< "$release_json")
+          jq -r '.body // ""' <<< "$release_json" | head -c 40000 > "$RUNNER_TEMP/notes.md"
+
+          # The template's history, kept under refs/template/ so it never mixes with this repository's own
+          # branches and tags.
+          git fetch --quiet --no-tags "https://github.com/$TEMPLATE_REPO.git" \
+            "+refs/heads/main:refs/template/main" \
+            "+refs/tags/*:refs/template/tags/*"
+          target=$(git rev-parse -q --verify "refs/template/tags/$tag^{commit}") ||
+            stop "Release $tag has no matching tag in $TEMPLATE_REPO."
+
+          # --- 2. Which template commit this shop is based on ----------------------------------------------
+          # Candidates, newest wins: "based on" if given; else the commit an earlier update recorded; a
+          # commit both histories share (a fork or a hand merge); else the template release whose files
+          # match this repository's first commit.
+          candidates=()
+          if [ -n "${BASED_ON:-}" ]; then
+            [[ "$BASED_ON" =~ ^[0-9A-Za-z._-]{1,100}$ ]] || stop "\"$BASED_ON\" is not a template release or commit."
+            ref="$BASED_ON"
+            [[ "$ref" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]] && ref="v$ref"
+            base=$(git rev-parse -q --verify "refs/template/tags/$ref^{commit}" ||
+              git rev-parse -q --verify "$ref^{commit}") || stop "The template has no release or commit \"$BASED_ON\"."
+            git merge-base --is-ancestor "$base" refs/template/main ||
+              git merge-base --is-ancestor "$base" "$target" ||
+              stop "\"$BASED_ON\" is not part of the template's history."
+            candidates+=("$base")
+          else
+            while read -r sha; do
+              git cat-file -e "$sha^{commit}" 2> /dev/null && candidates+=("$sha")
+            done < <(git log --max-count=300 --format=%B HEAD |
+              sed -n 's/^Template-Commit: \([0-9a-f]\{40\}\)[[:space:]]*$/\1/p')
+            if shared=$(git merge-base HEAD "$target" 2> /dev/null); then candidates+=("$shared"); fi
+          fi
+          if [ "${#candidates[@]}" -eq 0 ]; then
+            mapfile -t roots < <(git rev-list --max-parents=0 HEAD)
+            [ "${#roots[@]}" -eq 1 ] ||
+              stop "This repository's history has ${#roots[@]} first commits, so the template release it came from can't be worked out. Run again with \"based on\" set to it, such as v0.1.0."
+            root="${roots[0]}"
+            root_tree=$(git rev-parse "$root^{tree}")
+            # Exact match: a template release (tag) with the same files as the first commit.
+            copied=""
+            while read -r ref; do
+              sha=$(git rev-parse "$ref^{commit}")
+              if [ "$(git rev-parse "$sha^{tree}")" = "$root_tree" ]; then copied="$sha"; break; fi
+            done < <(git for-each-ref --sort=-creatordate --format='%(refname)' refs/template/tags)
+            # Otherwise any template commit with the same files (a copy taken between releases).
+            if [ -z "$copied" ]; then
+              copied=$(git log --format='%H %T' refs/template/main "$target" |
+                awk -v tree="$root_tree" '$2 == tree { print $1; exit }' || true)
+            fi
+            # Otherwise the first commit was changed before it was pushed: take the release that differs
+            # from it in the fewest lines, but only if exactly one is closest.
+            if [ -z "$copied" ]; then
+              fewest=""
+              tied=0
+              while read -r ref; do
+                sha=$(git rev-parse "$ref^{commit}")
+                count=$(git diff --no-renames --numstat "$root" "$sha" |
+                  awk '{ total += ($1 == "-" ? 1 : $1 + $2) } END { print total + 0 }')
+                if [ -z "$fewest" ] || [ "$count" -lt "$fewest" ]; then
+                  copied="$sha"; fewest="$count"; tied=0
+                elif [ "$count" -eq "$fewest" ]; then
+                  tied=1
+                fi
+              done < <(git for-each-ref --format='%(refname)' refs/template/tags)
+              [ -n "$copied" ] || stop "The template has no release tags to compare with."
+              [ "$tied" -eq 0 ] ||
+                stop "Your first commit matches no template release exactly, and several are equally close. Run again with \"based on\" set to the release you started from, such as v0.1.0."
+              summary "Your first commit matches no template release exactly. Using the closest, \`${copied:0:7}\` ($fewest lines differ). If that isn't the release you started from, run again with \"based on\" set to it." ""
+            fi
+            candidates+=("$copied")
+          fi
+          base="${candidates[0]}"
+          for sha in "${candidates[@]}"; do
+            if git merge-base --is-ancestor "$base" "$sha"; then base="$sha"; fi
+          done
+
+          # Without the token, workflow files are kept back. The last update records how far they got
+          # (Template-Workflows-Commit), so a later run with the token can still bring them in.
+          wf_base="$base"
+          last_update=$(git log -1 --format=%H --grep='^Template-Commit: ' HEAD)
+          if [ -z "${BASED_ON:-}" ] && [ -n "$last_update" ]; then
+            message=$(git log -1 --format=%B "$last_update")
+            recorded=$(sed -n 's/^Template-Commit: \([0-9a-f]\{40\}\)[[:space:]]*$/\1/p' <<< "$message" | head -n 1)
+            recorded_wf=$(sed -n 's/^Template-Workflows-Commit: \([0-9a-f]\{40\}\)[[:space:]]*$/\1/p' <<< "$message" | head -n 1)
+            if [ "$recorded" = "$base" ] && [ -n "$recorded_wf" ] && git cat-file -e "$recorded_wf^{commit}" 2> /dev/null; then
+              wf_base="$recorded_wf"
+            fi
+          fi
+
+          needs_code=true
+          git merge-base --is-ancestor "$target" "$base" && needs_code=false
+          needs_workflows=false
+          if [ "$HAS_UPDATE_TOKEN" = "true" ] && ! git merge-base --is-ancestor "$target" "$wf_base"; then
+            needs_workflows=true
+          fi
+          if [ "$needs_code" = "false" ] && [ "$needs_workflows" = "false" ]; then
+            summary "Already up to date with template $tag."
+            exit 0
+          fi
+
+          branch="template-update/$tag"
+          [ "$needs_code" = "true" ] || branch="template-update/$tag-workflows"
+          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+            open_pr=$(gh pr list --head "$branch" --state open --json url --jq '.[0].url // ""' || true)
+            if [ -n "$open_pr" ]; then
+              summary "Template $tag is already waiting in $open_pr."
+            else
+              summary "The branch \`$branch\` already exists. Open a pull request from it ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$BASE_BRANCH...$branch?expand=1), or delete it and run this again."
+            fi
+            exit 0
+          fi
+
+          # --- 3. Three-way merge: base (the graft) -> this shop, base -> the release ---------------------
+          merged_tree=$(git rev-parse "HEAD^{tree}")
+          if [ "$needs_code" = "true" ]; then
+            set +e
+            merge_output=$(git merge-tree --write-tree --name-only --no-messages --merge-base="$base" HEAD "$target")
+            merge_status=$?
+            set -e
+            conflicts=$(tail -n +2 <<< "$merge_output" | sed '/^$/d')
+            # Workflow files are settled separately below when they're kept back or lag behind.
+            if [ "$HAS_UPDATE_TOKEN" != "true" ] || [ "$wf_base" != "$base" ]; then
+              conflicts=$(grep -v '^\.github/workflows/' <<< "$conflicts" || true)
+            fi
+            if [ "$merge_status" -eq 1 ] && [ -n "$conflicts" ]; then
+              summary "## Template $tag conflicts with changes in this shop" "" \
+                "These files were changed both here and in the template, in the same places:" ""
+              list <<< "$conflicts"
+              summary "" "Nothing was pushed. To merge by hand, see docs/updating.md (\"Updating by hand\") and use \`$base\` as the template commit this shop is based on."
+              stop "Template $tag conflicts with this shop's own changes. See the run summary."
+            elif [ "$merge_status" -gt 1 ]; then
+              stop "git could not merge template $tag."
+            fi
+            merged_tree=$(head -n 1 <<< "$merge_output")
+          fi
+
+          git checkout --quiet -b "$branch"
+          git read-tree -u --reset "$merged_tree"
+
+          # --- Workflow files ------------------------------------------------------------------------------
+          new_wf_base="$target"
+          if [ "$HAS_UPDATE_TOKEN" != "true" ]; then
+            # The workflow's own token may not push changes to .github/workflows: keep them as they are.
+            git diff --quiet "$wf_base" "$target" -- .github/workflows || new_wf_base="$wf_base"
+            while IFS=$'\t' read -r change path; do
+              [ -n "$path" ] || continue
+              if [ "$change" = "A" ]; then git rm --quiet --force -- "$path"; else git checkout HEAD -- "$path"; fi
+            done < <(git diff --cached --no-renames --name-status HEAD -- .github/workflows)
+          elif [ "$wf_base" != "$base" ]; then
+            # An earlier run kept them back: merge them from where they were left.
+            set +e
+            wf_output=$(git merge-tree --write-tree --name-only --no-messages --merge-base="$wf_base" HEAD "$target")
+            wf_status=$?
+            set -e
+            [ "$wf_status" -le 1 ] || stop "git could not merge the workflow files of template $tag."
+            wf_conflicts=$(tail -n +2 <<< "$wf_output" | grep '^\.github/workflows/' || true)
+            if [ -n "$wf_conflicts" ]; then
+              summary "## Workflow files in template $tag conflict with changes in this shop" ""
+              list <<< "$wf_conflicts"
+              stop "Workflow files in template $tag conflict with this shop's own changes. See the run summary."
+            fi
+            wf_tree=$(head -n 1 <<< "$wf_output")
+            git rm -r --quiet --force --ignore-unmatch -- .github/workflows
+            if git cat-file -e "$wf_tree:.github/workflows" 2> /dev/null; then
+              git checkout "$wf_tree" -- .github/workflows
+            fi
+          fi
+
+          if git diff --cached --quiet HEAD; then
+            summary "Nothing to change: this shop already has everything in template $tag."
+            exit 0
+          fi
+
+          kept_workflows=""
+          [ "$HAS_UPDATE_TOKEN" = "true" ] || kept_workflows=$(git diff --no-renames --name-only "$target" -- .github/workflows)
+          new_base="$target"
+          [ "$needs_code" = "true" ] || new_base="$base"
+          migrations=$(git diff --cached --no-renames --name-only --diff-filter=A HEAD -- 'drizzle/*.sql')
+
+          # A normal commit on top of this shop's history (not a merge commit: the template's history
+          # touches .github/workflows, which the workflow's own token may not push). The trailers record
+          # the new base for the next run.
+          git commit --quiet --file - << MESSAGE
+          Update the Yifshop template to $tag
+
+          Brings in template release $tag ($release_url).
+
+          Template-Version: $tag
+          Template-Commit: $new_base
+          Template-Workflows-Commit: $new_wf_base
+          MESSAGE
+
+          {
+            echo "Yifshop template **$tag** is ready. [Release notes]($release_url)."
+            echo
+            echo "Vercel builds a preview of this branch: check it, then merge this pull request to deploy the update."
+            echo
+            if [ -n "$migrations" ]; then
+              echo "### This update includes a database migration"
+              echo
+              echo "The production build applies it when you merge:"
+              echo
+              sed 's/^/- `/; s/$/`/' <<< "$migrations"
+              echo
+              echo "Preview builds don't change the database, so pages that need the migration may fail in the preview. A migration stays applied if you later roll the site back, so don't roll back past this update."
+            else
+              echo "### No database migration"
+              echo
+              echo "This update doesn't change the database."
+            fi
+            if [ -n "$kept_workflows" ]; then
+              echo
+              echo "### Workflow files not updated"
+              echo
+              echo "GitHub doesn't let this workflow change files in \`.github/workflows\`, so these still differ from template $tag. Copy them from the release by hand, or add an \`YIFSHOP_UPDATE_TOKEN\` secret (docs/updating.md) and run the update again:"
+              echo
+              sed 's/^/- `/; s/$/`/' <<< "$kept_workflows"
+            fi
+            echo
+            echo "### What's new in $tag"
+            echo
+            cat "$RUNNER_TEMP/notes.md"
+            echo
+            echo "---"
+            echo "Opened by the Update shop workflow (.github/workflows/update-shop.yml). The lines below tell its next run what this shop is based on; keep them if you squash-merge."
+            echo
+            echo "Template-Version: $tag"
+            echo "Template-Commit: $new_base"
+            echo "Template-Workflows-Commit: $new_wf_base"
+          } > "$RUNNER_TEMP/pr-body.md"
+
+          {
+            echo "branch=$branch"
+            echo "tag=$tag"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Open a pull request (or merge, if auto-merge is on)
+        if: steps.merge.outputs.branch != ''
+        shell: bash
+        env:
+          BRANCH: ${{ steps.merge.outputs.branch }}
+          TAG: ${{ steps.merge.outputs.tag }}
+        run: |
+          set -euo pipefail
+          summary() { printf '%s\n' "$@" >> "$GITHUB_STEP_SUMMARY"; }
+
+          if [ "$AUTO_MERGE" = "true" ]; then
+            # The branch was cut from the production branch's tip, so this is a fast-forward. If someone
+            # pushed meanwhile, git refuses (no force) and the next run tries again.
+            git push origin "HEAD:refs/heads/$BASE_BRANCH"
+            summary "Template $TAG was merged into \`$BASE_BRANCH\`. Vercel is deploying it."
+            exit 0
+          fi
+
+          git push --quiet origin "HEAD:refs/heads/$BRANCH"
+          if url=$(gh pr create --base "$BASE_BRANCH" --head "$BRANCH" \
+            --title "Update the Yifshop template to $TAG" --body-file "$RUNNER_TEMP/pr-body.md"); then
+            summary "Opened $url. Merge it to deploy template $TAG."
+          else
+            compare="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$BASE_BRANCH...$BRANCH?expand=1"
+            summary "The branch \`$BRANCH\` has template $TAG, but this workflow may not open pull requests here." "" \
+              "Open one yourself: $compare" "" \
+              "To let the workflow do it next time: Settings, Actions, General, \"Allow GitHub Actions to create and approve pull requests\"."
+            echo "::warning::Open the pull request yourself: $compare"
+          fi

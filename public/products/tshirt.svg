@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" role="img" aria-label="A natural cotton T-shirt laid flat">
+  <rect width="800" height="800" fill="#f6f5f2"/>
+  <ellipse cx="400" cy="660" rx="230" ry="20" fill="#e4e2dc"/>
+  <path d="M310 170l-150 70-60 140 90 40 40-80v320h340V340l40 80 90-40-60-140-150-70c-10 40-45 64-90 64s-80-24-90-64z" fill="#ece4d4" stroke="#1f2937" stroke-width="10" stroke-linejoin="round"/>
+  <path d="M310 170c10 40 45 64 90 64s80-24 90-64" fill="none" stroke="#1f2937" stroke-width="10"/>
+</svg>

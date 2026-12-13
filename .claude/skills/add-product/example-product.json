@@ -1,0 +1,63 @@
+{
+  "slug": "linen-tea-towel",
+  "title": "Linen tea towel",
+  "summary": "Washed linen, in two colours and two sizes, with your initials if you like.",
+  "description": "Pure linen, pre-washed so it is soft from the start.\n\nWe stitch up to three initials in one corner.",
+  "category": "general",
+  "status": "live",
+  "availability": "available",
+  "photos": [
+    { "src": "/products/tea-towel.jpg", "alt": "A folded natural linen tea towel" },
+    { "src": "/products/tea-towel-slate.jpg", "alt": "A folded slate grey linen tea towel" }
+  ],
+  "fields": [
+    {
+      "key": "initials",
+      "label": "Initials to stitch",
+      "type": "text",
+      "required": false,
+      "maxLength": 3,
+      "help": "Up to three letters. Leave empty for none."
+    }
+  ],
+  "options": [
+    { "name": "Size", "values": ["50 x 70 cm", "70 x 90 cm"] },
+    {
+      "name": "Colour",
+      "values": [
+        { "label": "Natural", "swatch": "#e9e1d0", "image": "/products/tea-towel.jpg" },
+        { "label": "Slate", "swatch": "#5b6470", "image": "/products/tea-towel-slate.jpg" }
+      ]
+    }
+  ],
+  "variants": [
+    {
+      "sku": "TOWEL-50-NATURAL",
+      "options": { "Size": "50 x 70 cm", "Colour": "Natural" },
+      "prices": { "IE": 1800, "GB": 1600, "EU": 1800, "US": 2000 },
+      "sale": { "IE": { "price": 1500, "ends": "2027-01-31T23:59" } },
+      "costMinor": 600,
+      "stock": 50,
+      "weightGrams": 120,
+      "barcode": "5012345678900"
+    },
+    {
+      "sku": "TOWEL-50-SLATE",
+      "options": { "Size": "50 x 70 cm", "Colour": "Slate" },
+      "prices": { "IE": 1800, "GB": 1600, "EU": 1800, "US": 2000 },
+      "costMinor": 600,
+      "stock": 30,
+      "weightGrams": 120
+    },
+    {
+      "sku": "TOWEL-70-NATURAL",
+      "options": { "Size": "70 x 90 cm", "Colour": "Natural" },
+      "prices": { "IE": 2400, "GB": 2100, "EU": 2400, "US": 2600 },
+      "costMinor": 800,
+      "stock": 20,
+      "weightGrams": 180
+    }
+  ],
+  "defaultSku": "TOWEL-50-NATURAL",
+  "subscribe": null
+}

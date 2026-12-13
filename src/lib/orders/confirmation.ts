@@ -1,0 +1,148 @@
+// The order confirmation page finds the order from the PaymentIntent id plus its client secret (both put in
+// the URL by Stripe's own return flow; neither is personal data). Only a hash of the secret is stored. If the
+// webhook hasn't arrived yet, the page asks Stripe directly and builds the order through the same
+// idempotent path, so the customer never waits on webhook delivery.
+import { asc, eq } from "drizzle-orm";
+import { orderLines, orders, type Personalisation, type ProductField, payments, type StoreDb } from "@/db";
+import { hashClientSecret } from "@/lib/checkout/start-payment";
+import type { PaymentGateway } from "@/lib/payments/gateway";
+import { safeEqual } from "@/lib/security/tokens";
+import { lineInterval, type SubscriptionIntervalOption } from "@/lib/subscriptions/plan";
+import type { NotifyDeps } from "./fulfil";
+import { fulfilPayment } from "./fulfil";
+
+export type ConfirmedOrder = {
+  number: string;
+  status: string;
+  market: string;
+  currency: string;
+  subtotalMinor: number;
+  discountMinor: number;
+  shippingMinor: number;
+  taxMinor: number;
+  taxInclusive: boolean;
+  totalMinor: number;
+  holdUntil: Date | null;
+  emailMasked: string;
+  lines: {
+    id: string;
+    title: string;
+    quantity: number;
+    unitPriceMinor: number;
+    /** The was-price shown for one unit when bought on sale. */
+    compareAtMinor: number | null;
+    /** Subscription lines: the unit price before the subscribe & save % (what the sale saving is against). */
+    unitPriceBeforeSubscribeMinor: number | null;
+    lineTotalMinor: number;
+    personalisation: Personalisation;
+    fields: ProductField[];
+    preorder: boolean;
+    expected: string | null;
+    subscription: SubscriptionIntervalOption | null;
+  }[];
+};
+
+export type ConfirmationState =
+  | { state: "confirmed"; order: ConfirmedOrder }
+  | { state: "pending" }
+  | { state: "failed" }
+  | { state: "not_found" };
+
+/** "jane.doe@example.com" -> "j•••e@example.com" */
+export function maskEmail(email: string): string {
+  const [user = "", domain = ""] = email.split("@");
+  const shown = user.length <= 2 ? `${user[0] ?? ""}•••` : `${user[0]}•••${user[user.length - 1]}`;
+  return `${shown}@${domain}`;
+}
+
+const PI_ID = /^pi_[A-Za-z0-9]{8,64}$/;
+const PI_SECRET = /^pi_[A-Za-z0-9]{8,64}_secret_[A-Za-z0-9]{8,64}$/;
+
+export async function lookupConfirmation(
+  deps: { db: StoreDb; gateway: PaymentGateway | null } & Partial<Omit<NotifyDeps, "db" | "actor">>,
+  paymentIntentId: string,
+  clientSecret: string,
+): Promise<ConfirmationState> {
+  if (!PI_ID.test(paymentIntentId) || !PI_SECRET.test(clientSecret)) return { state: "not_found" };
+  if (!clientSecret.startsWith(`${paymentIntentId}_secret_`)) return { state: "not_found" };
+  const { db } = deps;
+  const [pay] = await db
+    .select({
+      id: payments.id,
+      orderId: payments.orderId,
+      status: payments.status,
+      secretHash: payments.clientSecretHash,
+    })
+    .from(payments)
+    .where(eq(payments.stripePaymentIntentId, paymentIntentId))
+    .limit(1);
+  if (!pay?.secretHash || !safeEqual(pay.secretHash, hashClientSecret(clientSecret)))
+    return { state: "not_found" };
+
+  let orderId = pay.orderId;
+  if (!orderId && deps.gateway && pay.status !== "cancelled") {
+    const intent = await deps.gateway.retrieveIntent(paymentIntentId);
+    if (intent.status === "succeeded") {
+      const r = await fulfilPayment(
+        { ...deps, db, gateway: deps.gateway, actor: { type: "system", id: "checkout-confirmation" } },
+        intent,
+      );
+      if (r.outcome === "created" || r.outcome === "exists") orderId = r.orderId;
+    } else if (intent.status === "requires_payment_method" || intent.status === "canceled") {
+      return { state: "failed" };
+    }
+  }
+  if (!orderId) return pay.status === "cancelled" ? { state: "failed" } : { state: "pending" };
+  const order = await loadAuthorisedOrder(db, orderId);
+  return order ? { state: "confirmed", order } : { state: "not_found" };
+}
+
+/** Only call after the caller proved access (here: the PaymentIntent client secret). */
+async function loadAuthorisedOrder(db: StoreDb, orderId: string): Promise<ConfirmedOrder | null> {
+  const [o] = await db
+    .select({
+      number: orders.number,
+      status: orders.status,
+      market: orders.market,
+      currency: orders.currency,
+      subtotalMinor: orders.subtotalMinor,
+      discountMinor: orders.discountMinor,
+      shippingMinor: orders.shippingMinor,
+      taxMinor: orders.taxMinor,
+      taxInclusive: orders.taxInclusive,
+      totalMinor: orders.totalMinor,
+      holdUntil: orders.holdUntil,
+      email: orders.email,
+    })
+    .from(orders)
+    .where(eq(orders.id, orderId))
+    .limit(1);
+  if (!o) return null;
+  const lines = await db
+    .select({
+      id: orderLines.id,
+      title: orderLines.title,
+      quantity: orderLines.quantity,
+      unitPriceMinor: orderLines.unitPriceMinor,
+      compareAtMinor: orderLines.compareAtMinor,
+      unitPriceBeforeSubscribeMinor: orderLines.unitPriceBeforeSubscribeMinor,
+      lineTotalMinor: orderLines.lineTotalMinor,
+      personalisation: orderLines.personalisation,
+      fields: orderLines.fields,
+      preorder: orderLines.preorder,
+      expected: orderLines.expected,
+      subscriptionIntervalUnit: orderLines.subscriptionIntervalUnit,
+      subscriptionIntervalCount: orderLines.subscriptionIntervalCount,
+    })
+    .from(orderLines)
+    .where(eq(orderLines.orderId, orderId))
+    .orderBy(asc(orderLines.createdAt))
+    .then((rows) =>
+      rows.map(({ subscriptionIntervalUnit: unit, subscriptionIntervalCount: count, ...l }) => ({
+        ...l,
+        subscription: lineInterval(unit, count),
+      })),
+    );
+  const { email, ...rest } = o;
+  return { ...rest, emailMasked: maskEmail(email), lines };
+}

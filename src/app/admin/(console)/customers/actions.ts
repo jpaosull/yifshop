@@ -1,0 +1,15 @@
+"use server";
+import { redirect } from "next/navigation";
+import { adminAction } from "@/lib/admin-data/action";
+import { deleteCustomer, deleteCustomerSpec } from "@/lib/admin-data/customers";
+import type { ActionState } from "@/lib/security/validation";
+
+type S = ActionState;
+
+const deleteCustomerRun = adminAction(deleteCustomerSpec, deleteCustomer, async () => {
+  redirect("/admin/customers");
+});
+
+export async function deleteCustomerAction(prev: S, form: FormData): Promise<S> {
+  return deleteCustomerRun(prev, form);
+}

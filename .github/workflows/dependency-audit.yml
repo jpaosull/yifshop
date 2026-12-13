@@ -1,0 +1,37 @@
+name: Dependency audit
+
+# Fails when a package the shop depends on has a known vulnerability of high or critical severity
+# (pnpm audit reads the npm advisory database). Weekly, because advisories appear after a package is
+# installed; and on pull requests that change the dependencies. A failure here means: update the package
+# (Dependabot opens the pull request), or if no fixed version exists yet, judge whether the flaw can be
+# reached from this shop and say so in the pull request.
+
+on:
+  pull_request:
+    paths:
+      - package.json
+      - pnpm-lock.yaml
+  schedule:
+    # Mondays 05:23 UTC.
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: dependency-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      # The audit reads pnpm-lock.yaml; nothing is installed, so no package's install script runs.
+      - run: pnpm audit --audit-level high

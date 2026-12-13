@@ -1,0 +1,188 @@
+// Customers in the admin. Support can read; export and deletion (the data-protection actions) are owner only
+// and audited. Audit rows hold counts and ids, not the personal data that was exported or erased.
+
+import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { z } from "zod";
+import {
+  customers,
+  orders,
+  products,
+  productVariants,
+  type StoreExecutor,
+  type StoreTx,
+  subscriptions,
+  waitlist,
+} from "@/db";
+import type { MutationOutcome, MutationSpec } from "@/lib/auth/admin/mutations";
+import { newsletterDataForEmail } from "@/lib/newsletter/service";
+import { likeTerm, UserError } from "./form";
+
+const PAGE_SIZE = 50;
+
+export async function listCustomers(db: StoreExecutor, opts: { q?: string; page?: number } = {}) {
+  const q = opts.q?.trim();
+  const page = Math.max(1, opts.page ?? 1);
+  const rows = await db
+    .select({
+      id: customers.id,
+      name: customers.name,
+      email: customers.email,
+      createdAt: customers.createdAt,
+      orderCount: sql<number>`(select count(*)::int from ${orders} o where o.customer_id = customers.id)`,
+    })
+    .from(customers)
+    .where(q ? or(ilike(customers.email, likeTerm(q)), ilike(customers.name, likeTerm(q))) : undefined)
+    .orderBy(desc(customers.createdAt))
+    .limit(PAGE_SIZE + 1)
+    .offset((page - 1) * PAGE_SIZE);
+  return { rows: rows.slice(0, PAGE_SIZE), hasMore: rows.length > PAGE_SIZE, page };
+}
+
+export async function getCustomerAdmin(db: StoreExecutor, id: string) {
+  const [customer] = await db
+    .select({
+      id: customers.id,
+      name: customers.name,
+      email: customers.email,
+      emailVerified: customers.emailVerified,
+      createdAt: customers.createdAt,
+    })
+    .from(customers)
+    .where(eq(customers.id, id))
+    .limit(1);
+  if (!customer) return null;
+  const customerOrders = await db
+    .select({
+      id: orders.id,
+      number: orders.number,
+      status: orders.status,
+      currency: orders.currency,
+      totalMinor: orders.totalMinor,
+      market: orders.market,
+      placedAt: orders.placedAt,
+    })
+    .from(orders)
+    .where(eq(orders.customerId, id))
+    .orderBy(desc(orders.placedAt))
+    .limit(200);
+  return { customer, orders: customerOrders };
+}
+
+const customerId = z.string().trim().min(1).max(100);
+
+type Ctx<S extends z.ZodType> = { tx: StoreTx; input: z.output<S> };
+
+export const exportCustomerSpec = {
+  action: "customer.export",
+  permission: "customers:delete",
+  input: z.object({ customerId }),
+} satisfies MutationSpec<z.ZodType>;
+
+/** The customer's data as one JSON-able object (right of access). The audit row records only what was taken. */
+export async function exportCustomer({ tx, input }: Ctx<typeof exportCustomerSpec.input>) {
+  const [profile] = await tx.select().from(customers).where(eq(customers.id, input.customerId));
+  if (!profile) throw new UserError("Customer not found");
+  const customerOrders = await tx
+    .select({
+      number: orders.number,
+      status: orders.status,
+      email: orders.email,
+      market: orders.market,
+      currency: orders.currency,
+      subtotalMinor: orders.subtotalMinor,
+      discountMinor: orders.discountMinor,
+      shippingMinor: orders.shippingMinor,
+      taxMinor: orders.taxMinor,
+      totalMinor: orders.totalMinor,
+      shippingAddress: orders.shippingAddress,
+      placedAt: orders.placedAt,
+    })
+    .from(orders)
+    .where(eq(orders.customerId, input.customerId));
+  const data = {
+    exportedAt: new Date().toISOString(),
+    profile: {
+      id: profile.id,
+      name: profile.name,
+      email: profile.email,
+      emailVerified: profile.emailVerified,
+      createdAt: profile.createdAt,
+    },
+    orders: customerOrders,
+    newsletter: await newsletterDataForEmail(tx, profile.email),
+    waitlist: await waitlistDataForEmail(tx, profile.email),
+  };
+  return {
+    target: { type: "customer", id: input.customerId },
+    after: { orders: customerOrders.length },
+    result: data,
+  } satisfies MutationOutcome<typeof data>;
+}
+
+/** "Tell me when" sign-ups made with this address (shop opening, coming soon, back in stock). */
+async function waitlistDataForEmail(tx: StoreTx, email: string) {
+  return tx
+    .select({
+      market: waitlist.market,
+      product: products.title,
+      variant: productVariants.title,
+      consentText: waitlist.consentText,
+      source: waitlist.source,
+      createdAt: waitlist.createdAt,
+      notifiedAt: waitlist.notifiedAt,
+    })
+    .from(waitlist)
+    .leftJoin(products, eq(products.id, waitlist.productId))
+    .leftJoin(productVariants, eq(productVariants.id, waitlist.variantId))
+    .where(eq(sql`lower(${waitlist.email})`, email.toLowerCase()))
+    .orderBy(waitlist.createdAt);
+}
+
+export const deleteCustomerSpec = {
+  action: "customer.delete",
+  permission: "customers:delete",
+  input: z.object({ customerId, confirm: z.literal("DELETE", { error: "Type DELETE to confirm" }) }),
+} satisfies MutationSpec<z.ZodType>;
+
+/**
+ * Erase the account (right to erasure). Sign-ins and passkeys cascade; orders are kept for tax
+ * records but detached from the account (the foreign key sets customer_id to null). "Tell me when"
+ * sign-ups made with the account's email are deleted.
+ */
+export async function deleteCustomer({
+  tx,
+  input,
+}: Ctx<typeof deleteCustomerSpec.input>): Promise<MutationOutcome<void>> {
+  const [c] = await tx
+    .select({ id: customers.id, email: customers.email })
+    .from(customers)
+    .where(eq(customers.id, input.customerId));
+  if (!c) throw new UserError("Customer not found");
+  // Stripe would go on charging their card: subscriptions are cancelled first (from the subscription page).
+  const [live] = await tx
+    .select({ id: subscriptions.id })
+    .from(subscriptions)
+    .where(
+      and(
+        eq(subscriptions.customerId, input.customerId),
+        inArray(subscriptions.status, ["pending", "active", "paused", "past_due"]),
+      ),
+    )
+    .limit(1);
+  if (live)
+    throw new UserError("This customer has a subscription running. Cancel it first, then delete the account");
+  const [{ n: orderCount } = { n: 0 }] = await tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(orders)
+    .where(eq(orders.customerId, input.customerId));
+  const waitlistDeleted = await tx
+    .delete(waitlist)
+    .where(eq(sql`lower(${waitlist.email})`, c.email.toLowerCase()))
+    .returning({ id: waitlist.id });
+  await tx.delete(customers).where(eq(customers.id, input.customerId));
+  return {
+    target: { type: "customer", id: input.customerId },
+    before: { ordersDetached: orderCount, waitlistDeleted: waitlistDeleted.length },
+    result: undefined,
+  };
+}

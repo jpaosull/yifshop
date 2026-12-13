@@ -1,0 +1,130 @@
+---
+name: add-product
+description: Add or change a product in this Yifshop shop: options (size, colour), personalised fields, pre-order, coming soon, a sale, subscribe & save, photos, stock. Use when the user says "add a product", "change this product's price", "put X on sale", "make X a pre-order", or wants products loaded into a running shop.
+---
+
+# Add or change a product
+
+There are two routes. Pick by asking: is the shop live, or does its database already hold products someone changed in the admin?
+
+- **Before launch** (the database is only what the seed made): edit `src/db/seed.ts`, then `pnpm db:seed`.
+- **A running shop**: write a product file and run `pnpm product add --file <file>`. Or tell the user to do it in `/admin/catalogue`.
+
+Never re-run the seed against a live shop's database: it puts every seeded product back to what the file says.
+
+Read `CLAUDE.md` ("Product model") first if you haven't.
+
+## Route 1: before launch, in the seed
+
+Add an entry to `PRODUCTS` in `src/db/seed.ts`. The `SeedProduct` and `SeedVariant` types there document each key; the sample products show each case. Then:
+
+```bash
+pnpm db:seed
+```
+
+The seed matches on product slug and SKU, so running it again updates in place. It does not change a variant's stock or a market's on/off switch after the first run, and it never changes an existing delivery rate.
+
+If you remove a sample product, update the tests that name it (see the `new-shop` skill, step 3).
+
+## Route 2: a running shop, with `pnpm product add`
+
+Write the product as JSON (keep it out of the repository, or in a folder the user chooses), check it, then save it:
+
+```bash
+pnpm product add --file product.json --dry-run
+```
+
+```bash
+pnpm product add --file product.json
+```
+
+`--dry-run` runs every check against the database and saves nothing. The command uses `DATABASE_URL` from `.env.local` or `.env`, else the local database. Confirm with the user which database that is before saving to a hosted one.
+
+It matches the product on `slug` and each variant on `sku`: a new slug adds a product, an existing one updates it. Every change goes through the admin's own catalogue functions (`src/lib/catalog/import.ts` calls them), so the same validation, stock ledger, price history and audit log apply. Audit rows show the actor `cli` / `product-import`. It saves the whole product or nothing.
+
+A full example is in `example-product.json` next to this file.
+
+### The file
+
+| Key | Type | Notes |
+| --- | --- | --- |
+| `slug` | string, required | Lower-case letters, digits, dashes. The product's URL: `/ie/p/<slug>`. |
+| `title` | string, required | |
+| `summary` | string | One line under the title. Up to 200 characters. |
+| `description` | string | Plain text; a blank line starts a new paragraph. |
+| `category` | string | Picks the tax rate (`PRODUCT_TAX_CATEGORY` in `src/lib/tax/rates.ts`). Default `general`. |
+| `status` | `"live"` or `"draft"` | A new product defaults to `live`. Draft hides it. |
+| `availability` | `"available"`, `"preorder"`, `"coming_soon"` | |
+| `expected` | string or null | Read after "Expected": `"March 2027"`. For pre-order and coming soon. |
+| `photos` | `[{ "src", "alt" }]` | `src` is a path under `public/` (`/products/mug.jpg`) or an `https://` link. First is the main photo. |
+| `fields` | array | What the customer fills in per item. See below. |
+| `searchText` | string | Extra words for search. |
+| `sortOrder` | integer | Order on the home page, lowest first. |
+| `subscribe` | object or null | `{ "percentOff": 10, "intervals": [{ "unit": "month", "count": 1 }] }`. `null` switches it off. |
+| `options` | array | What the customer chooses between: Size, Colour (at most 3). See below. Leave out for a product with one variant. |
+| `variants` | array | What is bought: one per combination of options. See below. |
+| `defaultSku` | string or null | The variant shown first. Left out: the first one in stock. |
+
+Each option:
+
+| Key | Type | Notes |
+| --- | --- | --- |
+| `name` | string, required | `"Size"`, `"Colour"`. Unique within the product, ignoring case. |
+| `kind` | `"buttons"`, `"swatch"`, `"dropdown"` | How it is picked. Default: `swatch` for Colour/Color, else `buttons`. |
+| `values` | array, required | In the order shown. Each is a label (`"M"`) or `{ "label", "swatch", "image" }`. |
+
+A value's `swatch` is a colour (`"#1f2a44"`), a small picture (`"/products/swatch-linen.png"`), or `{ "color", "image" }`. Its `image` is one of the product's `photos` (its `src`): the page switches to that photo when the value is picked, so give a photo per colour. At most 100 values per option and 250 variants per product (`variantLimits` in `src/shop.config.ts`).
+
+Each variant:
+
+| Key | Type | Notes |
+| --- | --- | --- |
+| `sku` | string, required | Letters, digits, `.` `_` `-`. Saved in upper case. |
+| `options` | object | Its value of every option, by name: `{ "Size": "M", "Colour": "Navy" }`. Required when the product has `options`; no two variants may have the same values. |
+| `title` | string | Only for the older single-title format (no `options`): `"Navy"`. Its name is otherwise built from the values: "Size: M · Colour: Navy". |
+| `barcode` | string or null | GTIN (EAN-8, UPC-A, EAN-13, GTIN-14) with a valid check digit, for feeds and search engines. One per variant. |
+| `image` | string or null | One of the product's photos (its `src`) for this variant, when its values' photos aren't enough. |
+| `prices` | object, required | Minor units per market key: `{ "IE": 1600, "GB": 1400, "EU": 1600, "US": 1800 }`. 1600 is 16.00. A market left out: not sold there. Only the shop's markets are accepted. |
+| `sale` | object | Per market key: a sale price (`1200`), or `{ "price": 1200, "starts": "2027-01-01T09:00", "ends": "2027-01-31T23:59" }` in the shop's time zone. Must be below the price. |
+| `costMinor` | integer or null | What one costs the shop, for margins. |
+| `costCurrency` | `"EUR"`, `"GBP"`, `"USD"` | Defaults to the default market's currency. |
+| `stock` | integer or null | Units available to sell, at the default location. `null`: not counted (made to order, digital). |
+| `weightGrams` | integer or null | Packed weight, for shipping labels. |
+| `active` | boolean | `false` hides the variant. |
+
+What a left-out key does on an existing product:
+
+- Product keys left out keep their current value. On a new product they take the defaults.
+- A variant's `prices` and `sale` together replace that variant's whole price list. Leave a market out and it stops being sold there. Leave `sale` out and any sale on that variant ends.
+- A variant's `stock` left out keeps the current figure. A new figure is recorded in the stock ledger as a count at the default location.
+- Variants not in the file are left as they are. The command lists them. Turn one off with `"active": false`; never delete a variant that has been ordered.
+- `subscribe` left out keeps the current setting.
+- `options` left out keeps the product's options. Given, options and values missing from the product are added, kinds, swatches and value photos are set, and both follow the file's order. Values not in the file are kept, after the listed ones. An option the product has that the file leaves out is refused (delete it in the admin), except `Option`, which the file's options replace.
+
+## Cases people ask about
+
+**Photos.** Square, since cards and the gallery crop to a square. JPG or WebP, about 1600 x 1600 pixels, under about 500 KB each. Put them in `public/products/` with lower-case names and no spaces, and give every photo a real `alt`. Up to 20 per product. Photos on another host also need that host in `CSP_IMG_ORIGINS` (see `.env.example`). On a hosted shop, a new file in `public/` needs a deploy before it shows.
+
+**A product with options** (size, colour). List them in `options`, and give each variant its `options` by name: one variant per combination you sell, each with its own `sku`, prices and stock. You needn't make every combination: the product page greys out the ones that don't exist and marks the ones sold out (a customer can ask to be emailed when a sold-out one is back). Give each colour a swatch and, ideally, its own photo (`image`). See `cotton-tee` in `src/db/seed.ts`.
+
+In the admin, staff can also generate every combination (or a chosen few) from one variant's price, cost and weight, edit a group at once ("all Large"), and rename or reorder options and values; the variants' names follow.
+
+The older format, one `title` per variant and no `options`, still works: the titles become the values of one option called `Option`, shown on its own ("Large"). Existing products were moved onto options this way. To turn such a product into Size x Colour, write the file with `options`, and the `Option` option is replaced.
+
+**A personalised product.** Add `fields`. Each has `key` (lower-case, starts with a letter), `label`, `type` (`text`, `textarea`, `date` or `select`), `required`, and optionally `maxLength`, `options` (required for `select`) and `help`. Answers are checked against these at add-to-cart and stored with the order. See `engraved-keyring` in `src/db/seed.ts`.
+
+**Pre-order.** `"availability": "preorder"` and `"expected": "March 2027"`. Customers pay now. A `stock` figure caps how many can be pre-ordered; leave it out for no limit. Ask the user what date they are willing to promise. `README.md` ("Pre-order and coming soon") explains how these orders run.
+
+**Coming soon.** `"availability": "coming_soon"`, an optional `expected`, and `"variants": []` is fine. The page shows a sign-up instead of a buy button. When it goes on sale, change `availability`, give it a priced variant, then press "Email the people waiting" on the product in the admin.
+
+**Putting it on sale.** One variant in one market: its `sale` key. A percentage off a whole product in one market: "Put on sale" on the product's page in the admin (no file needed). In IE and EU the struck-through price is the lowest of the previous 30 days, worked out for you. `README.md` ("Sales") has the rules. Shop-wide discount codes are in `/admin/discounts`, not on the product.
+
+**Subscribe & save.** `"subscribe": { "percentOff": 10, "intervals": [...] }`. The intervals offered are a fixed list (`INTERVAL_CHOICES` in `src/lib/subscriptions/settings.ts`): every 1, 2, 3, 4, 6 or 8 weeks, or 1, 2, 3 or 6 months. Live renewals need Stripe Billing set up (`docs/operations.md`, "Subscriptions").
+
+**Changing a price only.** Write the file with the product's `slug`, `title` and the variants with their new `prices`. Include any `sale` you want to keep.
+
+## Check it
+
+- `pnpm product add` prints what it added and any warnings (a missing photo file, a market with no price, a live product nobody can buy).
+- Open `http://localhost:3000/<market>/p/<slug>` in each market it is sold in, and add it to the cart.
+- In `/admin/catalogue`, open the product; the audit log at `/admin/audit` shows each change.
