@@ -3,7 +3,7 @@
 // (decideCheck: release, or cancel and refund). Called right after an order is made (fulfilPayment) and by
 // the `orders` job on every run, so a provider that answers later, or a run that failed, is picked up.
 import { and, asc, eq, sql } from "drizzle-orm";
-import { type OrderCheck, orders, type StoreDb } from "@/db";
+import { exceptions, type OrderCheck, orders, type StoreDb } from "@/db";
 import { decideCheck, settleCheckDecision } from "@/lib/orders/checks";
 import type { PaymentGateway } from "@/lib/payments/gateway";
 import type { RestrictedPaymentProvider } from "@/lib/payments/restricted/types";
@@ -24,6 +24,8 @@ export type AgeCheckRun = {
   passed: number;
   failed: number;
   waiting: number;
+  /** Orders the provider can't be asked about: put on the exceptions queue for staff to decide. */
+  flagged: number;
   errors: number;
 };
 
@@ -38,7 +40,7 @@ export async function runAgeChecks(
   deps: AgeCheckRunDeps,
   opts: { orderId?: string; limit?: number } = {},
 ): Promise<AgeCheckRun> {
-  const out: AgeCheckRun = { started: 0, passed: 0, failed: 0, waiting: 0, errors: 0 };
+  const out: AgeCheckRun = { started: 0, passed: 0, failed: 0, waiting: 0, flagged: 0, errors: 0 };
   const { db, provider } = deps;
   if (!provider) return out;
   const due = await db
@@ -64,8 +66,30 @@ export async function runAgeChecks(
 
   for (const o of due) {
     const check = o.checks.find((c) => c.kind === "age");
-    // Made under another provider (the setting changed since): staff decide it from the order page.
-    if (!check || check.provider !== provider.name) continue;
+    if (!check) continue;
+    // Made under another provider (the setting changed since), or nothing to send (the date of birth was
+    // erased or never kept): staff decide it from the order page, so it goes on their queue.
+    const problem =
+      check.provider !== provider.name
+        ? `The age check was started with "${check.provider}", not the provider set up now (${provider.name}).`
+        : !check.reference && (!o.birthDate || !o.minimumAge)
+          ? "The order has no date of birth or minimum age to send to the age-verification provider."
+          : null;
+    if (problem) {
+      const added = await db
+        .insert(exceptions)
+        .values({
+          orderId: o.id,
+          stage: "checks",
+          kind: "age_check_needs_staff",
+          message: `${problem} Check the customer's age yourself and decide the check on the order page.`,
+          dedupeKey: `age_check_needs_staff:${o.id}`,
+        })
+        .onConflictDoNothing({ target: exceptions.dedupeKey })
+        .returning({ id: exceptions.id });
+      out.flagged += added.length;
+      continue;
+    }
     try {
       let answer: Awaited<ReturnType<AgeVerificationProvider["start"]>>;
       if (!check.reference) {

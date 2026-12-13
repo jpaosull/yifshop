@@ -21,6 +21,7 @@ import type { MutationOutcome, MutationSpec } from "@/lib/auth/admin/mutations";
 import type { AdminIdentity } from "@/lib/auth/admin/service";
 import { stopFulfilment } from "@/lib/fulfilment/core";
 import { MARKET_KEYS } from "@/lib/markets";
+import { type CheckDecided, reevaluateChecks } from "@/lib/orders/checks";
 import { returnToStock, startFulfilment } from "@/lib/orders/create-from-payment";
 import { OFFLINE_PROVIDER } from "@/lib/orders/offline";
 import {
@@ -70,7 +71,15 @@ const subscriptionKind = sql<
   "first" | "renewal" | null
 >`(select ${subscriptionOrders.kind} from ${subscriptionOrders} where ${subscriptionOrders.orderId} = ${orders.id} order by ${subscriptionOrders.kind} desc limit 1)`;
 
-export async function listOrders(db: StoreExecutor, f: OrderFilters = {}) {
+/**
+ * `emailExact`: `q` matches an email only in full (any case), never part of one. For the MCP server, where
+ * a partial search would let a client confirm masked emails letter by letter.
+ */
+export async function listOrders(
+  db: StoreExecutor,
+  f: OrderFilters = {},
+  opts: { emailExact?: boolean } = {},
+) {
   const from = f.from ? dayStart(f.from) : null;
   const to = f.to ? dayStart(f.to) : null;
   const q = f.q?.trim();
@@ -80,7 +89,12 @@ export async function listOrders(db: StoreExecutor, f: OrderFilters = {}) {
     from ? gte(orders.placedAt, from) : undefined,
     // "to" is inclusive of the whole day.
     to ? lt(orders.placedAt, new Date(to.getTime() + 86_400_000)) : undefined,
-    q ? or(ilike(orders.number, likeTerm(q)), ilike(orders.email, likeTerm(q))) : undefined,
+    q
+      ? or(
+          ilike(orders.number, likeTerm(q)),
+          opts.emailExact ? sql`lower(${orders.email}) = lower(${q})` : ilike(orders.email, likeTerm(q)),
+        )
+      : undefined,
     f.preorder ? hasPreorderLine : undefined,
   ].filter((w) => w !== undefined);
   const page = f.page ?? 1;
@@ -294,12 +308,16 @@ export const resumeOrderSpec = {
   input: z.object({ orderId: zUuid }),
 } satisfies MutationSpec<z.ZodType>;
 
-/** The problem is sorted: put a flagged order back in the state it was in when it was flagged. */
+/**
+ * The problem is sorted: put a flagged order back in the state it was in when it was flagged. An order
+ * going back to awaiting_checks has its checks looked at again: one decided meanwhile releases or cancels it
+ * now (the refunds of a cancel are recorded here and sent after the commit, settleCheckDecision).
+ */
 export async function resumeOrder({
   tx,
   admin,
   input,
-}: Ctx<typeof resumeOrderSpec.input>): Promise<MutationOutcome<void>> {
+}: Ctx<typeof resumeOrderSpec.input>): Promise<MutationOutcome<CheckDecided>> {
   const [flagged] = await tx
     .select({ from: orderStatusLog.fromStatus })
     .from(orderStatusLog)
@@ -310,11 +328,16 @@ export async function resumeOrder({
   const back = flagged?.from && flagged.from !== "paid" ? flagged.from : "processing";
   const from = await moveOrder(tx, admin, input.orderId, back, "Problem resolved");
   if (from !== "exception") throw new UserError("This order isn't flagged as an exception");
+  const checked: CheckDecided =
+    back === "awaiting_checks"
+      ? await reevaluateChecks(tx, input.orderId, { type: "admin", id: admin.id })
+      : { status: "unchanged", refunds: [] };
+  const moved = checked.status === "released" || checked.status === "cancelled";
   return {
     target: { type: "order", id: input.orderId },
     before: { status: from },
-    after: { status: back },
-    result: undefined,
+    after: { status: back, ...(moved ? { checks: checked.status } : {}) },
+    result: checked,
   };
 }
 

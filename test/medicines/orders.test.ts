@@ -4,13 +4,15 @@
 // see them.
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type OrderCheck, orderLines, orders, payments, productVariants, refunds } from "@/db";
+import { exceptions, type OrderCheck, orderLines, orders, payments, productVariants, refunds } from "@/db";
+import { eraseGuestData, eraseGuestDataSpec } from "@/lib/admin-data/customers";
 import { getOrderAdmin } from "@/lib/admin-data/orders";
 import { can } from "@/lib/auth/admin/roles";
 import type { OutboundEmail } from "@/lib/auth/email";
 import { priceCart } from "@/lib/checkout/pricing";
 import { prepareCheckout } from "@/lib/checkout/start-payment";
 import { deleteAccount, exportAccountData } from "@/lib/db/account";
+import { runJob } from "@/lib/jobs/run";
 import { answerField } from "@/lib/medicines/questions";
 import {
   decidePharmacistReview,
@@ -19,8 +21,10 @@ import {
   pharmacyQueue,
   pharmacyReviewDetail,
 } from "@/lib/medicines/review";
+import { issueGuestAccessToken } from "@/lib/orders/access";
 import { settleCheckDecision } from "@/lib/orders/checks";
 import { placeOfflineOrder } from "@/lib/orders/offline";
+import { editHeldOrder, getSelfServiceOrder } from "@/lib/orders/self-service";
 import { shop } from "@/shop.config";
 import { auditRows, newAdmin, run } from "../admin/helpers";
 import { fakeGateway } from "../checkout/helpers";
@@ -206,6 +210,28 @@ describe("pharmacist review", () => {
     expect((await pharmacyQueue(db)).map((x) => x.id)).not.toContain(order.id);
   });
 
+  it("won't let the customer change the address of an approved medicine order during the hold", async () => {
+    const pharmacist = await newAdmin("pharmacist");
+    const { order } = await reviewedOrder();
+    const r = await run(pharmacist, pharmacistDecisionSpec, decidePharmacistReview, {
+      orderId: order.id,
+      outcome: "approve",
+    });
+    await settleCheckDecision({ db, gateway: null }, r.decided);
+    const secret = "test-guest-secret-0123456789abcdef";
+    const { token } = await issueGuestAccessToken(db, order.id, { secret });
+    const a = { number: order.number, token, secret };
+    const view = await getSelfServiceOrder(db, order.number, token, { secret });
+    expect(view).toMatchObject({ editable: true, addressLocked: true });
+    const moved = { ...order.shippingAddress!, line1: "1 Somewhere Else" };
+    expect(await editHeldOrder(db, a, { shippingAddress: moved })).toEqual({
+      ok: false,
+      error: "address_locked",
+    });
+    const [o] = await db.select().from(orders).where(eq(orders.id, order.id));
+    expect(o!.shippingAddress?.line1).toBe(order.shippingAddress?.line1);
+  });
+
   it("reject cancels, refunds, puts the stock back and emails the customer", async () => {
     const pharmacist = await newAdmin("pharmacist");
     const { order, payment, stripe, p } = await reviewedOrder();
@@ -260,6 +286,13 @@ describe("pharmacist review", () => {
     [o] = await db.select().from(orders).where(eq(orders.id, r.orderId));
     expect(o!.status).toBe("cancelled");
     expect(await stockOf(p.variantId)).toBe(3);
+    // A transfer may already be on its way: the email says so, and staff get a refund check.
+    const sent: OutboundEmail[] = [];
+    await notifyPharmacistDecision(db, d, async (m) => void sent.push(m));
+    expect(sent[0]!.text).toContain("If you've already sent one, we'll refund it");
+    expect(sent[0]!.text).not.toContain("nothing to pay");
+    const open = await db.select().from(exceptions).where(eq(exceptions.orderId, r.orderId));
+    expect(open.map((e) => e.kind)).toContain("refund_check_needed");
   });
 });
 
@@ -294,5 +327,85 @@ describe("the customer's data", () => {
     await deleteAccount(db, c.id);
     const [line] = await db.select().from(orderLines).where(eq(orderLines.orderId, order.id));
     expect(line!.healthAnswers).toEqual({});
+  });
+});
+
+describe("erasure while a pharmacist still has to decide", () => {
+  const answers = async (orderId: string) => {
+    const [line] = await db.select().from(orderLines).where(eq(orderLines.orderId, orderId));
+    return line!.healthAnswers;
+  };
+
+  it("keeps the answers for the review, then erases them once decided, after the account is gone", async () => {
+    const c = await makeCustomer(db);
+    const { order } = await reviewedOrder(c.id, c.email);
+    await deleteAccount(db, c.id);
+    expect(await answers(order.id)).toEqual({ thinners: "yes" });
+    const [flagged] = await db.select().from(orders).where(eq(orders.id, order.id));
+    expect(flagged!.customerId).toBeNull();
+    expect(flagged!.erasureRequestedAt).not.toBeNull();
+    const pharmacist = await newAdmin("pharmacist");
+    const r = await run(pharmacist, pharmacistDecisionSpec, decidePharmacistReview, {
+      orderId: order.id,
+      outcome: "approve",
+    });
+    await settleCheckDecision({ db, gateway: null }, r.decided);
+    expect(await answers(order.id)).toEqual({});
+    const [after] = await db.select().from(orders).where(eq(orders.id, order.id));
+    expect(after!.erasureRequestedAt).toBeNull();
+  });
+
+  it("keeps a bank-transfer order's answers for its review too, and erases a guest's by email", async () => {
+    shop.offlinePayment.enabled = true;
+    const p = await medicine(db, { ingredients: [await ingredient(db)], questions: [QUESTION], stock: 3 });
+    const d = details();
+    const placed = await placeOfflineOrder(
+      { db, actor: SYSTEM, guestSecret: "test-guest-secret-0123456789abcdef", sendEmail: async () => {} },
+      {
+        cart: await cartWith(db, [{ p }]),
+        details: d,
+        health: { [answerField(p.productId, "thinners")]: "yes" },
+      },
+    );
+    if (!placed.ok) throw new Error(placed.message);
+    const [o] = await db.select().from(orders).where(eq(orders.id, placed.orderId));
+    expect(o!.status).toBe("awaiting_payment");
+    const owner = await newAdmin("owner");
+    const erase = { email: d.email.toUpperCase(), confirm: "ERASE" };
+    const first = await run(owner, eraseGuestDataSpec, eraseGuestData, erase);
+    expect(first).toMatchObject({ healthAnswers: 0, deferred: 1 });
+    expect((await pharmacyReviewDetail(db, placed.orderId))?.lines[0]?.healthAnswers).toEqual({
+      thinners: "yes",
+    });
+    // Rejected before the transfer came: cancelled, and the answers go with the decision.
+    await run(owner, pharmacistDecisionSpec, decidePharmacistReview, {
+      orderId: placed.orderId,
+      outcome: "reject",
+      reason: "Not suitable",
+    });
+    expect(await answers(placed.orderId)).toEqual({});
+    // A decided guest order is erased straight away.
+    const paid = await reviewedOrder();
+    await run(owner, pharmacistDecisionSpec, decidePharmacistReview, {
+      orderId: paid.order.id,
+      outcome: "approve",
+    });
+    const r = await run(owner, eraseGuestDataSpec, eraseGuestData, {
+      email: paid.order.email,
+      confirm: "ERASE",
+    });
+    expect(r).toMatchObject({ healthAnswers: 1, deferred: 0 });
+    expect(await answers(paid.order.id)).toEqual({});
+  });
+
+  it("erases a flagged order the cleanup job finds closed", async () => {
+    const c = await makeCustomer(db);
+    const { order } = await reviewedOrder(c.id, c.email);
+    await deleteAccount(db, c.id);
+    // Cancelled some other way (staff, say) while its review was still pending.
+    await db.update(orders).set({ status: "cancelled" }).where(eq(orders.id, order.id));
+    const r = await runJob("cleanup", { db, gateway: null, media: null, budgetMs: 60_000, batchSize: 1000 });
+    expect(r.counts.erasure_after_checks).toBeGreaterThanOrEqual(1);
+    expect(await answers(order.id)).toEqual({});
   });
 });

@@ -223,7 +223,14 @@ export default async function GuestOrderPage({
                 <h2 id="delivery-address" className={section}>
                   Delivery address
                 </h2>
-                <EditAddressForm {...acc} address={order.shippingAddress} />
+                {order.addressLocked ? (
+                  <p className="text-muted-foreground">
+                    The address of an order with medicines can't be changed here. Reply to your confirmation
+                    email and we'll help.
+                  </p>
+                ) : (
+                  <EditAddressForm {...acc} address={order.shippingAddress} />
+                )}
               </section>
             ) : null}
             <section aria-labelledby="cancel-order" className="flex flex-col gap-4">

@@ -7,7 +7,7 @@ import { after, describe, it } from "node:test";
 import { gzipSync } from "node:zlib";
 import { DEFAULT_TEMPLATE, parseArgs } from "../src/args.mjs";
 import { checkTarget, main, nodeVersionOk } from "../src/cli.mjs";
-import { resolveTarball } from "../src/download.mjs";
+import { downloadTarball, resolveTarball } from "../src/download.mjs";
 import { extractTarGz, safeRelativePath, UnsafeArchiveError } from "../src/tar.mjs";
 
 const scratch = mkdtempSync(join(tmpdir(), "create-yifshop-test-"));
@@ -153,6 +153,19 @@ describe("extractTarGz", () => {
     assert.throws(() => extractTarGz(tgz(entry("PaxHeader", body, "x"), entry("name", "bad")), dest), UnsafeArchiveError);
     assert.equal(existsSync(join(dest, "..", "evil2.txt")), false);
   });
+  it("refuses an archive that unpacks to more than the cap", () => {
+    const dest = fresh();
+    const big = tgz(entry("top/zeros", "\0".repeat(64 * 1024)));
+    assert.throws(() => extractTarGz(big, dest, { maxBytes: 16 * 1024 }), UnsafeArchiveError);
+    assert.equal(existsSync(join(dest, "zeros")), false);
+  });
+  it("refuses a .git folder", () => {
+    const dest = fresh();
+    assert.throws(() => extractTarGz(tgz(entry("top/.git/hooks/post-checkout", "#!/bin/sh")), dest), UnsafeArchiveError);
+    assert.throws(() => safeRelativePath("top/.git"), UnsafeArchiveError);
+    assert.equal(safeRelativePath("top/docs/.gitkeep"), "docs/.gitkeep");
+    assert.equal(existsSync(join(dest, ".git")), false);
+  });
   it("safeRelativePath", () => {
     assert.equal(safeRelativePath("top/a/b.txt"), "a/b.txt");
     assert.equal(safeRelativePath("top/"), null);
@@ -178,6 +191,34 @@ describe("resolveTarball", () => {
   it("uses --ref without asking GitHub", async () => {
     const r = await resolveTarball({ repo: "a/b", ref: "feature/x", fetch: async () => { throw new Error("no"); } });
     assert.equal(r.url, "https://codeload.github.com/a/b/tar.gz/feature/x");
+  });
+});
+
+describe("downloadTarball", () => {
+  /** A response whose body streams `n` chunks of 1 KiB and sends no content-length. */
+  let pulled = 0;
+  const streaming = (n) => async () => {
+    let sent = 0;
+    pulled = 0;
+    const body = new ReadableStream({
+      pull(c) {
+        pulled += 1;
+        if (sent++ < n) c.enqueue(new Uint8Array(1024));
+        else c.close();
+      },
+    });
+    return new Response(body, { status: 200 });
+  };
+  it("returns the body when it is under the cap", async () => {
+    const buf = await downloadTarball("https://x.test/a.tgz", { fetch: streaming(4), maxBytes: 8 * 1024 });
+    assert.equal(buf.length, 4 * 1024);
+  });
+  it("stops a body with no content-length as soon as it passes the cap", async () => {
+    await assert.rejects(
+      downloadTarball("https://x.test/a.tgz", { fetch: streaming(20_000), maxBytes: 8 * 1024 }),
+      /larger than expected/,
+    );
+    assert.ok(pulled < 20, `read ${pulled} chunks`);
   });
 });
 

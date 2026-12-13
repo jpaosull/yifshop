@@ -93,9 +93,19 @@ describe("/api/mcp", () => {
     const preview = await message(
       await POST(rpc(token, "tools/call", { name: "adjust_stock", arguments: args })),
     );
-    expect(JSON.parse(preview.result.content[0].text).status).toBe("preview");
-    const done = await message(
+    const previewed = JSON.parse(preview.result.content[0].text);
+    expect(previewed.status).toBe("preview");
+    const skipped = await message(
       await POST(rpc(token, "tools/call", { name: "adjust_stock", arguments: { ...args, confirm: true } })),
+    );
+    expect(skipped.result.isError).toBe(true);
+    const done = await message(
+      await POST(
+        rpc(token, "tools/call", {
+          name: "adjust_stock",
+          arguments: { ...args, confirm: true, previewToken: previewed.previewToken },
+        }),
+      ),
     );
     expect(JSON.parse(done.result.content[0].text)).toMatchObject({ status: "done" });
 
@@ -118,6 +128,27 @@ describe("/api/mcp", () => {
     expect(res.status).toBe(429);
     expect(Number(res.headers.get("retry-after"))).toBeGreaterThan(0);
     await db.delete(rateLimits).where(eq(rateLimits.key, `api-token:${made.id}`));
+  });
+
+  it("never locks out a valid token from an address others have failed from", async () => {
+    const owner = await signedUpAdmin();
+    const { token } = await makeToken(owner);
+    const ip = "192.0.2.77";
+    await db
+      .insert(rateLimits)
+      .values({
+        key: `api-token-fail:ip:${ip}`,
+        count: RATE_LIMITS.apiTokenFailuresPerIp.limit + 5,
+        expiresAt: new Date(Date.now() + 60_000),
+      })
+      .onConflictDoUpdate({
+        target: rateLimits.key,
+        set: { count: RATE_LIMITS.apiTokenFailuresPerIp.limit + 5, expiresAt: new Date(Date.now() + 60_000) },
+      });
+    expect((await POST(rpc(token, "initialize", INIT, ip))).status).toBe(200);
+    // A wrong token from there is still refused as rate limited.
+    expect((await POST(rpc(`yfs_${"c".repeat(43)}`, "initialize", INIT, ip))).status).toBe(429);
+    await db.delete(rateLimits).where(eq(rateLimits.key, `api-token-fail:ip:${ip}`));
   });
 
   it("answers 405 to GET (stateless: no server-sent stream) and 404 when switched off", async () => {

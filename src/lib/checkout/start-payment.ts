@@ -61,10 +61,14 @@ export const snapshotSchema = z.object({
   /**
    * Age-restricted items (src/lib/restricted): the date of birth given, when the declaration was ticked and
    * its wording, and the minimum age it was checked against. Absent when nothing in the order has an age.
+   * The date of birth is removed once the order holds it, and by erasure (src/lib/restricted/erase.ts).
    */
   age: z
     .object({
-      birthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      birthDate: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .optional(),
       declaredAt: z.string(),
       declaration: z.string(),
       minimumAge: z.number().int().min(1).max(99),

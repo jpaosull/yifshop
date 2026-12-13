@@ -42,9 +42,6 @@ const ACCEPT = "image/jpeg,image/png,image/webp,image/avif";
 /** Types the browser may decode and re-encode before upload (iPhone HEIC included, where the browser can). */
 const DECODABLE = /^image\/(jpeg|png|webp|avif|heic|heif)$/;
 
-let nextId = 0;
-const newId = () => `p${++nextId}`;
-
 /**
  * Alt text to start from: the product's title, with the colour when the file name names one of its colours
  * ("mug-navy.jpg" on a mug with a Navy colour: "Mug in Navy"). The owner edits it.
@@ -127,9 +124,13 @@ export function PhotosEditor({
   maxPhotos: number;
 }) {
   const id = useId();
+  // Ids from the list position, so the server's render and the browser's agree (they are in the alt text
+  // fields' ids); photos added later count on from there.
   const [items, setItems] = useState<Item[]>(() =>
-    photos.map((p) => ({ ...p, id: newId(), status: "ready", progress: 100 })),
+    photos.map((p, i) => ({ ...p, id: `p${i}`, status: "ready", progress: 100 })),
   );
+  const nextId = useRef(photos.length);
+  const newId = () => `p${nextId.current++}`;
   const [dragging, setDragging] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);

@@ -57,7 +57,7 @@ export default async function ApiTokensPage() {
       ) : null}
 
       <IndexTable
-        headings={["Token", "Belongs to", "Can", "Expires", "Last used", "Status", ""]}
+        headings={["Token", "Can", "Expires and last use", "Status", ""]}
         empty={{
           title: "No tokens yet",
           description: manage
@@ -68,21 +68,22 @@ export default async function ApiTokensPage() {
       >
         {tokens.map((t) => {
           const writes = t.scopes.filter((s) => s !== "read");
+          // Secondary details sit under each cell's main line, and the scopes wrap, so the row (and its
+          // Revoke button) fits the page without scrolling sideways.
           return (
             <TableRow key={t.id} className="align-top">
-              <TableCell>
+              <TableCell className="whitespace-normal">
                 {t.name}
                 <div className="font-mono text-xs text-muted-foreground">{t.prefix}…</div>
+                <div className="text-xs text-muted-foreground">
+                  {t.adminUserId === admin.id ? "Yours" : t.adminName}, made {dateTime(t.createdAt)}
+                </div>
               </TableCell>
-              <TableCell>
-                {t.adminUserId === admin.id ? "You" : t.adminName}
-                <div className="text-xs text-muted-foreground">Made {dateTime(t.createdAt)}</div>
-              </TableCell>
-              <TableCell>
+              <TableCell className="whitespace-normal">
                 {writes.length === 0 ? (
                   <Badge>Read-only</Badge>
                 ) : (
-                  <div className="flex flex-wrap gap-1">
+                  <div className="flex max-w-72 flex-wrap gap-1">
                     <Badge>Read</Badge>
                     {writes.map((s) => (
                       <Badge key={s} tone="warning">
@@ -92,10 +93,12 @@ export default async function ApiTokensPage() {
                   </div>
                 )}
               </TableCell>
-              <TableCell>{dateTime(t.expiresAt)}</TableCell>
               <TableCell>
-                {t.lastUsedAt ? dateTime(t.lastUsedAt) : "Never"}
-                {t.lastUsedIp ? <div className="text-xs text-muted-foreground">{t.lastUsedIp}</div> : null}
+                Expires {dateTime(t.expiresAt)}
+                <div className="text-xs text-muted-foreground">
+                  {t.lastUsedAt ? `Last used ${dateTime(t.lastUsedAt)}` : "Never used"}
+                  {t.lastUsedIp ? ` from ${t.lastUsedIp}` : ""}
+                </div>
               </TableCell>
               <TableCell>
                 <StatusBadge status={t.state} />

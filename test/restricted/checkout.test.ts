@@ -7,6 +7,7 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  exceptions,
   type OrderCheck,
   orderLines,
   orders,
@@ -16,11 +17,21 @@ import {
   productVariants,
   refunds,
 } from "@/db";
+import { markExceptionSpec, markOrderException, resumeOrder, resumeOrderSpec } from "@/lib/admin-data/orders";
 import type { FakeAgeVerificationProvider } from "@/lib/age-verification/fake";
 import { getAgeVerificationProvider } from "@/lib/age-verification/registry";
 import { ageCheckReference, runAgeChecks } from "@/lib/age-verification/run";
 import { addLine, type CartRow } from "@/lib/cart/cart";
 import { setVariantPrices, setVariantPricesSpec } from "@/lib/catalog/admin";
+import { importProduct } from "@/lib/catalog/import";
+import {
+  addOption,
+  addOptionSpec,
+  bulkEditVariants,
+  bulkEditVariantsSpec,
+  generateVariants,
+  generateVariantsSpec,
+} from "@/lib/catalog/options-admin";
 import { checkoutDetailsSchema } from "@/lib/checkout/details";
 import { prepareCheckout, startPayment } from "@/lib/checkout/start-payment";
 import { deleteAccount, exportAccountData } from "@/lib/db/account";
@@ -28,9 +39,11 @@ import { createShipment } from "@/lib/fulfilment/core";
 import { AGE_CHECK_NOTICE, labelsPageHtml, shipmentLabels } from "@/lib/fulfilment/label";
 import { fulfilmentQueue } from "@/lib/fulfilment/queries";
 import { getMarket } from "@/lib/markets";
-import { decideCheckMutation, decideCheckSpec } from "@/lib/orders/checks";
+import { issueGuestAccessToken } from "@/lib/orders/access";
+import { decideCheck, decideCheckMutation, decideCheckSpec, settleCheckDecision } from "@/lib/orders/checks";
 import { placeOfflineOrder } from "@/lib/orders/offline";
-import { startRestrictedPayment } from "@/lib/payments/restricted/checkout";
+import { cancelHeldOrder } from "@/lib/orders/self-service";
+import { lookupRestrictedConfirmation, startRestrictedPayment } from "@/lib/payments/restricted/checkout";
 import { handleRestrictedPaymentEvent } from "@/lib/payments/restricted/events";
 import { FakeRestrictedProvider } from "@/lib/payments/restricted/fake";
 import { providerPaymentId } from "@/lib/payments/restricted/types";
@@ -41,6 +54,7 @@ import {
   setVariantAlcoholSpec,
 } from "@/lib/restricted/admin";
 import type { AgeAnswer } from "@/lib/restricted/checkout";
+import { alcoholDetailsLaunchFindings } from "@/lib/restricted/launch";
 import { labelShipmentFrom } from "@/lib/shipping-labels/core";
 import { saveSubscriptionSettings, saveSubscriptionSettingsSpec } from "@/lib/subscriptions/settings";
 import { shop } from "@/shop.config";
@@ -61,18 +75,21 @@ afterEach(() => {
   (shop.restricted as unknown as { noDiscounts: string[] }).noDiscounts = [];
   shop.offlinePayment.enabled = false;
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
-/** A live alcohol product, EUR 39.00 in Ireland, 5 in stock. */
-async function alcohol(opts: { stock?: number; volumeMl?: number; abvBp?: number; eur?: number } = {}) {
+/**
+ * A live alcohol product, EUR 39.00 in Ireland, 5 in stock: 700 ml at 12% unless given (Ireland's minimum
+ * unit pricing needs both). `volumeMl: null` leaves them unknown.
+ */
+async function alcohol(
+  opts: { stock?: number; volumeMl?: number | null; abvBp?: number | null; eur?: number } = {},
+) {
   const p = await makeProduct(db, { fields: [], stock: opts.stock ?? 5, eur: opts.eur });
   await db.update(products).set({ restricted: "alcohol" }).where(eq(products.id, p.productId));
-  if (opts.volumeMl !== undefined) {
-    await db
-      .update(productVariants)
-      .set({ volumeMl: opts.volumeMl, abvBp: opts.abvBp ?? null })
-      .where(eq(productVariants.id, p.variantId));
-  }
+  const volumeMl = opts.volumeMl === undefined ? 700 : opts.volumeMl;
+  const abvBp = opts.abvBp === undefined ? (volumeMl === null ? null : 1200) : opts.abvBp;
+  await db.update(productVariants).set({ volumeMl, abvBp }).where(eq(productVariants.id, p.variantId));
   return p;
 }
 
@@ -292,6 +309,107 @@ describe("minimum unit pricing", () => {
   });
 });
 
+describe("minimum unit pricing on every path", () => {
+  it("bulk price edits are held to the floor", async () => {
+    const admin = await newAdmin("owner");
+    // 700 ml at 40%: the floor is EUR 22.10.
+    const p = await alcohol({ volumeMl: 700, abvBp: 4000 });
+    await expect(
+      run(admin, bulkEditVariantsSpec, bulkEditVariants, {
+        productId: p.productId,
+        variantIds: [p.variantId],
+        IE: "2000",
+      }),
+    ).rejects.toThrow("Minimum unit pricing");
+    await expect(
+      run(admin, bulkEditVariantsSpec, bulkEditVariants, {
+        productId: p.productId,
+        variantIds: [p.variantId],
+        IE_sale: "2000",
+      }),
+    ).rejects.toThrow("Minimum unit pricing");
+  });
+
+  it("variants made from a template take its strength and are held to the floor", async () => {
+    const admin = await newAdmin("owner");
+    const p = await alcohol();
+    await run(admin, addOptionSpec, addOption, {
+      productId: p.productId,
+      name: "Size",
+      values: ["Bottle", "Magnum"],
+    });
+    // EUR 39.00 but 1000 ml at 60% (floor EUR 47.34), written straight to the database.
+    await db
+      .update(productVariants)
+      .set({ volumeMl: 1000, abvBp: 6000 })
+      .where(eq(productVariants.id, p.variantId));
+    await expect(
+      run(admin, generateVariantsSpec, generateVariants, {
+        productId: p.productId,
+        templateVariantId: p.variantId,
+      }),
+    ).rejects.toThrow("Minimum unit pricing");
+  });
+
+  it("a live alcohol product needs a volume and strength where there is a floor", async () => {
+    const admin = await newAdmin("owner");
+    const p = await alcohol({ volumeMl: null });
+    // Not sellable in the cart: there is no floor to check the price against.
+    const cart = await cartWith(p);
+    const r = await prepareCheckout({ db }, { cart, details: details(), age: ADULT });
+    if (!r.ok && r.error === "lines") expect(r.problems.map((x) => x.reason)).toContain("restricted_here");
+    else throw new Error(`expected a line problem, got ${JSON.stringify(r)}`);
+    // The admin refuses prices on it, and marking a live product as alcohol, until they are set.
+    await expect(
+      run(admin, setVariantPricesSpec, setVariantPrices, {
+        variantId: p.variantId,
+        IE: "5000",
+        EU: "5000",
+        GB: "5000",
+      }),
+    ).rejects.toThrow("volume and strength");
+    await expect(
+      run(admin, setProductRestrictionSpec, setProductRestriction, {
+        productId: p.productId,
+        restricted: "alcohol",
+      }),
+    ).rejects.toThrow("volume and strength");
+    await run(admin, setVariantAlcoholSpec, setVariantAlcohol, {
+      variantId: p.variantId,
+      volumeMl: "700",
+      abv: "12",
+    });
+    // And clearing them on a live product is refused.
+    await expect(
+      run(admin, setVariantAlcoholSpec, setVariantAlcohol, { variantId: p.variantId, volumeMl: "", abv: "" }),
+    ).rejects.toThrow("volume and strength");
+  });
+
+  it("launch:check fails on a live alcohol variant without them", async () => {
+    const p = await alcohol({ volumeMl: null });
+    const sku = (await db.select().from(productVariants).where(eq(productVariants.id, p.variantId)))[0]!.sku;
+    const findings = await alcoholDetailsLaunchFindings(db, ["IE"]);
+    expect(findings).toMatchObject([{ level: "fail" }]);
+    expect(findings[0]!.what).toContain(`${sku} (Ireland)`);
+    // A market without minimum unit pricing has nothing to say.
+    expect(await alcoholDetailsLaunchFindings(db, ["GB"])).toEqual([]);
+  });
+
+  it("a product file goes through the same checks", async () => {
+    const slug = `mup-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    const file = (variant: Record<string, unknown>) => ({
+      slug,
+      title: "Whiskey",
+      restricted: "alcohol",
+      variants: [{ sku: `${slug.toUpperCase()}-70`, prices: { IE: 2000 }, ...variant }],
+    });
+    await expect(importProduct(db, file({}))).rejects.toThrow("volume and strength");
+    await expect(importProduct(db, file({ volumeMl: 700, abv: 40 }))).rejects.toThrow("Minimum unit pricing");
+    const ok = await importProduct(db, file({ volumeMl: 700, abv: 40, prices: { IE: 2210 } }));
+    expect(ok.created).toBe(true);
+  });
+});
+
 describe("payment routing", () => {
   it("pays the whole order with the restricted-goods provider and makes the order once", async () => {
     const p = await alcohol();
@@ -339,6 +457,77 @@ describe("payment routing", () => {
     const o = await orderRow(r.orderId);
     expect(o.status).toBe("awaiting_payment");
     expect(o.birthDate).toBe("1990-06-01");
+  });
+});
+
+describe("the return page", () => {
+  const tokenOf = (url: string) => new URL(url).searchParams.get("token")!;
+
+  it("still finds the payment after Pay was pressed twice", async () => {
+    const provider = new FakeRestrictedProvider(false);
+    const cart = await cartWith(await alcohol());
+    const start = () =>
+      startRestrictedPayment(
+        { db, provider, baseUrl: "http://localhost:3000" },
+        { cart, details: details(), marketCode: "ie", age: ADULT },
+      );
+    const first = await start();
+    const second = await start();
+    if (!first.ok || !second.ok) throw new Error("not started");
+    expect(second.paymentId).toBe(first.paymentId);
+    expect(provider.payments.size).toBe(1);
+    // The customer goes to the (same) payment page and comes back with the token in its return URL.
+    const r = await lookupRestrictedConfirmation(
+      { db, gateway: null, provider },
+      second.paymentId,
+      tokenOf(second.redirectUrl),
+    );
+    expect(r).toEqual({ state: "pending" });
+  });
+
+  it("says the payment is being confirmed when the provider doesn't answer", async () => {
+    const provider = new FakeRestrictedProvider(false);
+    const cart = await cartWith(await alcohol());
+    const started = await startRestrictedPayment(
+      { db, provider, baseUrl: "http://localhost:3000" },
+      { cart, details: details(), marketCode: "ie", age: ADULT },
+    );
+    if (!started.ok) throw new Error(started.message);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    provider.failNext("ambiguous");
+    const r = await lookupRestrictedConfirmation(
+      { db, gateway: null, provider },
+      started.paymentId,
+      tokenOf(started.redirectUrl),
+    );
+    expect(r).toEqual({ state: "pending" });
+  });
+});
+
+describe("customer cancels a restricted order during the hold", () => {
+  it("refunds through the provider that took the payment, never Stripe", async () => {
+    const p = await alcohol();
+    const provider = new FakeRestrictedProvider(false);
+    const { payment, providerId } = await payRestricted(await cartWith(p), provider);
+    const o = await orderRow(payment.orderId!);
+    expect(o.status).toBe("held");
+    const secret = "test-guest-secret-0123456789abcdef";
+    const { token } = await issueGuestAccessToken(db, o.id, { secret });
+    const stripe = fakeGateway();
+    const r = await cancelHeldOrder(
+      { db, gateway: stripe.gateway, restricted: provider },
+      { number: o.number, token, secret },
+    );
+    expect(r).toEqual({ ok: true, refunded: true });
+    expect(stripe.calls.refund).toHaveLength(0);
+    expect([...provider.refunds.values()]).toMatchObject([
+      { paymentId: providerId, amountMinor: payment.amountMinor },
+    ]);
+    const rows = await db.select().from(refunds).where(eq(refunds.paymentId, payment.id));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.stripeRefundId).toMatch(/^fre_/);
+    expect((await orderRow(o.id)).status).toBe("cancelled");
+    expect(await stockOf(p.variantId)).toBe(5);
   });
 });
 
@@ -393,6 +582,67 @@ describe("age check hold", () => {
     expect(rows[0]!.amountMinor).toBe(payment.amountMinor);
     const sent = [...provider.refunds.values()];
     expect(sent).toMatchObject([{ paymentId: providerId, amountMinor: payment.amountMinor }]);
+  });
+
+  it("acts on a check decided while the order was flagged, once staff resume it", async () => {
+    const admin = await newAdmin("owner");
+    for (const outcome of ["passed", "failed"] as const) {
+      const p = await alcohol();
+      const provider = new FakeRestrictedProvider(false);
+      const { payment, providerId } = await payRestricted(await cartWith(p), provider);
+      const orderId = payment.orderId!;
+      await run(admin, markExceptionSpec, markOrderException, { orderId, note: "Address looks odd" });
+      // The provider answers while the order is flagged: recorded, but the order stays where it is.
+      await decideCheck(db, { orderId, kind: "age", outcome, actor: SYSTEM, decidedBy: "fake" });
+      expect((await orderRow(orderId)).status).toBe("exception");
+
+      const r = await run(admin, resumeOrderSpec, resumeOrder, { orderId });
+      await settleCheckDecision({ db, gateway: null, restricted: provider }, r);
+      if (outcome === "passed") {
+        expect(r.status).toBe("released");
+        expect((await orderRow(orderId)).status).toBe("held");
+      } else {
+        expect(r.status).toBe("cancelled");
+        expect((await orderRow(orderId)).status).toBe("cancelled");
+        expect(await stockOf(p.variantId)).toBe(5);
+        expect([...provider.refunds.values()]).toMatchObject([
+          { paymentId: providerId, amountMinor: payment.amountMinor },
+        ]);
+      }
+    }
+  });
+
+  it("puts an order with no date of birth to check on the staff queue", async () => {
+    const { payment } = await payRestricted(
+      await cartWith(await alcohol()),
+      new FakeRestrictedProvider(false),
+    );
+    const orderId = payment.orderId!;
+    // As if the date of birth was erased before the check could start.
+    await db
+      .update(orders)
+      .set({
+        birthDate: null,
+        checks: [
+          {
+            kind: "age",
+            status: "pending",
+            provider: "fake",
+            reference: null,
+            startedAt: null,
+            decidedAt: null,
+            decidedBy: null,
+            note: null,
+          },
+        ],
+      })
+      .where(eq(orders.id, orderId));
+    const r = await runAgeChecks({ db, provider: ageProvider(), gateway: null }, { orderId });
+    expect(r).toMatchObject({ started: 0, flagged: 1 });
+    const [e] = await db.select().from(exceptions).where(eq(exceptions.orderId, orderId));
+    expect(e).toMatchObject({ kind: "age_check_needs_staff", status: "open" });
+    // Asked again, it isn't queued twice.
+    expect((await runAgeChecks({ db, provider: ageProvider(), gateway: null }, { orderId })).flagged).toBe(0);
   });
 
   it("lets staff decide a pending check by hand", async () => {
@@ -494,11 +744,42 @@ describe("customer data", () => {
       .update(orders)
       .set({ birthDate: "1990-06-01", ageDeclaredAt: new Date(), minimumAge: 18 })
       .where(eq(orders.id, o.id));
+    // A payment made before the snapshot stopped keeping the date of birth still has it in its quote.
+    const age = {
+      birthDate: "1990-06-01",
+      declaredAt: "2026-01-01T00:00:00Z",
+      declaration: "18+",
+      minimumAge: 18,
+    };
+    const [pay] = await db
+      .insert(payments)
+      .values({
+        orderId: o.id,
+        provider: "fake",
+        idempotencyKey: `erase-${o.id}`,
+        amountMinor: 2895,
+        currency: "EUR",
+        status: "succeeded",
+        quote: { email: c.email, age },
+      })
+      .returning({ id: payments.id });
     const data = await exportAccountData(db, c.id);
     expect(data.orders[0]).toMatchObject({ birthDate: "1990-06-01" });
     await deleteAccount(db, c.id);
     const after = await orderRow(o.id);
     expect(after.birthDate).toBeNull();
     expect(after.ageDeclaredAt).not.toBeNull();
+    const [scrubbed] = await db.select().from(payments).where(eq(payments.id, pay!.id));
+    const { birthDate: _, ...rest } = age;
+    expect((scrubbed!.quote as { age: unknown }).age).toEqual(rest);
+  });
+
+  it("keeps the date of birth on the order only, not in the payment's checkout snapshot", async () => {
+    const provider = new FakeRestrictedProvider(false);
+    const { payment } = await payRestricted(await cartWith(await alcohol()), provider);
+    expect((await orderRow(payment.orderId!)).birthDate).toBe("1990-06-01");
+    const age = (payment.quote as { age?: Record<string, unknown> }).age;
+    expect(age).toMatchObject({ minimumAge: 18 });
+    expect(age).not.toHaveProperty("birthDate");
   });
 });

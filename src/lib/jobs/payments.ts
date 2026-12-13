@@ -7,11 +7,16 @@
 // make one order). A cancelled intent is marked cancelled. Anything else is still in progress or abandoned
 // and is left alone. Newest first: when there are more open payments than the batch, the oldest are the
 // abandoned ones.
+//
+// The restricted-goods provider's payments (src/lib/payments/restricted) get the same safety net through
+// its retrievePayment: a succeeded payment makes the order, a failed or cancelled one is recorded.
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lte } from "drizzle-orm";
-import { payments } from "@/db";
+import { payments, type StoreDb } from "@/db";
 import { fulfilPayment } from "@/lib/orders/fulfil";
 import { PaymentGatewayError } from "@/lib/payments/gateway";
-import type { JobDefinition, JobOutcome } from "./types";
+import { getRestrictedPaymentProvider } from "@/lib/payments/restricted/registry";
+import { paymentRef, providerPaymentId } from "@/lib/payments/restricted/types";
+import type { JobContext, JobDefinition, JobOutcome } from "./types";
 
 /** The webhook usually lands in seconds: a payment younger than this is not "missed" yet. */
 const SETTLE_MINUTES = 15;
@@ -21,7 +26,8 @@ const OPEN_STATUSES = ["requires_payment", "processing", "failed"] as const;
 
 export const paymentsJob: JobDefinition = {
   name: "payments",
-  summary: "Looks up payments with no order in Stripe and makes the order for any that succeeded.",
+  summary:
+    "Looks up payments with no order in Stripe (and the restricted-goods provider) and makes the order for any that succeeded.",
   async run(ctx) {
     const out: JobOutcome = {
       counts: {
@@ -31,32 +37,21 @@ export const paymentsJob: JobDefinition = {
         mismatched: 0,
         cancelled: 0,
         missing_in_stripe: 0,
+        failed: 0,
+        missing_at_provider: 0,
       },
       errors: 0,
       more: false,
       notes: [],
     };
     const { db, gateway, now } = ctx;
+    await reconcileRestricted(ctx, out);
     if (!gateway) {
       out.notes?.push("Stripe is not set up: nothing to look up.");
       return out;
     }
-    const open = await db
-      .select({ id: payments.id, intentId: payments.stripePaymentIntentId })
-      .from(payments)
-      .where(
-        and(
-          isNull(payments.orderId),
-          // Stripe's own: a restricted-goods provider's payments are followed up by its own return and webhook.
-          eq(payments.provider, "stripe"),
-          isNotNull(payments.stripePaymentIntentId),
-          inArray(payments.status, [...OPEN_STATUSES]),
-          lte(payments.createdAt, new Date(now.getTime() - SETTLE_MINUTES * 60_000)),
-          gte(payments.createdAt, new Date(now.getTime() - RECONCILE_DAYS * 86_400_000)),
-        ),
-      )
-      .orderBy(desc(payments.createdAt))
-      .limit(ctx.batchSize + 1);
+    // Stripe's own: the restricted-goods provider's were looked up above.
+    const open = await openPayments(db, now, "stripe", ctx.batchSize + 1);
     if (open.length > ctx.batchSize) out.more = true;
 
     for (const p of open.slice(0, ctx.batchSize)) {
@@ -65,7 +60,7 @@ export const paymentsJob: JobDefinition = {
         break;
       }
       try {
-        const intent = await gateway.retrieveIntent(p.intentId as string);
+        const intent = await gateway.retrieveIntent(p.ref as string);
         out.counts.checked += 1;
         if (intent.status === "succeeded") {
           const r = await fulfilPayment(
@@ -103,3 +98,87 @@ export const paymentsJob: JobDefinition = {
     return out;
   },
 };
+
+/** Open payments with no order, old enough to have missed their webhook and young enough to be looked at. */
+function openPayments(db: StoreDb, now: Date, provider: string, limit: number) {
+  return db
+    .select({ id: payments.id, ref: payments.stripePaymentIntentId })
+    .from(payments)
+    .where(
+      and(
+        isNull(payments.orderId),
+        eq(payments.provider, provider),
+        isNotNull(payments.stripePaymentIntentId),
+        inArray(payments.status, [...OPEN_STATUSES]),
+        lte(payments.createdAt, new Date(now.getTime() - SETTLE_MINUTES * 60_000)),
+        gte(payments.createdAt, new Date(now.getTime() - RECONCILE_DAYS * 86_400_000)),
+      ),
+    )
+    .orderBy(desc(payments.createdAt))
+    .limit(limit);
+}
+
+/** The restricted-goods provider's missed payments, asked about one by one (its webhook's safety net). */
+async function reconcileRestricted(ctx: JobContext, out: JobOutcome): Promise<void> {
+  const provider = ctx.restricted !== undefined ? ctx.restricted : getRestrictedPaymentProvider();
+  if (!provider) return;
+  const { db } = ctx;
+  const open = await openPayments(db, ctx.now, provider.name, ctx.batchSize + 1);
+  if (open.length > ctx.batchSize) out.more = true;
+  for (const row of open.slice(0, ctx.batchSize)) {
+    if (ctx.deadline.expired()) {
+      out.more = true;
+      break;
+    }
+    const id = providerPaymentId(provider.name, row.ref);
+    if (!id) continue;
+    try {
+      const p = await provider.retrievePayment(id);
+      out.counts.checked += 1;
+      if (p.status === "succeeded") {
+        const r = await fulfilPayment(
+          {
+            db,
+            actor: { type: "system", id: "reconcile-payments" },
+            gateway: ctx.gateway,
+            sendEmail: ctx.sendEmail,
+            baseUrl: ctx.baseUrl,
+          },
+          {
+            id: paymentRef(provider.name, p.id),
+            status: "succeeded",
+            amountReceivedMinor: p.amountReceivedMinor,
+            currency: p.currency.toUpperCase(),
+            latestChargeId: p.chargeId,
+          },
+        );
+        if (r.outcome === "created") out.counts.orders_created += 1;
+        else if (r.outcome === "exists") out.counts.order_exists += 1;
+        else if (r.outcome === "mismatch") out.counts.mismatched += 1;
+      } else if (p.status === "cancelled" || p.status === "failed") {
+        // Like the provider's webhook: only an open payment moves, never one that succeeded.
+        const moved = await db
+          .update(payments)
+          .set({ status: p.status, updatedAt: new Date() })
+          .where(
+            and(
+              eq(payments.id, row.id),
+              inArray(
+                payments.status,
+                p.status === "failed" ? ["requires_payment", "processing"] : [...OPEN_STATUSES],
+              ),
+            ),
+          )
+          .returning({ id: payments.id });
+        out.counts[p.status] = (out.counts[p.status] ?? 0) + moved.length;
+      }
+    } catch (err) {
+      if (err instanceof PaymentGatewayError && err.code === "resource_missing") {
+        out.counts.missing_at_provider += 1;
+        continue;
+      }
+      out.errors += 1;
+      console.error("[jobs] payments: reconciling a restricted payment failed", row.id, err);
+    }
+  }
+}

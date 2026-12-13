@@ -14,7 +14,7 @@ import {
   getSelfServiceOrder,
   type SelfServiceError,
 } from "@/lib/orders/self-service";
-import { getPaymentGateway } from "@/lib/payments";
+import { getPaymentGateway, paymentsConfigured } from "@/lib/payments";
 import { formToObject } from "@/lib/security/validation";
 
 export type SelfServiceState = { ok: boolean; message?: string };
@@ -26,6 +26,8 @@ const MESSAGES: Record<SelfServiceError, string> = {
   closed:
     "The time for changes is over, so we've started on your order. Reply to your confirmation email if something's wrong.",
   invalid: "That change isn't possible",
+  address_locked:
+    "The address of an order with medicines can't be changed here. Reply to your confirmation email and we'll help.",
 };
 
 export async function editLineAction(_prev: SelfServiceState, form: FormData): Promise<SelfServiceState> {
@@ -100,7 +102,8 @@ export async function cancelOrderAction(_prev: SelfServiceState, form: FormData)
   const a = access.safeParse(formToObject(form));
   if (!a.success || form.get("confirm") !== "yes") return { ok: false, message: "Tick the box to confirm" };
   const r = await cancelHeldOrder(
-    { db, gateway: getPaymentGateway() },
+    // Stripe only when it is set up: a restricted-goods payment is refunded by its own provider.
+    { db, gateway: paymentsConfigured() ? getPaymentGateway() : null },
     { number: a.data.number, token: a.data.t },
   );
   if (!r.ok) return { ok: false, message: MESSAGES[r.error] };

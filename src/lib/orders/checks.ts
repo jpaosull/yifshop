@@ -21,6 +21,7 @@ import type { CheckoutSnapshot } from "@/lib/checkout/start-payment";
 import type { PaymentGateway } from "@/lib/payments/gateway";
 import type { RestrictedPaymentProvider } from "@/lib/payments/restricted/types";
 import { returnToStock } from "./create-from-payment";
+import { eraseIfRequested } from "./erasure";
 import { moveOrder, type OrderStatus } from "./status";
 
 export type OrderCheckKind = OrderCheck["kind"];
@@ -155,6 +156,13 @@ export async function decideCheckIn(
   tx: StoreTx,
   d: CheckDecision & { audit?: boolean },
 ): Promise<CheckDecided> {
+  const r = await decide(tx, d);
+  // Erasure asked while this check needed the data: done now that nothing is pending (or it was cancelled).
+  if (r.status !== "not_found") await eraseIfRequested(tx, d.orderId);
+  return r;
+}
+
+async function decide(tx: StoreTx, d: CheckDecision & { audit?: boolean }): Promise<CheckDecided> {
   const now = d.now ?? new Date();
   const rows = await tx.execute<{ status: OrderStatus; checks: OrderCheck[] }>(
     sql`SELECT status, checks FROM ${orders} WHERE id = ${d.orderId} FOR UPDATE`,
@@ -201,8 +209,46 @@ export async function decideCheckIn(
   return { status: "cancelled", refunds: intents };
 }
 
-/** A refund row for whatever is left on each captured payment of the order (no staff member: the system). */
-async function recordFullRefunds(tx: StoreTx, orderId: string, reason: string): Promise<RefundIntent[]> {
+/**
+ * An order back in awaiting_checks (staff resumed it from exception, say) whose checks were decided while it
+ * was elsewhere: act on them now, as decideCheck would have. Any failed check cancels it and records the
+ * refunds (sent after the commit, settleCheckDecision); nothing pending releases it; otherwise it waits. The
+ * caller holds the order's lock.
+ */
+export async function reevaluateChecks(
+  tx: StoreTx,
+  orderId: string,
+  actor: AuditActor,
+  now: Date = new Date(),
+): Promise<CheckDecided> {
+  const [o] = await tx
+    .select({ status: orders.status, checks: orders.checks })
+    .from(orders)
+    .where(eq(orders.id, orderId));
+  if (!o) return { status: "not_found" };
+  if (o.status !== "awaiting_checks") return { status: "unchanged", refunds: [] };
+  const failed = (o.checks ?? []).find((c) => c.status === "failed");
+  if (failed) {
+    const why = `${CHECK_LABELS[failed.kind]} failed`;
+    await moveOrder(tx, orderId, "awaiting_checks", "cancelled", actor, why);
+    await returnToStock(tx, orderId, actor);
+    return { status: "cancelled", refunds: await recordFullRefunds(tx, orderId, why) };
+  }
+  if (hasPendingCheck(o.checks ?? [])) return { status: "waiting", refunds: [] };
+  await releaseChecked(tx, orderId, actor, now);
+  return { status: "released", refunds: [] };
+}
+
+/**
+ * A refund row for whatever is left on each captured payment of the order (no staff member: the system or
+ * the customer). Sent after the commit with sendRefund, which picks the provider that took each payment.
+ */
+export async function recordFullRefunds(
+  tx: StoreTx,
+  orderId: string,
+  reason: string,
+  actor: AuditActor = { type: "system", id: "order-checks" },
+): Promise<RefundIntent[]> {
   const pays = await tx.select().from(payments).where(eq(payments.orderId, orderId)).for("update");
   const out: RefundIntent[] = [];
   for (const pay of pays) {
@@ -235,7 +281,7 @@ async function recordFullRefunds(tx: StoreTx, orderId: string, reason: string): 
       currency: pay.currency,
     });
     await writeAudit(tx, {
-      actor: { type: "system", id: "order-checks" },
+      actor,
       action: "order.refund",
       target: { type: "order", id: orderId },
       after: { refundId: id, amountMinor: remaining, currency: pay.currency, reason },

@@ -15,7 +15,8 @@ import { addressKey, type BuyerIdentity, emailKey } from "./identity";
 
 export type MedicineOrderPlan = {
   emailKey: string;
-  addressKey: string;
+  /** Null when the address's first line has nothing to match on. */
+  addressKey: string | null;
   /** The snapshot's review reasons, plus any limit found over at this moment. */
   review: string[];
 };
@@ -33,7 +34,7 @@ export async function planMedicineOrder(
   const locks = [
     who.customerId ? `medicine:c:${who.customerId}` : null,
     `medicine:e:${who.emailKey}`,
-    `medicine:a:${who.addressKey}`,
+    who.addressKey ? `medicine:a:${who.addressKey}` : null,
   ]
     .filter((k): k is string => k !== null)
     .sort();

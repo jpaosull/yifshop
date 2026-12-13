@@ -179,6 +179,8 @@ export type PharmacistDecided = {
   email: string;
   outcome: "approve" | "reject";
   customerNote: string | null;
+  /** The order was waiting for an offline payment (bank transfer) when it was decided. */
+  awaitingPayment?: boolean;
   decided: CheckDecided;
 };
 
@@ -222,6 +224,17 @@ export async function decidePharmacistReview({
       "Pharmacist review: not approved",
     );
     await returnToStock(tx, input.orderId, actor);
+    // A bank transfer may already be on its way: staff watch for it and refund it by hand.
+    await tx
+      .insert(exceptions)
+      .values({
+        orderId: input.orderId,
+        stage: "payment",
+        kind: "refund_check_needed",
+        message: `${o.number} was rejected by the pharmacist before its payment arrived, and cancelled. If a payment for it comes in, refund it by hand.`,
+        dedupeKey: `pharmacy_reject_unpaid:${input.orderId}`,
+      })
+      .onConflictDoNothing({ target: exceptions.dedupeKey });
   }
   const [after] = await tx.select({ status: orders.status }).from(orders).where(eq(orders.id, input.orderId));
   return {
@@ -241,6 +254,7 @@ export async function decidePharmacistReview({
       email: o.email,
       outcome: input.outcome,
       customerNote: input.customerNote ?? null,
+      awaitingPayment: o.status === "awaiting_payment",
       decided,
     },
   };
@@ -258,13 +272,17 @@ export function pharmacyRejectedEmail(o: {
   to: string;
   number: string;
   note: string | null;
+  /** Cancelled while waiting for a bank transfer, which may already have been sent. */
+  awaitingPayment?: boolean;
   paid: boolean;
 }): OutboundEmail {
   const subject = `About your order ${o.number}`;
   const intro = `We're sorry: our pharmacist couldn't approve the medicines in order ${o.number}, so we have cancelled it.`;
   const money = o.paid
     ? "You'll get a full refund to the way you paid. It can take a few days to show."
-    : "You haven't been charged, so there is nothing to pay.";
+    : o.awaitingPayment
+      ? "Please don't send a payment for it. If you've already sent one, we'll refund it in full once it arrives."
+      : "You haven't been charged, so there is nothing to pay.";
   const text = [
     intro,
     "",
@@ -302,7 +320,13 @@ export async function notifyPharmacistDecision(
   let mail: OutboundEmail | null = null;
   if (r.outcome === "reject") {
     const paid = r.decided.status !== "not_found" && r.decided.refunds.length > 0;
-    mail = pharmacyRejectedEmail({ to: r.email, number: r.number, note: r.customerNote, paid });
+    mail = pharmacyRejectedEmail({
+      to: r.email,
+      number: r.number,
+      note: r.customerNote,
+      paid,
+      awaitingPayment: r.awaitingPayment,
+    });
   } else if (r.customerNote) {
     mail = pharmacyNoteEmail({ to: r.email, number: r.number, note: r.customerNote });
   }

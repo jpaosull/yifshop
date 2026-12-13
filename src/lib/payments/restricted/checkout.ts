@@ -99,7 +99,8 @@ export async function startRestrictedPayment(
             message: "This cart has already been paid for. Check your email for the confirmation",
           } as const;
         }
-        // Same amount and still payable: send the customer back to it (with a fresh return token).
+        // Same amount and still payable: send the customer back to it. Its return URL carries the token made
+        // with it, so that token's hash stays: a fresh one would leave the return page unable to find it.
         if (
           current?.status === "requires_payment" &&
           current.redirectUrl &&
@@ -107,11 +108,7 @@ export async function startRestrictedPayment(
         ) {
           await tx
             .update(payments)
-            .set({
-              quote: snapshot as unknown as Record<string, unknown>,
-              clientSecretHash: hashReturnToken(token),
-              updatedAt: new Date(),
-            })
+            .set({ quote: snapshot as unknown as Record<string, unknown>, updatedAt: new Date() })
             .where(eq(payments.id, open.id));
           return {
             ok: true,
@@ -223,7 +220,15 @@ export async function lookupRestrictedConfirmation(
   let orderId = pay.orderId;
   const providerId = providerPaymentId(pay.provider, pay.ref);
   if (!orderId && deps.provider?.name === pay.provider && providerId && pay.status !== "cancelled") {
-    const p = await deps.provider.retrievePayment(providerId);
+    let p: RestrictedPayment;
+    try {
+      p = await deps.provider.retrievePayment(providerId);
+    } catch (err) {
+      // The provider is slow or down: say the payment is being confirmed (the webhook or the payments job
+      // makes the order), as the card path does, instead of an error page.
+      console.error("Restricted payment lookup failed", pay.id, err instanceof Error ? err.message : err);
+      return { state: "pending" };
+    }
     if (p.status === "succeeded") {
       const r = await fulfilPayment(
         { ...deps, actor: { type: "system", id: "checkout-confirmation" } },

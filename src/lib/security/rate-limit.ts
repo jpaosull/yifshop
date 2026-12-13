@@ -37,6 +37,8 @@ export const RATE_LIMITS = {
   adminMediaUploadPerAdmin: { limit: 120, windowSeconds: 10 * 60 },
   /** MCP calls per admin API token (/api/mcp): a busy chat is fine, a runaway loop is not. */
   apiTokenRequestsPerToken: { limit: 120, windowSeconds: 60 },
+  /** Orders read in full (MCP get_order) per API token: customers' addresses, so not in bulk. */
+  mcpOrderReadsPerToken: { limit: 300, windowSeconds: 60 * 60 },
   /** Calls to /api/mcp with a missing, unknown, expired or revoked token, per IP. */
   apiTokenFailuresPerIp: { limit: 20, windowSeconds: 10 * 60 },
 } as const;

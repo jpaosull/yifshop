@@ -3,7 +3,8 @@
 // run, or a request using one of the rows, never waits and never double-deletes. Only rows past their own
 // expiry (plus a grace period) go. Never touched: orders and their lines, payments, refunds, the audit log,
 // the status log, the stock ledger and the newsletter consent log. Uploaded photos that nothing uses go too,
-// a week after upload (src/lib/media/cleanup.ts), file first and then their row.
+// a week after upload (src/lib/media/cleanup.ts), file first and then their row. Orders keep their rows, but
+// a date of birth or health answers whose erasure waited for a check are erased once the order is closed.
 //
 // The retention periods are here, in one place.
 import { sql } from "drizzle-orm";
@@ -11,6 +12,7 @@ import type { StoreDb } from "@/db";
 import { MEDIA_GRACE_DAYS, purgeUnusedMedia } from "@/lib/media/cleanup";
 import { getMediaStorage, type MediaStorage } from "@/lib/media/storage";
 import { purgeExpiredPending } from "@/lib/newsletter";
+import { eraseIfRequested, flaggedOrdersReady } from "@/lib/orders/erasure";
 import { purgeExpiredRateLimits } from "@/lib/security/rate-limit";
 import type { JobContext, JobDefinition, JobOutcome } from "./types";
 
@@ -141,6 +143,18 @@ const STEPS: Step[] = [
           ORDER BY created_at LIMIT ${limit} FOR UPDATE SKIP LOCKED
         ) RETURNING id`);
       return rows.length;
+    },
+  },
+  {
+    // Erasure asked while an order was being checked, and the order was since cancelled or refunded (a
+    // decided check erases at once, in decideCheckIn): its date of birth and health answers go now.
+    key: "erasure_after_checks",
+    async run(db, { limit }) {
+      let n = 0;
+      for (const id of await flaggedOrdersReady(db, limit)) {
+        if (await db.transaction((tx) => eraseIfRequested(tx, id))) n += 1;
+      }
+      return n;
     },
   },
   {

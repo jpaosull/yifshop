@@ -15,7 +15,13 @@ export const ordersJob: JobDefinition = {
   summary: "Moves held orders whose change window is over to processing, and follows up age checks.",
   async run(ctx) {
     const out: JobOutcome = {
-      counts: { released: 0, age_checks_started: 0, age_checks_passed: 0, age_checks_failed: 0 },
+      counts: {
+        released: 0,
+        age_checks_started: 0,
+        age_checks_passed: 0,
+        age_checks_failed: 0,
+        age_checks_flagged: 0,
+      },
       errors: 0,
       more: false,
     };
@@ -40,6 +46,7 @@ export const ordersJob: JobDefinition = {
       out.counts.age_checks_started += r.started;
       out.counts.age_checks_passed += r.passed;
       out.counts.age_checks_failed += r.failed;
+      out.counts.age_checks_flagged += r.flagged;
       out.errors += r.errors;
     }
     return out;

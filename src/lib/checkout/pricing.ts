@@ -11,7 +11,7 @@ import { evaluateMedicines, loadMedicines } from "@/lib/medicines/data";
 import { buyerIdentity } from "@/lib/medicines/identity";
 import { medicineSaleCheck } from "@/lib/medicines/rules";
 import { isCurrency } from "@/lib/money";
-import { alcoholMinimumPriceMinor, restrictedSaleCheck } from "@/lib/restricted/rules";
+import { alcoholDetailsMissing, alcoholMinimumPriceMinor, restrictedSaleCheck } from "@/lib/restricted/rules";
 import { offers, subscribePriceMinor } from "@/lib/subscriptions/plan";
 import { getSubscribeOffers } from "@/lib/subscriptions/settings";
 import { euCrossBorderSales } from "@/lib/tax/eu-oss";
@@ -184,7 +184,12 @@ export async function priceCart(
       problems.push({ lineId: r.id, reason: "not_sold_here" });
       continue;
     }
-    // Minimum unit pricing (Ireland): the admin refuses such prices, and this catches any that got through.
+    // Minimum unit pricing (Ireland): without a volume and strength there is no floor to check against, so
+    // the variant isn't sold there. The admin refuses such prices, and this catches any that got through.
+    if (alcoholDetailsMissing(market, r)) {
+      problems.push({ lineId: r.id, reason: "restricted_here" });
+      continue;
+    }
     const floor = alcoholMinimumPriceMinor(market, r);
     if (floor !== null && price.amountMinor < floor) {
       problems.push({ lineId: r.id, reason: "below_minimum_price" });

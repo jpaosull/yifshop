@@ -10,7 +10,7 @@ import type { MutationOutcome, MutationSpec } from "@/lib/auth/admin/mutations";
 import type { AdminIdentity } from "@/lib/auth/admin/service";
 import { marketForKey, SHOP_MARKET_KEYS } from "@/lib/markets";
 import { MIN_AGE_CEILING, MIN_AGE_FLOOR, RESTRICTED_CATEGORIES } from "./categories";
-import { alcoholMinimumPriceMinor, formatAbv, parseAbv } from "./rules";
+import { alcoholDetailsMissing, alcoholMinimumPriceMinor, formatAbv, parseAbv } from "./rules";
 
 type Ctx<S extends z.ZodType> = { tx: StoreTx; admin?: AdminIdentity; input: z.output<S> };
 
@@ -42,12 +42,20 @@ export async function setProductRestriction({
   input,
 }: Ctx<typeof setProductRestrictionSpec.input>): Promise<MutationOutcome<void>> {
   const [p] = await tx
-    .select({ id: products.id, restricted: products.restricted, minAge: products.minAge })
+    .select({
+      id: products.id,
+      restricted: products.restricted,
+      minAge: products.minAge,
+      medicine: products.medicine,
+    })
     .from(products)
     .where(eq(products.id, input.productId))
     .for("update");
   if (!p) throw new UserError("Product not found");
   const next = { restricted: input.restricted, minAge: input.minAge ?? null };
+  if (next.restricted && p.medicine) {
+    throw new UserError("A medicine can't also be age-restricted: take it off the medicines first");
+  }
   if (next.restricted) {
     const [sub] = await tx
       .select({ enabled: productSubscriptionSettings.enabled })
@@ -123,8 +131,9 @@ export async function setVariantAlcohol({
 /**
  * Minimum unit pricing: refuse (UserError, so the change rolls back) when any price or sale price of these
  * alcohol variants is below the floor of a market that has one (markets.ts `alcoholMinimumPrice`, Ireland by
- * default). Variants of other categories, or without a volume and strength, pass. A sale that has ended
- * still counts: it could be put back on.
+ * default). Variants of other categories pass. A sale that has ended still counts: it could be put back on.
+ * A live product's alcohol variants priced in such a market must have a volume and strength, without which
+ * there is no floor to check (a draft may be missing them while it is being set up; the cart refuses them).
  */
 export async function assertAlcoholPricesAllowed(
   tx: StoreTx,
@@ -135,6 +144,7 @@ export async function assertAlcoholPricesAllowed(
     .select({
       sku: productVariants.sku,
       restricted: products.restricted,
+      status: products.status,
       volumeMl: productVariants.volumeMl,
       abvBp: productVariants.abvBp,
       country: prices.country,
@@ -153,17 +163,27 @@ export async function assertAlcoholPricesAllowed(
       ),
     );
   const problems: string[] = [];
+  const missing: string[] = [];
   for (const r of rows) {
     if (!SHOP_MARKET_KEYS.includes(r.country as never)) continue;
+    const m = marketForKey(r.country);
+    if (alcoholDetailsMissing(r.country, r)) {
+      if (r.status === "live") missing.push(`${r.sku} (${m?.name ?? r.country})`);
+      continue;
+    }
     const floor = alcoholMinimumPriceMinor(r.country, r);
     if (floor === null) continue;
     const lowest = Math.min(r.amountMinor, r.saleAmountMinor ?? r.amountMinor);
     if (lowest < floor) {
-      const m = marketForKey(r.country);
       problems.push(
         `${r.sku} in ${m?.name ?? r.country}: ${lowest} is below the minimum of ${floor} (minor units) for ${r.volumeMl} ml at ${formatAbv(r.abvBp ?? 0)}`,
       );
     }
+  }
+  if (missing.length > 0) {
+    throw new UserError(
+      `Minimum unit pricing: give each variant its volume and strength (ABV) before the product is live where a minimum price applies: ${missing.join(", ")}. Put the product in draft to set them up first.`,
+    );
   }
   if (problems.length > 0) {
     throw new UserError(`Minimum unit pricing: ${problems.join("; ")}. Raise the price or sale price.`);

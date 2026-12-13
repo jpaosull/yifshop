@@ -56,7 +56,19 @@ const cancelRun = adminAction(cancelOrderSpec, cancelOrder, async (r) => {
 const paymentReceivedRun = adminAction(paymentReceivedSpec, markPaymentReceived);
 const deliveredRun = adminAction(deliverEverythingSpec, deliverEverythingMutation);
 const exceptionRun = adminAction(markExceptionSpec, markOrderException);
-const resumeRun = adminAction(resumeOrderSpec, resumeOrder);
+// Back to awaiting_checks with a check failed meanwhile: cancelled in the transaction, refunded after it.
+const resumeRun = adminAction(resumeOrderSpec, resumeOrder, async (r) => {
+  await settleCheckDecision(
+    {
+      db: getDb(),
+      gateway: paymentsConfigured() ? getPaymentGateway() : null,
+      restricted: getRestrictedPaymentProvider(),
+    },
+    r,
+  );
+  if (r.status === "released") return "Resumed: its checks have all passed, so the order moves on";
+  if (r.status === "cancelled") return "Resumed: a check had failed, so the order is cancelled and refunded";
+});
 const replacementRun = adminAction(requestReplacementSpec, requestReplacement);
 
 // Saved first, then the customer is told: one email per shipment that left, listing what is in that parcel,

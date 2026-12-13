@@ -29,13 +29,30 @@ export async function resolveTarball({ repo, ref, fetch = globalThis.fetch }) {
   return { url: codeload("HEAD"), label: "the default branch" };
 }
 
-/** @returns {Promise<Buffer>} */
-export async function downloadTarball(url, { fetch = globalThis.fetch } = {}) {
+/**
+ * The tarball, read as a stream and stopped as soon as it passes `maxBytes` (a missing or wrong
+ * content-length can't make it buffer more).
+ * @returns {Promise<Buffer>}
+ */
+export async function downloadTarball(url, { fetch = globalThis.fetch, maxBytes = MAX_BYTES } = {}) {
   const res = await fetch(url, { headers: { "User-Agent": "create-yifshop" }, signal: AbortSignal.timeout(120_000) });
   if (!res.ok) throw new Error(`Could not download ${url}: HTTP ${res.status}. Check the --template and --ref values.`);
+  const tooBig = () => new Error("The download is larger than expected; stopping.");
   const length = Number(res.headers.get("content-length") ?? 0);
-  if (length > MAX_BYTES) throw new Error("The download is larger than expected; stopping.");
-  const buf = Buffer.from(await res.arrayBuffer());
-  if (buf.length > MAX_BYTES) throw new Error("The download is larger than expected; stopping.");
-  return buf;
+  if (length > maxBytes) throw tooBig();
+  if (!res.body) throw new Error(`Could not download ${url}: the response had no body.`);
+  const chunks = [];
+  let total = 0;
+  const reader = res.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => {});
+      throw tooBig();
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks, total);
 }

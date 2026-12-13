@@ -3,7 +3,9 @@
 import { eq, inArray } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { mediaAssets, productOptions, productOptionValues, products, productVariants } from "@/db";
+import { updateProduct, updateProductSpec } from "@/lib/catalog/admin";
 import { runJob } from "@/lib/jobs";
+import { purgeUnusedMedia } from "@/lib/media/cleanup";
 import { db, newAdmin, newProduct } from "../admin/helpers";
 import { daysAgo, NOW } from "../jobs/helpers";
 import { fakeStorage } from "./fake-storage";
@@ -100,6 +102,56 @@ describe("job cleanup: unused photos", () => {
     await db.update(productVariants).set({ imageSrc: null }).where(eq(productVariants.id, variantId));
     await db.delete(products).where(eq(products.id, bare!.id));
     await runJob("cleanup", { db, gateway: null, now: NOW, media: fake.storage });
+  });
+
+  it("never deletes a photo a product save is putting back while the cleanup runs", async () => {
+    const owner = await newAdmin("owner");
+    const { productId } = await newProduct(owner);
+    const fake = fakeStorage();
+    const key = `${fake.storage.name}/products/${productId}/back.webp`;
+    const [row] = await db
+      .insert(mediaAssets)
+      .values({
+        key,
+        url: fake.storage.publicUrl(key),
+        storage: fake.storage.name,
+        contentType: "image/webp",
+        bytes: 1,
+        width: 1,
+        height: 1,
+        productId,
+        createdAt: daysAgo(30),
+      })
+      .returning();
+    await fake.storage.put(key, new Uint8Array([1]), { contentType: "image/webp", cacheControl: "" });
+    const [p] = await db.select().from(products).where(eq(products.id, productId));
+
+    // A save (from an older tab) puts the unused photo back; the cleanup runs before it commits.
+    await db.transaction(async (tx) => {
+      await updateProduct({
+        tx,
+        input: updateProductSpec.input.parse({
+          id: productId,
+          title: p!.title,
+          summary: p!.summary,
+          description: p!.description,
+          photos: JSON.stringify([{ src: row!.url, alt: "Back" }]),
+          fields: "[]",
+          searchText: "",
+          status: p!.status,
+          availability: p!.availability,
+          expected: "",
+          category: p!.category,
+          sortOrder: "0",
+        }),
+      });
+      await purgeUnusedMedia(db, fake.storage, { now: NOW, limit: 1000 });
+    });
+    expect(fake.deleted).not.toContain(key);
+    expect(await db.select().from(mediaAssets).where(eq(mediaAssets.id, row!.id))).toHaveLength(1);
+    // Saved: the photo is in use, so later runs keep it too.
+    await purgeUnusedMedia(db, fake.storage, { now: NOW, limit: 1000 });
+    expect(fake.deleted).not.toContain(key);
   });
 
   it("keeps the row when the file can't be deleted, and tries again next time", async () => {

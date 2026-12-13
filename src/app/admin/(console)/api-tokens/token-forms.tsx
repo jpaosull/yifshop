@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Field,
+  FieldContent,
   FieldDescription,
   FieldGroup,
   FieldLabel,
@@ -167,11 +168,21 @@ export function CreateTokenForm({
           <FieldGroup className="gap-3">
             {scopes.map((s) => (
               <Field key={s.value} orientation="horizontal">
-                <Checkbox id={`scope-${s.value}`} name="scopes" value={s.value} />
-                <div className="flex flex-col gap-0.5">
-                  <FieldLabel htmlFor={`scope-${s.value}`}>{s.label}</FieldLabel>
-                  <FieldDescription>{s.description}</FieldDescription>
-                </div>
+                {/* Base UI's focusable checkbox isn't the element `htmlFor` names (that is its hidden input),
+                    so it is named and described by id. */}
+                <Checkbox
+                  id={`scope-${s.value}`}
+                  name="scopes"
+                  value={s.value}
+                  aria-labelledby={`scope-${s.value}-label`}
+                  aria-describedby={`scope-${s.value}-description`}
+                />
+                <FieldContent>
+                  <FieldLabel id={`scope-${s.value}-label`} htmlFor={`scope-${s.value}`}>
+                    {s.label}
+                  </FieldLabel>
+                  <FieldDescription id={`scope-${s.value}-description`}>{s.description}</FieldDescription>
+                </FieldContent>
               </Field>
             ))}
           </FieldGroup>

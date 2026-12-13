@@ -6,6 +6,8 @@ import { dirname, isAbsolute, resolve, sep } from "node:path";
 import { gunzipSync } from "node:zlib";
 
 const BLOCK = 512;
+/** The most an archive may unpack to (the template is a few MB): a gzip bomb stops here, not in memory. */
+export const MAX_UNPACKED_BYTES = 1024 * 1024 * 1024;
 
 export class UnsafeArchiveError extends Error {
   constructor(message) {
@@ -57,6 +59,8 @@ export function safeRelativePath(name, strip = 1) {
   const parts = normalised.split("/").filter((p) => p !== "" && p !== ".");
   if (parts.includes("..")) throw new UnsafeArchiveError(`Unsafe path in archive (contains ".."): ${name}`);
   const rest = parts.slice(strip);
+  // A .git folder in the archive could carry hooks or config that run in the new shop: never write one.
+  if (rest[0] === ".git") throw new UnsafeArchiveError(`Unsafe path in archive (a .git folder): ${name}`);
   return rest.length === 0 ? null : rest.join("/");
 }
 
@@ -64,10 +68,18 @@ export function safeRelativePath(name, strip = 1) {
  * Extract a .tar.gz held in memory into `dest`, dropping the first path segment of every entry (GitHub wraps
  * a repository in one folder). Returns the number of files written.
  */
-export function extractTarGz(gz, dest, { strip = 1 } = {}) {
+export function extractTarGz(gz, dest, { strip = 1, maxBytes = MAX_UNPACKED_BYTES } = {}) {
   const root = resolve(dest);
+  let data;
+  try {
+    data = gunzipSync(gz, { maxOutputLength: maxBytes });
+  } catch (err) {
+    if (err instanceof RangeError || err?.code === "ERR_BUFFER_TOO_LARGE") {
+      throw new UnsafeArchiveError("The archive unpacks to more than expected; stopping.");
+    }
+    throw err;
+  }
   mkdirSync(root, { recursive: true });
-  const data = gunzipSync(gz);
   let offset = 0;
   let files = 0;
   let nextPath;

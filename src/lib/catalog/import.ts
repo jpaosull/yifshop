@@ -14,6 +14,7 @@ import { productOptions, products, productVariants, type StoreDb, type StoreTx }
 import { MAX_MINOR, UserError } from "@/lib/admin-data/form";
 import { type AuditActor, writeAudit } from "@/lib/audit";
 import type { MutationOutcome, MutationSpec } from "@/lib/auth/admin/mutations";
+import { type AdminRole, can, type Permission } from "@/lib/auth/admin/roles";
 import { InventoryError, MAX_STOCK } from "@/lib/inventory";
 import { DEFAULT_MARKET, MARKET_KEYS, MARKETS, type MarketKey, SHOP_MARKET_KEYS } from "@/lib/markets";
 import {
@@ -91,6 +92,17 @@ export const PRODUCT_CLI_ACTOR: AuditActor = { type: "cli", id: "product-import"
 
 /** A problem with the file or with what it asks for. Nothing has been saved when this is thrown. */
 export class ProductFileError extends Error {}
+
+/** An admin importing (through the MCP server) carries their role, so every step is checked against it. */
+type ImportActor = AuditActor & { role?: AdminRole };
+
+/** An admin may only make the changes their role allows, as on the admin screens. The CLI is the owner. */
+function refuseUnlessAllowed(actor: ImportActor, permission: Permission, what: string) {
+  if (actor.type !== "admin") return;
+  if (!actor.role || !can(actor.role, permission)) {
+    throw new ProductFileError(`${what}: your role isn't allowed ${permission}`);
+  }
+}
 
 const minor = z.number().int().min(0).max(MAX_MINOR);
 
@@ -605,6 +617,7 @@ async function apply<S extends z.ZodType, R>(
   raw: Record<string, string | string[] | undefined>,
   fn: (ctx: { tx: StoreTx; input: z.output<S> }) => Promise<MutationOutcome<R>>,
 ): Promise<R> {
+  refuseUnlessAllowed(actor, spec.permission, what);
   let input: z.output<S>;
   try {
     input = validate(spec.input, raw);
@@ -667,10 +680,15 @@ function priceForm(v: z.output<typeof variantSchema>, variantId: string) {
 export async function importProduct(
   db: StoreDb,
   raw: unknown,
-  opts: { dryRun?: boolean; actor?: AuditActor } = {},
+  opts: { dryRun?: boolean; actor?: AuditActor; role?: AdminRole } = {},
 ): Promise<ProductImportReport> {
   const data = parseProductFile(raw);
-  const actor = opts.actor ?? PRODUCT_CLI_ACTOR;
+  const actor: ImportActor = opts.actor ? { ...opts.actor, role: opts.role } : PRODUCT_CLI_ACTOR;
+  // Stock figures go through the stock ledger and a medicine through the pharmacy's rules: an admin needs
+  // those permissions too, not only catalogue:write.
+  if (data.variants.some((v) => v.stock !== undefined))
+    refuseUnlessAllowed(actor, "inventory:manage", "stock");
+  if (data.medicine !== undefined) refuseUnlessAllowed(actor, "medicines:manage", "medicine");
   const slug = data.slug.trim().toLowerCase();
   try {
     return await db.transaction(async (tx) => {
@@ -760,6 +778,24 @@ export async function importProduct(
           },
           saveVariant,
         );
+        // Alcohol content before the prices: minimum unit pricing checks the prices against it, and a live
+        // alcohol product needs it where a minimum applies.
+        if (v.volumeMl !== undefined || v.abv !== undefined) {
+          const abvBp =
+            v.abv === undefined ? (before?.abvBp ?? null) : v.abv === null ? null : Math.round(v.abv * 100);
+          await apply(
+            tx,
+            actor,
+            `alcohol of ${sku}`,
+            setVariantAlcoholSpec,
+            {
+              variantId,
+              volumeMl: str(v.volumeMl === undefined ? before?.volumeMl : v.volumeMl),
+              abv: abvBp === null ? "" : String(abvBp / 100),
+            },
+            setVariantAlcohol,
+          );
+        }
         await apply(
           tx,
           actor,
@@ -860,7 +896,10 @@ export async function importProduct(
         const m = data.medicine;
         const ingredients = [];
         for (const ing of m?.ingredients ?? []) {
-          const { id, created } = await ingredientIdForName(tx, ing.name);
+          const { id, created } = await ingredientIdForName(tx, ing.name).catch((err: unknown) => {
+            if (err instanceof UserError) throw new ProductFileError(`medicine: ${err.message}`);
+            throw err;
+          });
           if (created) {
             await writeAudit(tx, {
               actor,
@@ -890,24 +929,6 @@ export async function importProduct(
                 limits: JSON.stringify(m.limits ?? []),
               },
           saveProductMedicine,
-        );
-      }
-      for (const [i, v] of data.variants.entries()) {
-        if (v.volumeMl === undefined && v.abv === undefined) continue;
-        const before = sameSku.find((r) => r.sku === variants[i]?.sku);
-        const abvBp =
-          v.abv === undefined ? (before?.abvBp ?? null) : v.abv === null ? null : Math.round(v.abv * 100);
-        await apply(
-          tx,
-          actor,
-          `alcohol of ${variants[i]?.sku}`,
-          setVariantAlcoholSpec,
-          {
-            variantId: savedIds[i] ?? "",
-            volumeMl: str(v.volumeMl === undefined ? before?.volumeMl : v.volumeMl),
-            abv: abvBp === null ? "" : String(abvBp / 100),
-          },
-          setVariantAlcohol,
         );
       }
 

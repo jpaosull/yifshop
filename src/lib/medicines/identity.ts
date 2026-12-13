@@ -23,7 +23,8 @@ const squash = (s: string | undefined) =>
     .normalize("NFKD")
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
-    .replace(/[^a-z0-9]/g, "");
+    // Letters and digits of any script: an address written in Greek or Cyrillic keeps what identifies it.
+    .replace(/[^\p{L}\p{N}]/gu, "");
 
 /**
  * The delivery address reduced to what identifies the place: country, postcode and first line (letters
@@ -39,8 +40,12 @@ export function normaliseAddress(
 }
 
 export const emailKey = (email: string) => sha256Hex(`medicine-email:${normaliseEmail(email)}`);
-export const addressKey = (a: Parameters<typeof normaliseAddress>[0]) =>
-  sha256Hex(`medicine-address:${normaliseAddress(a)}`);
+/**
+ * Null when the first line has nothing to match on (only punctuation or spaces): such addresses would
+ * otherwise all share one key per postcode and limit strangers together.
+ */
+export const addressKey = (a: Parameters<typeof normaliseAddress>[0]): string | null =>
+  squash(a.line1) === "" ? null : sha256Hex(`medicine-address:${normaliseAddress(a)}`);
 
 /** What a buyer is matched by. Each part is optional: the cart page may not know the email yet. */
 export type BuyerIdentity = { customerId: string | null; emailKey: string | null; addressKey: string | null };

@@ -14,6 +14,7 @@ import {
   products,
   type StoreExecutor,
   type StoreTx,
+  subscriptions,
 } from "@/db";
 import { isUniqueViolation, UserError, zText, zUuid } from "@/lib/admin-data/form";
 import type { MutationOutcome, MutationSpec } from "@/lib/auth/admin/mutations";
@@ -27,6 +28,7 @@ import {
   PRESCRIPTION_CATEGORY_NAMES,
   PRESCRIPTION_REFUSED,
   STRENGTH_UNITS,
+  strengthMg,
 } from "./categories";
 import { healthQuestionsSchema } from "./questions";
 
@@ -136,6 +138,21 @@ export async function applyProductMedicine(
     .from(productSubscriptionSettings)
     .where(eq(productSubscriptionSettings.productId, productId));
   if (sub?.enabled) throw new UserError("Turn off subscribe & save first: medicines can't be subscribed to");
+  // Turning the offer off doesn't stop subscriptions already running: their renewals would skip the checks.
+  const [running] = await tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(subscriptions)
+    .where(
+      and(
+        eq(subscriptions.productId, productId),
+        inArray(subscriptions.status, ["pending", "active", "paused", "past_due"]),
+      ),
+    );
+  if ((running?.n ?? 0) > 0) {
+    throw new UserError(
+      `${running!.n} customer subscription(s) to this product are still running: cancel them under Subscriptions first, as medicines can't be subscribed to`,
+    );
+  }
   if (input.ingredients.length === 0) throw new UserError("A medicine needs at least one active ingredient");
   if (input.ingredients.length > MAX_INGREDIENTS_PER_PRODUCT) {
     throw new UserError(`At most ${MAX_INGREDIENTS_PER_PRODUCT} ingredients`);
@@ -143,11 +160,23 @@ export async function applyProductMedicine(
   const ids = input.ingredients.map((i) => i.ingredientId);
   if (new Set(ids).size !== ids.length) throw new UserError("Each ingredient once only");
   const known = await tx
-    .select({ id: medicineIngredients.id })
+    .select({
+      id: medicineIngredients.id,
+      name: medicineIngredients.name,
+      limits: medicineIngredients.limits,
+    })
     .from(medicineIngredients)
     .where(inArray(medicineIngredients.id, ids));
   if (known.length !== ids.length)
     throw new UserError("Unknown ingredient: add it under Pharmacy > Ingredients first");
+  for (const i of input.ingredients) {
+    const ing = known.find((k) => k.id === i.ingredientId);
+    if (ing && strengthMg(1, i.unit) === null && ing.limits.some((l) => l.maxMg !== null)) {
+      throw new UserError(
+        `${ing.name} has a milligram limit, so give its strength in mcg, mg or g (not ${i.unit})`,
+      );
+    }
+  }
   for (const l of input.limits) {
     if (l.maxMg !== null)
       throw new UserError("A product's own limits count packs; set milligram limits on the ingredient");
@@ -286,6 +315,18 @@ export async function saveIngredient({
       .where(eq(medicineIngredients.id, input.id))
       .for("update");
     if (!old) throw new UserError("Ingredient not found");
+    if (input.limits.some((l) => l.maxMg !== null)) {
+      // A strength in ml, IU or % can't be counted in milligrams, so such a limit couldn't be kept.
+      const uses = await tx
+        .select({ unit: productIngredients.unit })
+        .from(productIngredients)
+        .where(eq(productIngredients.ingredientId, input.id));
+      if (uses.some((u) => strengthMg(1, u.unit) === null)) {
+        throw new UserError(
+          "A product gives this ingredient's strength in ml, IU or %, which can't be counted in milligrams: limit it in packs, or change that product's strength to mcg, mg or g",
+        );
+      }
+    }
     await tx
       .update(medicineIngredients)
       .set({ name: input.name, limits: input.limits, updatedAt: new Date() })
@@ -342,7 +383,13 @@ export async function ingredientIdForName(
   tx: StoreTx,
   name: string,
 ): Promise<{ id: string; created: boolean }> {
-  const clean = ingredientName.parse(name);
+  const parsed = ingredientName.safeParse(name);
+  if (!parsed.success) {
+    throw new UserError(
+      `Ingredient "${name.slice(0, 80)}": ${parsed.error.issues[0]?.message ?? "not a valid name"}`,
+    );
+  }
+  const clean = parsed.data;
   const [found] = await tx
     .select({ id: medicineIngredients.id })
     .from(medicineIngredients)

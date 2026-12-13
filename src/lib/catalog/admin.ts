@@ -35,6 +35,7 @@ import { MAX_FIELD_LENGTH, MAX_PRODUCT_FIELDS } from "@/lib/cart/limits";
 import { marketsWhereOrderable, productWaitlistCounts } from "@/lib/checkout/waitlist";
 import { setAvailable, stopTracking } from "@/lib/inventory";
 import { DEFAULT_MARKET, MARKET_KEYS, MARKETS, type MarketKey } from "@/lib/markets";
+import { holdMediaInUse } from "@/lib/media/in-use";
 import { divRound } from "@/lib/money";
 import { assertAlcoholPricesAllowed } from "@/lib/restricted/admin";
 import { AVAILABILITIES, MAX_EXPECTED_LENGTH } from "./availability";
@@ -284,6 +285,11 @@ export async function updateProduct({
   const [before] = await tx.select().from(products).where(eq(products.id, input.id)).for("update");
   if (!before) throw new UserError("Product not found");
   const { id, ...fields } = input;
+  // Its uploads can't be cleaned up while this is saved (src/lib/media/in-use.ts).
+  await holdMediaInUse(
+    tx,
+    (fields.photos as ProductPhoto[]).map((p) => p.src),
+  );
   await tx
     .update(products)
     .set({
@@ -293,6 +299,9 @@ export async function updateProduct({
       updatedAt: new Date(),
     })
     .where(eq(products.id, id));
+  // Going live (or staying live) as alcohol needs every variant's volume and strength where a minimum price
+  // applies, and prices at or above it (src/lib/restricted/admin.ts).
+  if (fields.status === "live") await assertAlcoholPricesAllowed(tx, { productId: id });
   const pick = (p: typeof before | typeof fields) => ({
     title: p.title,
     summary: p.summary,

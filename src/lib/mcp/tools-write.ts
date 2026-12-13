@@ -72,10 +72,24 @@ const upsertProduct = defineTool({
   }),
   readOnly: false,
   run: async ({ db, principal }, input) => {
+    // Stock and medicine details need their own scopes (the role is checked step by step in importProduct).
+    const variants = Array.isArray(input.product.variants) ? input.product.variants : [];
+    const setsStock = variants.some((v) => typeof v === "object" && v !== null && "stock" in v);
+    if (setsStock && !principal.token.scopes.includes("inventory:write")) {
+      throw new UserError(
+        'Setting stock needs a token with the "inventory:write" scope. Leave out "stock" to keep the figures.',
+      );
+    }
+    if ("medicine" in input.product && !principal.token.scopes.includes("medicines:write")) {
+      throw new UserError(
+        'Changing a medicine needs a token with the "medicines:write" scope. Leave out "medicine" to keep it.',
+      );
+    }
     try {
       const report = await importProduct(db, input.product, {
         dryRun: !input.confirm,
         actor: { type: "admin", id: principal.admin.id },
+        role: principal.admin.role,
       });
       return input.confirm ? { status: "done", report } : { status: "preview", note: PREVIEW_NOTE, report };
     } catch (err) {

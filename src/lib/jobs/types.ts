@@ -4,6 +4,7 @@ import type { StoreDb } from "@/db";
 import type { EmailSender } from "@/lib/auth/email";
 import type { MediaStorage } from "@/lib/media/storage";
 import type { PaymentGateway } from "@/lib/payments/gateway";
+import type { RestrictedPaymentProvider } from "@/lib/payments/restricted/types";
 
 /** A time budget: a job checks it between items and stops cleanly when it is spent. */
 export type Deadline = {
@@ -36,6 +37,8 @@ export type JobContext = {
   baseUrl?: string;
   /** Where uploaded photos are kept (the cleanup deletes unused ones). Left out: the configured storage. */
   media?: MediaStorage | null;
+  /** The restricted-goods payment provider (the payments job looks up its payments). Left out: the configured one. */
+  restricted?: RestrictedPaymentProvider | null;
 };
 
 export type JobOutcome = {

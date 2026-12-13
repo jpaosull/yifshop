@@ -87,7 +87,7 @@ Each tool needs a scope on the token **and** the permission in your role that th
 
 | Scope | Tool | What it does | Role permission |
 | --- | --- | --- | --- |
-| `catalogue:write` | `upsert_product` | Add or update a product, exactly as `pnpm product add` does (the format is in the `add-product` skill) | `catalogue:write` |
+| `catalogue:write` | `upsert_product` | Add or update a product, exactly as `pnpm product add` does (the format is in the `add-product` skill). Variant `stock` also needs `inventory:write` (and `inventory:manage`); `medicine` also needs `medicines:write` (and `medicines:manage`) | `catalogue:write` |
 | `catalogue:write` | `set_product_sale` | A percentage off every variant of a product in one market, now or between two times | `catalogue:write` |
 | `catalogue:write` | `end_product_sale` | Clear a product's sale in one market | `catalogue:write` |
 | `inventory:write` | `adjust_stock` | Add or remove units at a location, with a note (or write off damaged stock) | `inventory:manage` |
@@ -98,7 +98,7 @@ Each tool needs a scope on the token **and** the permission in your role that th
 | `orders:write` | `mark_order_delivered` | Mark a sent order delivered (starts the return window) | `orders:update` |
 | `orders:write` | `add_order_note` | An internal note on an order, for staff only (also on the order's page in the admin) | `orders:update` |
 
-**Preview, then confirm.** Every change except `add_order_note` runs as a preview first: the shop runs the same checks and the same code as the admin, then undoes it and returns what would have changed. Nothing is saved and no email is sent. Claude shows you the preview and calls again with `confirm: true` only once you agree.
+**Preview, then confirm.** Every change except `add_order_note` runs as a preview first: the shop runs the same checks and the same code as the admin, then undoes it and returns what would have changed. Nothing is saved and no email is sent. Claude shows you the preview and calls again with `confirm: true` only once you agree. The confirming call must carry the `previewToken` the preview returned: it is signed for that tool, those exact arguments, that admin and that API token, and lasts 10 minutes, so a change can't be confirmed without its preview or with different arguments.
 
 ### Not included
 

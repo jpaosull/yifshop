@@ -1,6 +1,16 @@
 // One place that reads secrets and settings from the environment.
 // Optional integrations (Google, Apple, Resend, Turnstile) return null when unset so the app still builds
 // and runs locally; production-only requirements throw on first use, never at import time.
+//
+// Build-time exceptions, read outside this file because they must be fixed when the app is built, before
+// any of this code can run:
+//  - next.config.ts reads R2_PUBLIC_URL (through mediaPublicBase in src/lib/media/config.ts, the same check
+//    used here) to allow next/image to resize photos from there. The config is loaded by Next itself, which
+//    doesn't resolve this file's `@/` imports. It passes the result on as MEDIA_PUBLIC_BASE.
+//  - src/components/catalog/ProductImage.tsx reads MEDIA_PUBLIC_BASE, which Next inlines at build time: it
+//    is also bundled for the browser, where this file (node:crypto, secrets) must never go.
+// Changing R2_PUBLIC_URL therefore needs a redeploy. NODE_ENV checks elsewhere are Next's build mode, not a
+// setting.
 import { createHash } from "node:crypto";
 import { chooseMediaDriver, mediaPublicOrigin, r2ConfigFrom, r2Problems } from "@/lib/media/config";
 import { shop } from "@/shop.config";

@@ -49,7 +49,14 @@ export async function tokenContext(scopes: string[] = [], role: AdminRole = "own
       outbox.push(m);
     },
   };
-  const call = async (name: string, args: unknown = {}) => {
+  /** Call a tool. A confirm without a previewToken previews first and confirms with its token, as a client would. */
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    if (args.confirm === true && args.previewToken === undefined) {
+      const { confirm: _c, ...rest } = args;
+      const preview = await callShopTool(ctx, name, rest);
+      const token = preview.ok ? (preview.data as { previewToken?: string }).previewToken : undefined;
+      args = { ...args, previewToken: token };
+    }
     const r = await callShopTool(ctx, name, args);
     if (!r.ok) throw new Error(`${name}: ${r.error} ${JSON.stringify(r.details ?? "")}`);
     return r.data as Record<string, any>;

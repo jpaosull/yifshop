@@ -5,9 +5,9 @@
 import { eq } from "drizzle-orm";
 import { customers, orders, type StoreExecutor } from "@/db";
 import { writeAudit } from "@/lib/audit";
-import { eraseHealthAnswers, healthAnswersForExport } from "@/lib/medicines/erase";
+import { healthAnswersForExport } from "@/lib/medicines/erase";
 import { newsletterDataForEmail } from "@/lib/newsletter/service";
-import { eraseBirthDates } from "@/lib/restricted/erase";
+import { eraseOrderPersonalData } from "@/lib/orders/erasure";
 
 function requireId(customerId: string): void {
   if (!customerId) throw new Error("customerId is required");
@@ -65,8 +65,7 @@ export async function deleteAccount(db: StoreExecutor, customerId: string): Prom
   requireId(customerId);
   // One transaction: the account can't be deleted without its audit row, or the row written without the delete.
   await db.transaction(async (tx) => {
-    await eraseBirthDates(tx, customerId);
-    await eraseHealthAnswers(tx, customerId);
+    await eraseOrderPersonalData(tx, { customerId });
     await tx.delete(customers).where(eq(customers.id, customerId));
     await writeAudit(tx, {
       actor: { type: "customer", id: customerId },

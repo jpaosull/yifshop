@@ -30,6 +30,7 @@ export const API_TOKEN_SCOPES = [
   "inventory:write",
   "discounts:write",
   "orders:write",
+  "medicines:write",
 ] as const;
 export type ApiTokenScope = (typeof API_TOKEN_SCOPES)[number];
 export const WRITE_SCOPES = API_TOKEN_SCOPES.filter((s) => s !== "read") as Exclude<ApiTokenScope, "read">[];
@@ -52,6 +53,11 @@ export const SCOPE_INFO: Record<ApiTokenScope, { label: string; description: str
   "orders:write": {
     label: "Fulfilment and notes",
     description: "Mark an order shipped (with tracking) or delivered, and add internal order notes.",
+  },
+  "medicines:write": {
+    label: "Medicines",
+    description:
+      "Make a product a medicine or change its medicine details, in a product file (upsert_product).",
   },
 };
 

@@ -3,7 +3,8 @@ import type { ProductPhoto } from "@/db";
 
 /**
  * The public address of uploaded photos (R2_PUBLIC_URL), put in at build time by next.config.ts, which also
- * lets next/image fetch from it. Empty when photos aren't stored on R2.
+ * lets next/image fetch from it. Empty when photos aren't stored on R2. A build-time exception to reading
+ * settings only in src/lib/security/env.ts (see the note there): this component also runs in the browser.
  */
 const MEDIA_BASE = process.env.MEDIA_PUBLIC_BASE ?? "";
 

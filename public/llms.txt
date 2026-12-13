@@ -38,5 +38,5 @@ The links below are raw Markdown on the main branch of https://github.com/jpaosu
 ## Optional
 
 - [Contributing](https://raw.githubusercontent.com/jpaosull/yifshop/main/CONTRIBUTING.md): How to contribute: setup, checks, conventions.
-- [Security](https://raw.githubusercontent.com/jpaosull/yifshop/main/SECURITY.md): How to report a vulnerability.
+- [Security Policy](https://raw.githubusercontent.com/jpaosull/yifshop/main/SECURITY.md): How to report a vulnerability.
 - [Changelog](https://raw.githubusercontent.com/jpaosull/yifshop/main/CHANGELOG.md): What changed in each release.

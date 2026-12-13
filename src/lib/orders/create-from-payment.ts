@@ -40,6 +40,7 @@ import {
 } from "@/lib/newsletter";
 import type { IntentInfo, PaymentGateway } from "@/lib/payments/gateway";
 import type { RestrictedPaymentProvider } from "@/lib/payments/restricted/types";
+import { dropSnapshotBirthDate } from "@/lib/restricted/erase";
 import { recordSubscriptionsForOrder, type SubscribedLine } from "@/lib/subscriptions/core";
 import { issueGuestAccessToken } from "./access";
 import { holdForChecks, initialChecks } from "./checks";
@@ -358,6 +359,8 @@ export async function insertOrderFromSnapshot(
   await tx.update(payments).set({ orderId, updatedAt: opts.now }).where(eq(payments.id, opts.paymentId));
   // Medicines: the health answers now live on the order lines only (one copy, erasable there).
   if (med) await dropSnapshotAnswers(tx, opts.paymentId);
+  // Likewise the date of birth: the order holds it now (erased with the account there).
+  if (snap.age) await dropSnapshotBirthDate(tx, opts.paymentId);
   // A subscription renewal has no cart (cartId "").
   if (snap.cartId) {
     await tx

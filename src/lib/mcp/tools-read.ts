@@ -5,6 +5,7 @@ import { z } from "zod";
 import { customers, orders, subscriptions } from "@/db";
 import { listDiscounts } from "@/lib/admin-data/discounts";
 import { listExceptions } from "@/lib/admin-data/exceptions";
+import { UserError } from "@/lib/admin-data/form";
 import { listOrderNotes } from "@/lib/admin-data/order-notes";
 import { getOrderAdmin, listOrders } from "@/lib/admin-data/orders";
 import { orderCountsByStatus, salesSummary } from "@/lib/admin-data/reports";
@@ -21,6 +22,7 @@ import { MARKETS, SHOP_MARKET_KEYS } from "@/lib/markets";
 import { ORDER_STATUS_LABELS, ORDER_STATUSES } from "@/lib/orders/status";
 import { paymentsConfigured } from "@/lib/payments";
 import { reorderSuggestions } from "@/lib/purchasing/reorder";
+import { RATE_LIMITS, rateLimit } from "@/lib/security/rate-limit";
 import { subscriptionStatusCounts } from "@/lib/subscriptions/admin";
 import { shop } from "@/shop.config";
 import { addressLines, customerProvided, maskEmail, safeAnswers } from "./privacy";
@@ -186,38 +188,45 @@ const salesSummaryTool = defineTool({
 
 // ---------- Orders ----------
 
+/** search_orders goes no deeper than this (50 a page): enough to find an order, not to copy them all. */
+const MAX_ORDER_PAGES = 20;
+
 const searchOrders = defineTool({
   name: "search_orders",
   title: "Search orders",
   description:
-    "Find orders, newest first, 50 a page. Filter by order number or email (part of either), status, market, days placed (shop time zone) or pre-orders. Emails are masked here; use get_order for one order in full. Statuses: " +
+    "Find orders, newest first, 50 a page (at most 20 pages). Filter by order number (or part of one) or a customer's full email, status, market, days placed (shop time zone) or pre-orders. Emails are masked here; use get_order for one order in full. Statuses: " +
     ORDER_STATUSES.map((s) => `${s} (${ORDER_STATUS_LABELS[s]})`).join(", ") +
     ". Orders not yet shipped are paid, awaiting_checks, held, processing or partially_shipped.",
   scope: "read",
   permission: "orders:read",
   input: z.object({
-    q: z.string().trim().max(100).optional().describe("Order number or email, or part of one"),
+    q: z.string().trim().max(100).optional().describe("Order number (or part of one), or a full email"),
     status: z.enum(ORDER_STATUSES).optional(),
     market: z.enum(SHOP_MARKET_KEYS as [string, ...string[]]).optional(),
     from: zDay.optional(),
     to: zDay.optional(),
     preorder: z.boolean().optional().describe("Only orders with a pre-order in them"),
-    page: z.number().int().min(1).max(10_000).default(1),
+    page: z.number().int().min(1).max(MAX_ORDER_PAGES).default(1),
   }),
   readOnly: true,
   run: async ({ db }, input) => {
-    const r = await listOrders(db, {
-      q: input.q,
-      status: input.status,
-      market: input.market as never,
-      from: input.from,
-      to: input.to,
-      preorder: input.preorder ? "1" : undefined,
-      page: input.page,
-    });
+    const r = await listOrders(
+      db,
+      {
+        q: input.q,
+        status: input.status,
+        market: input.market as never,
+        from: input.from,
+        to: input.to,
+        preorder: input.preorder ? "1" : undefined,
+        page: input.page,
+      },
+      { emailExact: true },
+    );
     return {
       page: r.page,
-      hasMore: r.hasMore,
+      hasMore: r.hasMore && r.page < MAX_ORDER_PAGES,
       orders: r.rows.map((o) => ({
         number: o.number,
         status: o.status,
@@ -244,7 +253,16 @@ const getOrder = defineTool({
     order: z.string().trim().min(1).max(100).describe("Order number (e.g. SHOP-100001) or id"),
   }),
   readOnly: true,
-  run: async ({ db }, input) => {
+  run: async ({ db, principal }, input) => {
+    const limit = await rateLimit(db, {
+      key: `mcp-order-read:${principal.token.id}`,
+      ...RATE_LIMITS.mcpOrderReadsPerToken,
+    });
+    if (!limit.ok) {
+      throw new UserError(
+        `This token has read ${RATE_LIMITS.mcpOrderReadsPerToken.limit} orders in full in the last hour, the most it may. Try again later, or use search_orders.`,
+      );
+    }
     const ref = await findOrder(db, input.order);
     const [d, f, notes] = await Promise.all([
       getOrderAdmin(db, ref.id),
@@ -288,20 +306,30 @@ const getOrder = defineTool({
         cancelled: l.quantityCancelled,
         returned: l.quantityReturned,
       })),
+      // Status reasons and exception messages can quote what a customer wrote (a refund reason, a note),
+      // so they go inside customer_provided too.
       ...customerProvided({
         email: o.email,
         shippingAddress: addressLines(o.shippingAddress),
         personalisation: d.lines
           .filter((l) => Object.keys(l.personalisation ?? {}).length > 0)
           .map((l) => ({ lineId: l.id, sku: l.sku, answers: safeAnswers(l.personalisation, l.fields) })),
+        statusHistory: d.statusLog.map((s) => ({
+          from: s.fromStatus,
+          to: s.toStatus,
+          at: s.at,
+          by: s.actorType,
+          reason: s.reason,
+        })),
+        exceptions: d.exceptions
+          .filter((e) => e.status === "open" || e.status === "in_progress")
+          .map((e) => ({
+            kind: e.kind,
+            status: e.status,
+            message: maskEmailsIn(e.message),
+            at: e.createdAt,
+          })),
       }),
-      statusHistory: d.statusLog.map((s) => ({
-        from: s.fromStatus,
-        to: s.toStatus,
-        at: s.at,
-        by: s.actorType,
-        reason: s.reason,
-      })),
       shipments: f.shipments.map((s) => ({
         id: s.id,
         status: s.status,
@@ -321,9 +349,6 @@ const getOrder = defineTool({
         refunded: amount(p.refundedMinor, p.currency),
         refunds: p.refunds.map((r) => ({ amount: amount(r.amountMinor, r.currency), at: r.createdAt })),
       })),
-      exceptions: d.exceptions
-        .filter((e) => e.status === "open" || e.status === "in_progress")
-        .map((e) => ({ kind: e.kind, status: e.status, message: maskEmailsIn(e.message), at: e.createdAt })),
       internalNotes: notes.map((n) => ({ by: n.adminName, at: n.createdAt, note: n.body })),
     };
   },

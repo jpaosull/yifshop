@@ -98,8 +98,9 @@ Answers to health questions are health data (GDPR article 9). The shop:
 - shows them only to roles with `medicines:review` (owner, staff, pharmacist), on the Pharmacy pages and the
   order page;
 - never writes them to the audit log or the server logs;
-- includes them in the customer's data export, and erases them when the account is deleted (except on an
-  order still waiting for a pharmacist, which keeps them until decided).
+- includes them in the customer's data export, and erases them when the account is deleted, or for a guest
+  from Customers > "Erase a guest's data" (an order still waiting for a pharmacist, whatever its status,
+  keeps them until decided and is erased then).
 
 Tell customers in your privacy notice that you ask these questions, why, who sees the answers and how long
 you keep them.

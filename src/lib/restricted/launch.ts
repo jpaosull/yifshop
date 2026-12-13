@@ -1,6 +1,9 @@
-// What `pnpm launch:check` says about age-restricted products (scripts/launch-check.ts). Pure, so it can be
-// tested with any configuration: it is given the markets' rules and the provider settings.
-import { MARKETS, type MarketCode } from "@/lib/markets";
+// What `pnpm launch:check` says about age-restricted products (scripts/launch-check.ts). The settings part is
+// pure, so it can be tested with any configuration: it is given the markets' rules and the provider settings.
+// The catalogue part (alcoholDetailsLaunchFindings) reads the database.
+import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
+import { prices, products, productVariants, type StoreExecutor } from "@/db";
+import { MARKETS, type MarketCode, marketForKey, SHOP_MARKET_KEYS } from "@/lib/markets";
 import { shop } from "@/shop.config";
 import { RESTRICTED_LABELS } from "./categories";
 import { categoriesSoldIn } from "./rules";
@@ -82,4 +85,41 @@ export function restrictedLaunchFindings(input: {
     });
   }
   return out;
+}
+
+/**
+ * Live alcohol variants priced in a market with minimum unit pricing but without a volume or strength: the
+ * floor can't be worked out, so the cart refuses them there. The admin refuses this too; anything found here
+ * got in another way (a direct database edit, or before the rule existed).
+ */
+export async function alcoholDetailsLaunchFindings(
+  db: StoreExecutor,
+  marketKeys: readonly string[] = SHOP_MARKET_KEYS,
+): Promise<LaunchFinding[]> {
+  const floorKeys = marketKeys.filter((k) => marketForKey(k)?.restricted.alcoholMinimumPrice);
+  if (floorKeys.length === 0) return [];
+  const rows = await db
+    .select({ sku: productVariants.sku, country: prices.country })
+    .from(prices)
+    .innerJoin(productVariants, eq(productVariants.id, prices.variantId))
+    .innerJoin(products, eq(products.id, productVariants.productId))
+    .where(
+      and(
+        eq(products.restricted, "alcohol"),
+        eq(products.status, "live"),
+        eq(productVariants.active, true),
+        inArray(prices.country, floorKeys),
+        or(isNull(productVariants.volumeMl), isNull(productVariants.abvBp)),
+      ),
+    )
+    .orderBy(desc(productVariants.createdAt), productVariants.sku, prices.country);
+  if (rows.length === 0) return [];
+  const list = rows.map((r) => `${r.sku} (${marketForKey(r.country)?.name ?? r.country})`);
+  return [
+    {
+      level: "fail",
+      what: `Live alcohol variants have no volume or strength where minimum unit pricing applies, so they can't be sold there: ${list.slice(0, 20).join(", ")}${list.length > 20 ? `, and ${list.length - 20} more` : ""}.`,
+      fix: "Set each one's volume and ABV in the admin (product page, Age restriction), or with pnpm product add.",
+    },
+  ];
 }

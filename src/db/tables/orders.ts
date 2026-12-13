@@ -237,6 +237,11 @@ export const orders = pgTable(
      */
     medicineEmailKey: text("medicine_email_key"),
     medicineAddressKey: text("medicine_address_key"),
+    /**
+     * Right to erasure asked while a check still needed the date of birth or health answers: they are
+     * erased as soon as the check is decided (src/lib/orders/erasure.ts), then this is cleared.
+     */
+    erasureRequestedAt: timestamp("erasure_requested_at", tz),
     /** Filled in when the order is marked shipped. */
     carrier: text("carrier"),
     trackingNumber: text("tracking_number"),

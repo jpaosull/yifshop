@@ -154,21 +154,31 @@ export function checkMedicineCart(input: {
     if (!own || own.limits.length === 0) continue;
     const withIt = lines.filter((l) => l.ingredients.some((i) => i.ingredientId === id));
     const cartPacks = withIt.reduce((n, l) => n + l.quantity, 0);
-    const cartMg = withIt.reduce((n, l) => {
+    // Milligrams per line; null where the strength isn't a mass (ml, IU, %) and so can't be counted.
+    const cartMgs = withIt.map((l) => {
       const mg = mgPerPack(l, l.ingredients.find((i) => i.ingredientId === id)!);
-      return n + (mg ?? 0) * l.quantity;
-    }, 0);
+      return mg === null ? null : mg * l.quantity;
+    });
+    const cartMg = cartMgs.reduce<number>((n, mg) => n + (mg ?? 0), 0);
     for (const lim of own.limits) {
       const past = lim.days === null ? [] : sinceDays(input.history, lim.days, input.now);
       const pastWith = past.flatMap((h) => {
         const ing = h.ingredients.find((i) => i.ingredientId === id);
-        return ing ? [{ quantity: h.quantity, mg: (ing.mgPerPack ?? 0) * h.quantity }] : [];
+        return ing
+          ? [{ quantity: h.quantity, mg: ing.mgPerPack === null ? null : ing.mgPerPack * h.quantity }]
+          : [];
       });
       const totalPacks = cartPacks + pastWith.reduce((n, h) => n + h.quantity, 0);
-      const totalMg = cartMg + pastWith.reduce((n, h) => n + h.mg, 0);
+      const totalMg = cartMg + pastWith.reduce<number>((n, h) => n + (h.mg ?? 0), 0);
       const overPacks = lim.maxPacks !== null && totalPacks > lim.maxPacks;
       const overMg = lim.maxMg !== null && totalMg > lim.maxMg + EPS;
-      if (!overPacks && !overMg) continue;
+      if (!overPacks && !overMg) {
+        // An amount that can't be counted in mg isn't 0 mg: a pharmacist checks the limit instead.
+        const unknown = cartMgs.includes(null) || pastWith.some((h) => h.mg === null);
+        const why = `Milligram limit on ${own.name} can't be counted (a strength isn't in mcg, mg or g)`;
+        if (lim.maxMg !== null && unknown && !review.includes(why)) review.push(why);
+        continue;
+      }
       const amount = overPacks ? packs(lim.maxPacks!) : fmtMg(lim.maxMg!);
       const message =
         lim.days === null

@@ -125,7 +125,7 @@ export function alcoholMilligrams(volumeMl: number | null, abvBp: number | null)
 /**
  * The lowest price (minor units) one unit may be sold for in this market under minimum unit pricing, rounded
  * up to the next minor unit. Null when the market has no minimum, the product isn't alcohol, or its volume or
- * strength isn't known.
+ * strength isn't known (alcoholDetailsMissing: then it can't be sold there at all).
  */
 export function alcoholMinimumPriceMinor(
   marketKey: string,
@@ -139,6 +139,20 @@ export function alcoholMinimumPriceMinor(
   const num = BigInt(p.volumeMl) * BigInt(p.abvBp) * DENSITY_MILLI * BigInt(rule.minorPerGram);
   const den = BigInt(10_000_000);
   return Number((num + den - BigInt(1)) / den);
+}
+
+/**
+ * True when this alcohol variant can't be priced against the market's minimum unit pricing because its volume
+ * or strength isn't known. Such a variant isn't sold there (the cart refuses it) and a live product can't
+ * have one (the admin refuses it; launch:check fails).
+ */
+export function alcoholDetailsMissing(
+  marketKey: string,
+  p: { restricted: RestrictedCategory | null; volumeMl: number | null; abvBp: number | null },
+): boolean {
+  if (p.restricted !== "alcohol") return false;
+  if (!marketForKey(marketKey)?.restricted.alcoholMinimumPrice) return false;
+  return p.volumeMl === null || p.abvBp === null;
 }
 
 /** "40%" or "12.5%" from basis points. */

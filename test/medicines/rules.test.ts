@@ -10,13 +10,18 @@ import { prepareCheckout } from "@/lib/checkout/start-payment";
 import {
   createClashRule,
   createClashRuleSpec,
+  saveIngredient,
+  saveIngredientSpec,
   saveProductMedicine,
   saveProductMedicineSpec,
 } from "@/lib/medicines/admin";
+import { checkMedicineCart } from "@/lib/medicines/cart-check";
 import { PRESCRIPTION_REFUSED } from "@/lib/medicines/categories";
+import { addressKey, buyerIdentity, normaliseAddress } from "@/lib/medicines/identity";
 import { FakeInteractionProvider } from "@/lib/medicines/interactions/fake";
 import { getInteractionProvider } from "@/lib/medicines/interactions/registry";
 import { ackField, answerField } from "@/lib/medicines/questions";
+import { setProductRestriction, setProductRestrictionSpec } from "@/lib/restricted/admin";
 import { saveSubscriptionSettings, saveSubscriptionSettingsSpec } from "@/lib/subscriptions/settings";
 import { shop } from "@/shop.config";
 import { newAdmin, run } from "../admin/helpers";
@@ -333,6 +338,29 @@ describe("subscriptions and prescription-only", () => {
     ).rejects.toThrow(PRESCRIPTION_REFUSED.slice(0, 20));
   });
 
+  it("explains a bad ingredient name or an age restriction on a medicine instead of failing", async () => {
+    await expect(
+      importProduct(db, {
+        slug: `bad-ing-${uid()}`,
+        title: "Bad ingredient",
+        medicine: {
+          category: "general_sale",
+          ingredients: [{ name: "Para<cet>amol", strength: 1, unit: "mg" }],
+        },
+        variants: [{ sku: `BI-${uid()}`, prices: { IE: 100 } }],
+      }),
+    ).rejects.toThrow(/medicine: Ingredient "Para<cet>amol": Letters, digits/);
+    const owner = await newAdmin("owner");
+    const p = await medicine(db, { ingredients: [await ingredient(db)] });
+    await expect(
+      run(owner, setProductRestrictionSpec, setProductRestriction, {
+        productId: p.productId,
+        restricted: "alcohol",
+        minAge: "18",
+      }),
+    ).rejects.toThrow("A medicine can't also be age-restricted");
+  });
+
   it("imports a medicine from a product file", async () => {
     const name = `Imported ${uid()}`;
     const r = await importProduct(db, {
@@ -356,5 +384,72 @@ describe("subscriptions and prescription-only", () => {
       ingredients: [{ name, strength: 200, unit: "mg" }],
     });
     expect(m?.questions).toHaveLength(1);
+  });
+});
+
+describe("who is buying", () => {
+  it("keeps letters and digits of any script, and has no address key for an empty first line", () => {
+    const a = { country: "GR", postalCode: "10558", city: "Αθήνα" };
+    expect(normaliseAddress({ ...a, line1: "Οδός Ερμού 12" })).not.toBe(
+      normaliseAddress({ ...a, line1: "Οδός Αιόλου 12" }),
+    );
+    expect(normaliseAddress({ ...a, line1: "Οδός Ερμού 12" })).toContain("ερμου12");
+    expect(addressKey({ ...a, line1: " - / . " })).toBeNull();
+    expect(buyerIdentity({ email: "a@b.test", address: { ...a, line1: "--" } }).addressKey).toBeNull();
+    expect(addressKey({ ...a, line1: "1 Main St" })).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe("milligram limits", () => {
+  it("sends a strength that can't be counted in mg to a pharmacist, and the admin refuses the mix", async () => {
+    const line = (unit: "mg" | "ml", quantity: number) => ({
+      lineId: `l-${unit}`,
+      productId: `p-${unit}`,
+      title: `Syrup ${unit}`,
+      quantity,
+      category: "general_sale" as const,
+      unitsPerPack: 1,
+      ingredients: [{ ingredientId: "ing", name: "Codeine", strength: 100, unit }],
+      limits: [],
+    });
+    const check = (lines: ReturnType<typeof line>[]) =>
+      checkMedicineCart({
+        lines,
+        ingredientLimits: new Map([
+          ["ing", { name: "Codeine", limits: [{ days: null, maxPacks: null, maxMg: 250 }] }],
+        ]),
+        clashRules: [],
+        history: [],
+        now: new Date(),
+        reviewPharmacyOnly: false,
+      });
+    expect(check([line("mg", 3)]).problems).toHaveLength(1);
+    const unknown = check([line("ml", 30)]);
+    expect(unknown.problems).toEqual([]);
+    expect(unknown.review.join(" ")).toContain("can't be counted");
+
+    const owner = await newAdmin("owner");
+    const ing = await ingredient(db, "Lidocaine");
+    const p = await makeProduct(db, { fields: [] });
+    await run(owner, saveProductMedicineSpec, saveProductMedicine, {
+      productId: p.productId,
+      category: "general_sale",
+      ingredients: JSON.stringify([{ ingredientId: ing.id, strength: 5, unit: "percent" }]),
+    });
+    await expect(
+      run(owner, saveIngredientSpec, saveIngredient, {
+        id: ing.id,
+        name: ing.name,
+        limits: JSON.stringify([{ days: null, maxPacks: null, maxMg: 100 }]),
+      }),
+    ).rejects.toThrow("can't be counted in milligrams");
+    const limited = await ingredient(db, "Limited", [{ days: null, maxPacks: null, maxMg: 100 }]);
+    await expect(
+      run(owner, saveProductMedicineSpec, saveProductMedicine, {
+        productId: (await makeProduct(db, { fields: [] })).productId,
+        category: "general_sale",
+        ingredients: JSON.stringify([{ ingredientId: limited.id, strength: 5, unit: "ml" }]),
+      }),
+    ).rejects.toThrow("has a milligram limit");
   });
 });

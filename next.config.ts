@@ -6,7 +6,8 @@ const isProd = process.env.NODE_ENV === "production";
 /**
  * Where uploaded photos are public (R2_PUBLIC_URL), read at build time: next/image may resize photos from
  * there, and ProductImage learns it through MEDIA_PUBLIC_BASE below. Changing R2_PUBLIC_URL needs a redeploy
- * (Vercel redeploys when an environment variable changes and you press Redeploy).
+ * (Vercel redeploys when an environment variable changes and you press Redeploy). A build-time exception to
+ * reading settings only in src/lib/security/env.ts (see the note there).
  */
 const mediaBase = mediaPublicBase(process.env.R2_PUBLIC_URL, !isProd);
 

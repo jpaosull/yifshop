@@ -4,6 +4,7 @@ import type { StoreDb } from "@/db";
 import type { EmailSender } from "@/lib/auth/email";
 import type { MediaStorage } from "@/lib/media/storage";
 import type { PaymentGateway } from "@/lib/payments/gateway";
+import type { RestrictedPaymentProvider } from "@/lib/payments/restricted/types";
 import { cleanupJob } from "./cleanup";
 import { withJobLock } from "./lock";
 import { notificationsJob } from "./notifications";
@@ -43,6 +44,8 @@ export type RunOptions = {
   baseUrl?: string;
   /** Photo storage for the cleanup; left out, the configured one. Tests pass a fake. */
   media?: MediaStorage | null;
+  /** The restricted-goods payment provider; left out, the configured one. Tests pass a fake. */
+  restricted?: RestrictedPaymentProvider | null;
   /** For tests: a fake clock for the budget. */
   clock?: () => number;
 };
@@ -60,6 +63,7 @@ export async function runJob(name: JobName, opts: RunOptions & { deadline?: Dead
     sendEmail: opts.sendEmail,
     baseUrl: opts.baseUrl,
     media: opts.media,
+    restricted: opts.restricted,
   };
   try {
     const locked = await withJobLock(opts.db, name, () => job.run(ctx));

@@ -56,7 +56,7 @@ export function amount(amountMinor: number | null | undefined, currency: string)
 }
 
 export const PREVIEW_NOTE =
-  "Preview only: nothing has changed. Show this to the owner, and call the tool again with the same arguments and confirm: true to do it.";
+  "Preview only: nothing has changed. Show this to the owner, and call the tool again with the same arguments, confirm: true and this previewToken to do it.";
 
 /**
  * Run an admin MutationSpec for a write tool. Without `confirm` it is a preview: the same checks and the

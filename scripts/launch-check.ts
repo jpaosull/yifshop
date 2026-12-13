@@ -9,12 +9,14 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { config } from "dotenv";
+import { createStoreDb } from "../src/db";
 import { FIXED_FX_RATES, FX_RATE_SOURCE } from "../src/lib/checkout/fx";
 import { CRON_SECRET_MIN_LENGTH } from "../src/lib/jobs/auth";
 import { MARKETS } from "../src/lib/markets";
 import { medicineLaunchFindings } from "../src/lib/medicines/launch";
-import { restrictedLaunchFindings } from "../src/lib/restricted/launch";
+import { alcoholDetailsLaunchFindings, restrictedLaunchFindings } from "../src/lib/restricted/launch";
 import { env } from "../src/lib/security/env";
+import { turnstileTestKeyProblem } from "../src/lib/security/turnstile";
 import { shop } from "../src/shop.config";
 import { requiredFromEnvExample } from "./lib";
 import { stripeKeyMode } from "./stripe-events";
@@ -123,24 +125,12 @@ if (isSet("CRON_SECRET") && (env.cronSecret() ?? "").length < CRON_SECRET_MIN_LE
     "Make a new one with: openssl rand -base64 32, and set it in the host's secret store.",
   );
 }
-// Cloudflare's published always-pass test keys: fine for previews, never for the live shop.
-const TURNSTILE_TEST_SITE_KEYS = [
-  "1x00000000000000000000AA",
-  "2x00000000000000000000AB",
-  "3x00000000000000000000FF",
-];
-const TURNSTILE_TEST_SECRETS = [
-  "1x0000000000000000000000000000000AA",
-  "2x0000000000000000000000000000000AA",
-  "3x0000000000000000000000000000000AA",
-];
-if (
-  TURNSTILE_TEST_SITE_KEYS.includes(env.turnstileSiteKey() ?? "") ||
-  TURNSTILE_TEST_SECRETS.includes(env.turnstileSecret() ?? "")
-) {
+// Cloudflare's published test keys: fine for previews, never for the live shop.
+const turnstileTest = turnstileTestKeyProblem(env.turnstileSiteKey(), env.turnstileSecret());
+if (turnstileTest) {
   add(
     "fail",
-    "Turnstile uses Cloudflare's test keys, so the bot check lets everything through.",
+    turnstileTest,
     "Create a Turnstile widget for your domain in the Cloudflare dashboard and set its keys (docs/deploy.md, Bot protection).",
   );
 }
@@ -249,16 +239,39 @@ if (process.env.CHECKOUT_ENABLED !== "true") {
   );
 }
 
+// --- The catalogue (needs the database) ------------------------------------------------------------------
+async function catalogueChecks() {
+  const db = createStoreDb(env.databaseUrl(), { max: 1 });
+  try {
+    for (const f of await alcoholDetailsLaunchFindings(db)) add(f.level, f.what, f.fix);
+  } catch (err) {
+    add(
+      "warn",
+      `The catalogue could not be checked: the database didn't answer (${err instanceof Error ? err.message : "error"}).`,
+      "Run it again with DATABASE_URL set to the shop's database.",
+    );
+  } finally {
+    await db.$client.end();
+  }
+}
+
 // --- Report ----------------------------------------------------------------------------------------------
-const fails = findings.filter((f) => f.level === "fail");
-const warns = findings.filter((f) => f.level === "warn");
-console.log(`Launch check for ${shop.name}${values["env-file"] ? ` (${values["env-file"]})` : ""}\n`);
-for (const f of [...fails, ...warns]) {
-  console.log(`${f.level === "fail" ? "FAIL" : "WARN"}  ${f.what}\n      Fix: ${f.fix}\n`);
+function report() {
+  const fails = findings.filter((f) => f.level === "fail");
+  const warns = findings.filter((f) => f.level === "warn");
+  console.log(`Launch check for ${shop.name}${values["env-file"] ? ` (${values["env-file"]})` : ""}\n`);
+  for (const f of [...fails, ...warns]) {
+    console.log(`${f.level === "fail" ? "FAIL" : "WARN"}  ${f.what}\n      Fix: ${f.fix}\n`);
+  }
+  if (fails.length === 0) {
+    console.log(warns.length ? "No failures. Look over the warnings above." : "All clear.");
+  } else {
+    console.log(`${fails.length} failure(s), ${warns.length} warning(s). Not ready to launch.`);
+    process.exitCode = 1;
+  }
 }
-if (fails.length === 0) {
-  console.log(warns.length ? "No failures. Look over the warnings above." : "All clear.");
-} else {
-  console.log(`${fails.length} failure(s), ${warns.length} warning(s). Not ready to launch.`);
+
+catalogueChecks().then(report, (err) => {
+  console.error(err);
   process.exitCode = 1;
-}
+});
