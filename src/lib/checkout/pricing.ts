@@ -3,15 +3,17 @@
 // price or a total.
 import { and, asc, eq } from "drizzle-orm";
 import { type StoreExecutor, shippingRates } from "@/db";
+import { buyerIdentity } from "@/lib/buyers/identity";
 import { type CartRow, listLines } from "@/lib/cart/cart";
 import { personalisationStillValid } from "@/lib/cart/personalisation";
-import { getEffectivePrices } from "@/lib/catalog";
+import { getEffectivePrices, lineTitle } from "@/lib/catalog";
 import { type MarketKey, marketForKey } from "@/lib/markets";
 import { evaluateMedicines, loadMedicines } from "@/lib/medicines/data";
-import { buyerIdentity } from "@/lib/medicines/identity";
 import { medicineSaleCheck } from "@/lib/medicines/rules";
 import { isCurrency } from "@/lib/money";
 import { alcoholDetailsMissing, alcoholMinimumPriceMinor, restrictedSaleCheck } from "@/lib/restricted/rules";
+import { evaluatePurchaseLimits, sellLimits } from "@/lib/selling/data";
+import { backorderedUnits, onlyLeftMessage } from "@/lib/selling/rules";
 import { offers, subscribePriceMinor } from "@/lib/subscriptions/plan";
 import { getSubscribeOffers } from "@/lib/subscriptions/settings";
 import { euCrossBorderSales } from "@/lib/tax/eu-oss";
@@ -32,7 +34,9 @@ export type LineProblem = {
     | "below_minimum_price"
     | "medicine_here"
     | "medicine_subscription"
-    | "medicine_rules";
+    | "medicine_rules"
+    | "sold_out"
+    | "purchase_limit";
   /** A message for this line in particular (the medicine rules name the ingredient or limit). */
   message?: string;
 };
@@ -57,6 +61,8 @@ export const LINE_PROBLEM_MESSAGES: Record<LineProblem["reason"], string> = {
   medicine_subscription:
     "Medicines can't be bought with a subscription. Please remove the subscription or order them separately",
   medicine_rules: "This medicine can't be ordered like this. Please remove it",
+  sold_out: "Sold out. Please remove it",
+  purchase_limit: "You've reached the limit for this item. Please lower the quantity",
 };
 
 export type PriceCartOptions = {
@@ -67,6 +73,8 @@ export type PriceCartOptions = {
   taxRegion?: string | null;
   /** Delivery country; defaults to the saved address, else the market key. */
   destinationCountry?: string | null;
+  /** The signed-in customer, for limits per customer (a guest cart has none of its own). */
+  customerId?: string | null;
   now?: Date;
 };
 
@@ -150,6 +158,14 @@ export async function priceCart(
     db,
     rows.filter((r) => r.medicine).map((r) => r.productId),
   );
+  // Limited runs: what is left of each (src/lib/selling).
+  const runs = await sellLimits(
+    db,
+    rows.map((r) => r.variantId),
+  );
+  // Counted stock still unspoken for, per variant, as lines take it in cart order: what a line wants beyond it
+  // is a backorder when the variant keeps selling when out of stock.
+  const stockLeft = new Map<string, number>();
   for (const r of rows) {
     // Switched off or on an archived option value: not sold any more (src/lib/catalog/sellable.ts).
     if (r.productStatus !== "live" || !r.sellable) {
@@ -195,10 +211,21 @@ export async function priceCart(
       problems.push({ lineId: r.id, reason: "below_minimum_price" });
       continue;
     }
-    if (r.stock !== null && (wantedByVariant.get(r.variantId) ?? 0) > r.stock) {
+    if (r.stock !== null && !r.backorder && (wantedByVariant.get(r.variantId) ?? 0) > r.stock) {
       problems.push({ lineId: r.id, reason: "out_of_stock" });
       continue;
     }
+    const run = runs.get(r.variantId);
+    if (run && (wantedByVariant.get(r.variantId) ?? 0) > run.left) {
+      problems.push({ lineId: r.id, reason: "sold_out", message: onlyLeftMessage(run.left) });
+      continue;
+    }
+    const free = stockLeft.get(r.variantId) ?? Math.max(0, r.stock ?? 0);
+    const backordered = backorderedUnits(
+      { stock: free, backorder: r.backorder && r.stock !== null },
+      r.quantity,
+    );
+    stockLeft.set(r.variantId, Math.max(0, free - r.quantity));
     if (!personalisationStillValid(r.fields, r.personalisation)) {
       problems.push({ lineId: r.id, reason: "personalisation_invalid" });
       continue;
@@ -238,18 +265,38 @@ export async function priceCart(
       fields: r.fields,
       preorder: r.availability === "preorder",
       expected: r.availability === "preorder" ? r.expected : null,
+      backordered,
+      backorderExpected: backordered > 0 ? r.backorderExpected : null,
       medicine: medicineOf(medicines.get(r.productId)),
     });
   }
+  const who = buyerIdentity({
+    customerId: opts.customerId ?? cart.customerId,
+    email: opts.email ?? cart.email,
+    address: cart.shippingAddress,
+  });
+  // Purchase limits: per order, and per customer over a period once the buyer is known.
+  const titleOf = new Map(rows.map((r) => [r.id, r]));
+  problems.push(
+    ...(await evaluatePurchaseLimits(db, {
+      lines: lines.map((l) => ({
+        lineId: l.id,
+        productId: l.productId,
+        variantId: l.variantId,
+        title: lineTitle(l.title, l.variantTitle),
+        productTitle: titleOf.get(l.id)?.title ?? l.title,
+        quantity: l.quantity,
+        subscription: l.subscription ? { unit: l.subscription.unit, count: l.subscription.count } : null,
+      })),
+      who,
+      now,
+    })),
+  );
   // Medicines: the same active ingredient twice, the shop's clash rules and the quantity limits (per order,
   // and over time once the buyer is known: account, email or delivery address).
   const med = await evaluateMedicines(db, {
     lines: lines.map((l) => ({ lineId: l.id, productId: l.productId, title: l.title, quantity: l.quantity })),
-    who: buyerIdentity({
-      customerId: cart.customerId,
-      email: opts.email ?? cart.email,
-      address: cart.shippingAddress,
-    }),
+    who,
     now,
     medicines,
   });

@@ -10,7 +10,7 @@ import { getOrderAdmin, orderActionsFor } from "@/lib/admin-data/orders";
 import { can } from "@/lib/auth/admin/roles";
 import { requireAdmin } from "@/lib/auth/admin/session";
 import { describeAnswers } from "@/lib/cart/personalisation";
-import { preorderLabel } from "@/lib/catalog/availability";
+import { backorderLabel, preorderLabel } from "@/lib/catalog/availability";
 import { displayBp, displayMinor } from "@/lib/catalog/pricing";
 import { getDb } from "@/lib/db";
 import { orderFulfilment } from "@/lib/fulfilment/queries";
@@ -400,6 +400,14 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[or
                       <div className="flex flex-wrap items-center gap-2 font-medium">
                         {l.title}
                         {l.preorder ? <Badge tone="info">{preorderLabel(l.expected)}</Badge> : null}
+                        {l.backordered > 0 ? (
+                          <Badge tone="info">
+                            {backorderLabel(l.backorderExpected, {
+                              backordered: l.backordered,
+                              quantity: l.quantity,
+                            })}
+                          </Badge>
+                        ) : null}
                       </div>
                       <div className="text-xs text-muted-foreground">
                         {l.sku}

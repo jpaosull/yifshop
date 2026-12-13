@@ -8,6 +8,7 @@ import { displayMinor } from "@/lib/catalog/pricing";
 import { getDb } from "@/lib/db";
 import { listLocations, listMovements, variantLevels } from "@/lib/inventory";
 import { movementReferences, variantHeader } from "@/lib/inventory/queries-admin";
+import { sellLimits } from "@/lib/selling/data";
 import {
   Badge,
   DescriptionList,
@@ -40,11 +41,13 @@ export default async function VariantInventoryPage({
 
   // Pages by movement id: `before` is the oldest id on the page before; `trail` remembers the way back.
   const before = Number.parseInt(sp(query.before) ?? "", 10) || undefined;
-  const [levels, locations, ledger] = await Promise.all([
+  const [levels, locations, ledger, runs] = await Promise.all([
     variantLevels(db, v.variantId),
     listLocations(db),
     listMovements(db, { variantId: v.variantId, before, limit: 50 }),
+    sellLimits(db, [v.variantId]),
   ]);
+  const run = runs.get(v.variantId) ?? null;
   const refs = await movementReferences(db, ledger.rows);
   const defaultLocation = locations.find((l) => l.isDefault) ?? locations[0];
   const last = ledger.rows.at(-1);
@@ -75,6 +78,7 @@ export default async function VariantInventoryPage({
             locationId={defaultLocation.id}
             reorderPoint={v.reorderPoint}
             reorderQuantity={v.reorderQuantity}
+            heldBack={Object.fromEntries(levels.map((l) => [l.locationId, l.heldBack]))}
             triggerLabel="Change stock"
           />
         ) : null
@@ -102,6 +106,13 @@ export default async function VariantInventoryPage({
                     "Not tracked"
                   ),
                 },
+                {
+                  term: "Limited run",
+                  description: run
+                    ? `${run.name ? `${run.name}: ` : ""}${run.sold} of ${run.limit} sold`
+                    : "None",
+                },
+                { term: "When out of stock", description: v.backorder ? "Keeps selling" : "Sold out" },
                 { term: "Reorder point", description: v.reorderPoint ?? "Not set" },
                 { term: "Reorder quantity", description: v.reorderQuantity ?? "Not set" },
                 {
@@ -122,6 +133,7 @@ export default async function VariantInventoryPage({
             headings={[
               "Location",
               { label: "Committed", align: "end" },
+              { label: "Held back", align: "end" },
               { label: "Available", align: "end" },
               { label: "On hand", align: "end" },
             ]}
@@ -140,12 +152,16 @@ export default async function VariantInventoryPage({
                     {l.isDefault ? <UiBadge variant="info">Default</UiBadge> : null}
                     {l.active ? null : <UiBadge variant="neutral">Inactive</UiBadge>}
                     {l.fulfilsOrders ? null : <UiBadge variant="neutral">Not for orders</UiBadge>}
+                    {l.fulfilsOrders && !l.sellsOnline ? (
+                      <UiBadge variant="neutral">Not sold online</UiBadge>
+                    ) : null}
                     {l.committed > l.onHand ? (
                       <UiBadge variant="warning">Short by {l.committed - l.onHand}</UiBadge>
                     ) : null}
                   </div>
                 </TableCell>
                 <TableCell className="text-right tabular-nums">{l.committed}</TableCell>
+                <TableCell className="text-right tabular-nums">{l.heldBack}</TableCell>
                 <TableCell className="text-right tabular-nums">{Math.max(l.available, 0)}</TableCell>
                 <TableCell className="text-right tabular-nums">{l.onHand}</TableCell>
               </TableRow>

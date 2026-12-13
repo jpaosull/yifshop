@@ -129,6 +129,14 @@ export const products = pgTable(
     minAge: smallint("min_age"),
     /** A non-prescription medicine's legal category; null for anything else. Details in product_medicines. */
     medicine: medicineCategory("medicine"),
+    /**
+     * Purchase limits for the whole product, over all its variants (src/lib/selling). Null: no limit.
+     * `max_per_order`: units in one order. `max_per_customer` units every `max_per_customer_days` days, per
+     * buyer (account, email or delivery address, like the medicine limits).
+     */
+    maxPerOrder: integer("max_per_order"),
+    maxPerCustomer: integer("max_per_customer"),
+    maxPerCustomerDays: integer("max_per_customer_days"),
     /** Order on the home page, lowest first. */
     sortOrder: integer("sort_order").notNull().default(0),
     /**
@@ -145,6 +153,11 @@ export const products = pgTable(
     index("products_status_idx").on(t.status),
     index("products_category_idx").on(t.category),
     check("products_min_age_range", sql`${t.minAge} IS NULL OR ${t.minAge} BETWEEN 1 AND 99`),
+    check("products_max_per_order_positive", sql`${t.maxPerOrder} IS NULL OR ${t.maxPerOrder} > 0`),
+    check(
+      "products_max_per_customer_period",
+      sql`(${t.maxPerCustomer} IS NULL AND ${t.maxPerCustomerDays} IS NULL) OR (${t.maxPerCustomer} > 0 AND ${t.maxPerCustomerDays} BETWEEN 1 AND 3650)`,
+    ),
     // A medicine is never also alcohol, tobacco or nicotine: each has its own rules and payment path.
     check("products_medicine_not_restricted", sql`${t.medicine} IS NULL OR ${t.restricted} IS NULL`),
     index("products_search_idx").using(
@@ -195,8 +208,8 @@ export const productVariants = pgTable(
     costMinor: integer("cost_minor"),
     costCurrency: char("cost_currency", { length: 3 }),
     /**
-     * Available to sell, summed over every active location that fulfils orders (on hand minus committed,
-     * src/lib/inventory). Null: not tracked (made to order, digital, or simply not counted).
+     * Available to sell, summed over every active location that sells online (on hand minus committed minus
+     * held back, never below 0 per location; src/lib/inventory). Null: not tracked (made to order, digital, or simply not counted).
      *
      * A cache kept by the inventory core in the same transaction as every stock change; the cart and
      * checkout read it. Writing it directly (old code, the seed, tests) still works: a database trigger
@@ -214,6 +227,27 @@ export const productVariants = pgTable(
     volumeMl: integer("volume_ml"),
     /** Alcohol: strength (ABV) in basis points of a percent: 40% is 4000, 12.5% is 1250. Null: not known. */
     abvBp: integer("abv_bp"),
+    /**
+     * Limited run (src/lib/selling): sell at most this many units, counted from `sell_limit_from` over orders
+     * that aren't cancelled or refunded. Once reached the variant is sold out whatever the stock. Null: no
+     * limit. `sell_limit_name`: what staff call it ("First batch").
+     */
+    sellLimit: integer("sell_limit"),
+    sellLimitFrom: timestamp("sell_limit_from", tz),
+    sellLimitName: text("sell_limit_name"),
+    /** Purchase limits for this variant alone (as on products). Null: no limit. */
+    maxPerOrder: integer("max_per_order"),
+    maxPerCustomer: integer("max_per_customer"),
+    maxPerCustomerDays: integer("max_per_customer_days"),
+    /**
+     * Keep selling when out of stock: a counted variant can still be bought at 0 available, and the units
+     * beyond stock are a backorder (order_lines.backordered). `backorder_expected`: when more is expected,
+     * in the shop's words, read after "Expected" ("early March"). Null: no date promised.
+     */
+    backorder: boolean("backorder").notNull().default(false),
+    backorderExpected: text("backorder_expected"),
+    /** "Only 3 left" from this many available or fewer. Null: the shop's default (shop.config.ts); 0: never. */
+    lowStockAt: integer("low_stock_at"),
     position: integer("position").notNull().default(0),
     active: boolean("active").notNull().default(true),
     createdAt: timestamp("created_at", tz).notNull().defaultNow(),
@@ -221,6 +255,16 @@ export const productVariants = pgTable(
   },
   (t) => [
     index("product_variants_product_id_idx").on(t.productId),
+    check(
+      "product_variants_sell_limit_valid",
+      sql`(${t.sellLimit} IS NULL AND ${t.sellLimitFrom} IS NULL) OR (${t.sellLimit} > 0 AND ${t.sellLimitFrom} IS NOT NULL)`,
+    ),
+    check("product_variants_max_per_order_positive", sql`${t.maxPerOrder} IS NULL OR ${t.maxPerOrder} > 0`),
+    check(
+      "product_variants_max_per_customer_period",
+      sql`(${t.maxPerCustomer} IS NULL AND ${t.maxPerCustomerDays} IS NULL) OR (${t.maxPerCustomer} > 0 AND ${t.maxPerCustomerDays} BETWEEN 1 AND 3650)`,
+    ),
+    check("product_variants_low_stock_at_nonnegative", sql`${t.lowStockAt} IS NULL OR ${t.lowStockAt} >= 0`),
     // Target of the composite foreign key that keeps variant_option_values inside one product.
     unique("product_variants_id_product_uq").on(t.id, t.productId),
     // A GTIN names one item: never two variants with the same barcode.

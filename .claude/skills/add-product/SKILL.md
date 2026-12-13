@@ -96,6 +96,17 @@ Each variant:
 | `active` | boolean | `false` hides the variant. |
 | `volumeMl` | integer or null | Alcohol: one unit's volume in ml, for minimum unit pricing. |
 | `abv` | number or null | Alcohol: strength in % (`40`, `12.5`). |
+| `heldBack` | integer | Units kept back from sale at the default location (they stay on hand). Needs `inventory:manage`, like `stock`. |
+| `sellLimit` | integer or null | A limited run: sell at most this many, counted from when it is first set. `null` clears it. |
+| `sellLimitName` | string or null | The run's name, for staff ("First batch"). |
+| `resetSellLimit` | boolean | `true`: start counting the limited run again from now (a new batch). |
+| `maxPerOrder` | integer or null | At most this many of the variant in one order. |
+| `maxPerCustomer`, `maxPerCustomerDays` | integers or null | At most this many per buyer every so many days (both or neither). |
+| `backorder` | boolean | Keep selling when out of stock; the extra units are a backorder. |
+| `backorderExpected` | string or null | When more is expected ("early March"), shown with the backorder. |
+| `lowStockAt` | integer or null | Show "Only N left" from this many (0 never; `null` the shop's `lowStockShown`). |
+
+The product itself also takes `maxPerOrder`, `maxPerCustomer` and `maxPerCustomerDays`, over all its variants together. Left out, each of these keeps its current value.
 
 What a left-out key does on an existing product:
 

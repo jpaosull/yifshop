@@ -5,13 +5,21 @@ import { products, productVariants, type StoreExecutor } from "@/db";
 import type { Market } from "@/lib/markets";
 import { medicineSaleCheck } from "@/lib/medicines/rules";
 import { restrictedSaleCheck } from "@/lib/restricted/rules";
+import { sellLimits } from "@/lib/selling/data";
+import {
+  combinedLimits,
+  lowStockThreshold,
+  lowStockToShow,
+  perCustomerText,
+  perOrderText,
+  sellableNow,
+} from "@/lib/selling/rules";
 import { loadOptions, type OptionRow, photoIndexOf, variantValueIds } from "./options";
 import { getEffectivePrices } from "./pricing";
 import { variantSellable } from "./sellable";
 import { DEFAULT_OPTION_NAME } from "./variant-label";
 import {
   comboKey,
-  LOW_STOCK_SHOWN,
   paramSlug,
   type ShopOption,
   type ShopProduct,
@@ -95,6 +103,9 @@ async function loadProducts(
       availability: products.availability,
       expected: products.expected,
       defaultVariantId: products.defaultVariantId,
+      maxPerOrder: products.maxPerOrder,
+      maxPerCustomer: products.maxPerCustomer,
+      maxPerCustomerDays: products.maxPerCustomerDays,
     })
     .from(products)
     .where(
@@ -117,6 +128,12 @@ async function loadProducts(
       stock: productVariants.stock,
       barcode: productVariants.barcode,
       imageSrc: productVariants.imageSrc,
+      backorder: productVariants.backorder,
+      backorderExpected: productVariants.backorderExpected,
+      lowStockAt: productVariants.lowStockAt,
+      maxPerOrder: productVariants.maxPerOrder,
+      maxPerCustomer: productVariants.maxPerCustomer,
+      maxPerCustomerDays: productVariants.maxPerCustomerDays,
     })
     .from(productVariants)
     // Only sellable variants: switched on and on no archived value (./sellable.ts).
@@ -129,10 +146,12 @@ async function loadProducts(
     if (list) list.push(v);
     else variantsOf.set(v.productId, [v]);
   }
-  const [priceOf, optionsOf, valuesOf] = await Promise.all([
+  const [priceOf, optionsOf, valuesOf, runs] = await Promise.all([
     getEffectivePrices(db, variantIds, { key: market.key, currency: market.currency }, at),
     loadOptions(db, productIds),
     variantValueIds(db, variantIds),
+    // Limited runs: what is left of each (src/lib/selling).
+    sellLimits(db, variantIds),
   ]);
 
   const out: ShopProduct[] = [];
@@ -153,7 +172,13 @@ async function loadProducts(
       // A variant on an archived value (or missing one) isn't offered.
       const values = optionValueIds.map((id) => valueById.get(id));
       if (values.some((x) => !x)) return [];
-      const inStock = v.stock === null || v.stock > 0;
+      // What can be bought now: stock (unless it keeps selling when out of stock) and any limited run.
+      const left = runs.get(v.id)?.left ?? null;
+      const sellable = sellableNow({ stock: v.stock, backorder: v.backorder, limitLeft: left });
+      const inStock = sellable === null || sellable > 0;
+      const onBackorder = v.backorder && v.stock !== null && v.stock <= 0 && inStock;
+      const shown = left === null ? v.stock : v.stock === null ? left : Math.min(v.stock, left);
+      const limits = combinedLimits(r, v);
       return [
         {
           id: v.id,
@@ -166,7 +191,12 @@ async function loadProducts(
           price,
           inStock,
           available: inStock && orderable,
-          stockToShow: v.stock !== null && v.stock > 0 && v.stock <= LOW_STOCK_SHOWN ? v.stock : null,
+          stockToShow: onBackorder ? null : lowStockToShow(shown, lowStockThreshold(v.lowStockAt)),
+          backorder: onBackorder,
+          backorderExpected: onBackorder ? v.backorderExpected : null,
+          limitPerOrder: perOrderText(limits),
+          limitPerCustomer: perCustomerText(limits),
+          maxPerOrder: limits.maxPerOrder,
           barcode: v.barcode,
           photoIndex:
             photoIndexOf(r.photos, v.imageSrc) ??
@@ -218,7 +248,13 @@ async function loadProducts(
     // Of the cheapest variants, prefer one shown on sale so the card shows the saving.
     const cheapest = own.filter((v) => v.priceMinor === fromMinor);
     const fromPrice = (cheapest.find((v) => v.price.onSale) ?? cheapest[0])?.price ?? null;
-    const { defaultVariantId: _stored, ...base } = r;
+    const {
+      defaultVariantId: _stored,
+      maxPerOrder: _maxPerOrder,
+      maxPerCustomer: _maxPerCustomer,
+      maxPerCustomerDays: _maxPerCustomerDays,
+      ...base
+    } = r;
     out.push({
       ...base,
       // "Expected" only means something while the product isn't simply on sale.

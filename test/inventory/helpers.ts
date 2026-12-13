@@ -28,6 +28,8 @@ export async function newLocation(db: StoreDb, opts: Partial<LocationInput> = {}
       priority: 100,
       notes: "",
       ...opts,
+      // A location that doesn't send orders can't sell online.
+      sellsOnline: opts.sellsOnline ?? opts.fulfilsOrders ?? true,
     });
     return id;
   });

@@ -41,6 +41,7 @@ import {
 import type { IntentInfo, PaymentGateway } from "@/lib/payments/gateway";
 import type { RestrictedPaymentProvider } from "@/lib/payments/restricted/types";
 import { dropSnapshotBirthDate } from "@/lib/restricted/erase";
+import { planSellingOrder, raiseOverLimit } from "@/lib/selling/order";
 import { recordSubscriptionsForOrder, type SubscribedLine } from "@/lib/subscriptions/core";
 import { issueGuestAccessToken } from "./access";
 import { holdForChecks, initialChecks } from "./checks";
@@ -211,6 +212,8 @@ export async function insertOrderFromSnapshot(
   const q = snap.quote;
   // Medicines: the buyer's keys for limits over time, re-checked under a lock (src/lib/medicines/order.ts).
   const med = await planMedicineOrder(tx, snap, opts.now);
+  // Limited runs and purchase limits, re-checked under a lock (src/lib/selling/order.ts).
+  const selling = await planSellingOrder(tx, snap, opts.now, { renewal: opts.recordSubscriptions === false });
   const number = await nextOrderNumber(tx);
   const books = eurBooks(q.totalMinor, q.currency);
 
@@ -251,6 +254,8 @@ export async function insertOrderFromSnapshot(
       ),
       medicineEmailKey: med?.emailKey ?? null,
       medicineAddressKey: med?.addressKey ?? null,
+      buyerEmailKey: selling.emailKey,
+      buyerAddressKey: selling.addressKey,
       placedAt: opts.now,
     })
     .returning({ id: orders.id });
@@ -288,6 +293,8 @@ export async function insertOrderFromSnapshot(
         variantOptions: l.variantOptions,
         preorder: l.preorder,
         expected: l.expected,
+        backordered: Math.min(l.backordered, l.quantity),
+        backorderExpected: l.backorderExpected,
         restricted: l.restricted,
         minAge: l.minimumAge,
         ...medicineLineValues(l, snap),
@@ -323,6 +330,7 @@ export async function insertOrderFromSnapshot(
   // for the last one at the same moment: what can't be committed is queued as `oversold` for a person
   // (the customer has paid, so the order stands).
   await allocateOrder(tx, orderId, opts.actor);
+  if (selling.over.length > 0) await raiseOverLimit(tx, { id: orderId, number }, selling.over);
   // Subscribe & save lines: a pending subscription each, started in Stripe after the commit.
   if (subscribed.length > 0) {
     await recordSubscriptionsForOrder(tx, { orderId, snapshot: snap, lines: subscribed, now: opts.now });

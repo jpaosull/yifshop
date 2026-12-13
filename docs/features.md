@@ -1,6 +1,6 @@
 # Features in depth
 
-How sales, pre-orders, coming-soon products, subscriptions, age-restricted products, medicines and the tax rules work. Running the shop day to day (fulfilment, returns, stock, purchase orders, scheduled jobs) is in [operations.md](operations.md).
+How sales, pre-orders, coming-soon products, how much of your stock is offered for sale, subscriptions, age-restricted products, medicines and the tax rules work. Running the shop day to day (fulfilment, returns, stock, purchase orders, scheduled jobs) is in [operations.md](operations.md).
 
 ## Sales
 
@@ -41,6 +41,24 @@ How coming soon runs:
 - When you switch the product to on sale or pre-order, open it in the admin and press "Email the people waiting". Each person is emailed once; pressing again only reaches people who signed up since, or whose email failed.
 
 Before you offer pre-orders, know that the date is a promise and you are holding customers' money until you deliver. If the date slips, tell them and offer a refund (refunds work the same as for any order). Online buyers in the EU and UK can generally cancel before the goods arrive, and a long gap between payment and delivery leaves more room for card disputes. Check the rules for where you sell before taking pre-orders months ahead.
+
+## How much is offered for sale
+
+Every setting here is optional and per variant (or per stock location); left blank, the shop sells everything it has, as before. Set them in the admin on the variant's page ("Selling") and the product's page ("Purchase limits"), on the stock screens, with `pnpm product add` (the `add-product` skill) or the shop's MCP tools (`set_selling_limits`, `set_held_back`). Every change is in the audit log. Code: `src/lib/selling` (rules, database reads, the order-time check, admin specs).
+
+| Setting | What it does |
+| --- | --- |
+| **Hold back** (per location) | Units kept back from sale: they stay on hand but the website sells only the rest. Available to sell = on hand − committed − held back, never below 0. Inventory, a variant's stock page ("Hold back" in the stock dialog) or the bulk stock editor. |
+| **Sells online** (per location) | Untick for a shop floor or showroom: its stock doesn't count towards what the website can sell. Locations, edit a location. |
+| **Limited run** | "Only sell 50 of this", optionally named ("First batch"). Counted from when it is set: units on orders since then that aren't cancelled or refunded (a cancelled line's units are freed again; a return doesn't free units unless the order is refunded). Once reached, the variant shows as sold out even if stock remains. The admin shows "38 of 50 sold". Raise it and the count carries on; tick "Start counting again" for a new batch; clear it to stop. |
+| **Limit per order** | At most N units of the variant (or of the product across its variants) in one order. The product page says "Limit 2 per order" and the quantity menu stops there. |
+| **Limit per customer** | At most N units every so many days per buyer, matched by account, by email or by delivery address (any one is enough, the same matching as the medicine limits). Only orders placed since this was released carry the email and address keys; older orders are matched by account. |
+| **Keep selling when out of stock** | The variant can be bought at 0 available. The extra units are a backorder: the line says "On backorder, expected …" in the cart, checkout, email and order page (with your note, if you set one), the order stands, and the units are taken from stock when it arrives (no "oversold" alert). |
+| **"Only N left"** | The product page says "Only 3 left" when available is at or below a threshold: `lowStockShown` in `src/shop.config.ts` (5, as the template always did; `null` turns it off), or the variant's own figure (0 never). |
+
+The limits are checked when adding to the cart, on the cart and checkout pages, when Pay is pressed, and again inside the order's transaction under a lock (the variant row for a limited run, each buyer key for limits per customer), so two checkouts at once can't both slip through unseen. The customer has already paid by then, so an order that went over is written and an `over_limit` exception asks a person to cancel and refund it, or send it anyway.
+
+Subscriptions: a subscription line counts every delivery that can fall in a per-customer window (weekly with "2 per 30 days" is refused at checkout). Renewals are never blocked by purchase limits (the customer agreed when subscribing), but they do count towards a limited run, and a renewal that goes over one is flagged like any other order. A signed-in customer's guest cart is checked against their account's orders too.
 
 ## Subscriptions
 

@@ -24,16 +24,17 @@ export type InventoryTab = "all" | "low" | "out";
 
 const tableCols = (locationId?: string) => {
   const at = locationId ? sql` AND l.location_id = ${locationId}` : sql``;
-  const sumOf = (col: "on_hand" | "committed") =>
+  const sumOf = (col: "on_hand" | "committed" | "held_back") =>
     sql<number>`(SELECT coalesce(sum(l.${sql.raw(col)}), 0)::int FROM inventory_levels l WHERE l.variant_id = ${productVariants.id}${at})`;
   const onHand = sumOf("on_hand");
   const committed = sumOf("committed");
-  // At one location: what is free there. Overall: the shop's single definition (active, order-fulfilling
-  // locations only).
+  const heldBack = sumOf("held_back");
+  // At one location: what is free to sell there. Overall: the shop's single definition (active locations
+  // that sell online, less what is held back).
   const available = locationId
-    ? sql<number>`greatest(${onHand} - ${committed}, 0)`
+    ? sql<number>`greatest(${onHand} - ${committed} - ${heldBack}, 0)`
     : sql<number>`shop_inventory_available(${productVariants.id})`;
-  return { onHand, committed, available };
+  return { onHand, committed, heldBack, available };
 };
 
 /**
@@ -47,7 +48,7 @@ export async function inventoryTable(
 ) {
   const locationId =
     opts.locationId && z.uuid().safeParse(opts.locationId).success ? opts.locationId : undefined;
-  const { onHand, committed, available } = tableCols(locationId);
+  const { onHand, committed, heldBack, available } = tableCols(locationId);
   const base = and(
     isNotNull(productVariants.stock),
     opts.q
@@ -79,7 +80,10 @@ export async function inventoryTable(
       reorderQuantity: productVariants.reorderQuantity,
       onHand,
       committed,
+      heldBack,
       available,
+      sellLimit: productVariants.sellLimit,
+      backorder: productVariants.backorder,
     })
     .from(productVariants)
     .innerJoin(products, eq(products.id, productVariants.productId))
@@ -103,6 +107,7 @@ export async function inventoryTable(
       ...r,
       onHand: Number(r.onHand),
       committed: Number(r.committed),
+      heldBack: Number(r.heldBack),
       available: Number(r.available),
       low: r.reorderPoint !== null && Number(r.available) <= r.reorderPoint,
     })),
@@ -126,6 +131,7 @@ export async function variantHeader(db: StoreExecutor, variantId: string) {
       costCurrency: productVariants.costCurrency,
       reorderPoint: productVariants.reorderPoint,
       reorderQuantity: productVariants.reorderQuantity,
+      backorder: productVariants.backorder,
       productId: products.id,
       productTitle: products.title,
       photo: sql<string | null>`${products.photos}->0->>'src'`,
@@ -267,7 +273,16 @@ export async function trackedVariantOptions(db: StoreExecutor) {
     .limit(1000);
 }
 
-export type VariantLevel = { locationId: string; locationName: string; onHand: number; committed: number };
+export type VariantLevel = {
+  locationId: string;
+  locationName: string;
+  onHand: number;
+  committed: number;
+  heldBack: number;
+  /** Its stock counts towards what the website sells. */
+  sellsOnline: boolean;
+  active: boolean;
+};
 
 /** Per-location levels for several variants at once (catalogue screens), by variant id. */
 export async function levelsForVariants(db: StoreExecutor, variantIds: readonly string[]) {
@@ -280,6 +295,9 @@ export async function levelsForVariants(db: StoreExecutor, variantIds: readonly 
       locationName: locations.name,
       onHand: inventoryLevels.onHand,
       committed: inventoryLevels.committed,
+      heldBack: inventoryLevels.heldBack,
+      sellsOnline: locations.sellsOnline,
+      active: locations.active,
     })
     .from(inventoryLevels)
     .innerJoin(locations, eq(locations.id, inventoryLevels.locationId))

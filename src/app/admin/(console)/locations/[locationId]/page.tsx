@@ -27,7 +27,7 @@ export default async function LocationPage({ params }: PageProps<"/admin/locatio
     listMovements(db, { locationId: location.id, limit: 20 }),
   ]);
   const refs = await movementReferences(db, ledger.rows);
-  const canBeDefault = location.active && location.fulfilsOrders;
+  const canBeDefault = location.active && location.fulfilsOrders && location.sellsOnline;
 
   return (
     <Page
@@ -68,7 +68,7 @@ export default async function LocationPage({ params }: PageProps<"/admin/locatio
       >
         <Section
           title="Stock here"
-          description={`${location.onHand} on hand, ${location.committed} committed to orders.`}
+          description={`${location.onHand} on hand, ${location.committed} committed to orders${location.heldBack > 0 ? `, ${location.heldBack} held back from sale` : ""}.${location.sellsOnline ? "" : " Not sold online."}`}
           flush
         >
           <IndexTable
@@ -76,6 +76,7 @@ export default async function LocationPage({ params }: PageProps<"/admin/locatio
               "Product",
               "SKU",
               { label: "Committed", align: "end" },
+              { label: "Held back", align: "end" },
               { label: "Available", align: "end" },
               { label: "On hand", align: "end" },
             ]}
@@ -96,6 +97,7 @@ export default async function LocationPage({ params }: PageProps<"/admin/locatio
                 </TableCell>
                 <TableCell className="text-muted-foreground">{r.sku}</TableCell>
                 <TableCell className="text-right tabular-nums">{r.committed}</TableCell>
+                <TableCell className="text-right tabular-nums">{r.heldBack}</TableCell>
                 <TableCell className="text-right tabular-nums">{Math.max(r.available, 0)}</TableCell>
                 <TableCell className="text-right tabular-nums">{r.onHand}</TableCell>
               </TableRow>

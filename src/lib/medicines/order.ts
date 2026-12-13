@@ -8,10 +8,10 @@
 // isn't refused: it waits for a pharmacist (pharmacist_review), who will normally reject it and refund.
 import { sql } from "drizzle-orm";
 import type { HealthQuestion, MedicineLineSnapshot, StoreTx } from "@/db";
+import { addressKey, type BuyerIdentity, emailKey } from "@/lib/buyers/identity";
 import type { QuoteLine } from "@/lib/checkout/quote";
 import type { CheckoutSnapshot } from "@/lib/checkout/start-payment";
 import { evaluateMedicines } from "./data";
-import { addressKey, type BuyerIdentity, emailKey } from "./identity";
 
 export type MedicineOrderPlan = {
   emailKey: string;

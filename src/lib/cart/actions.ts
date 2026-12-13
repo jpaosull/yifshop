@@ -15,10 +15,10 @@ import { getDb } from "@/lib/db";
 import { verifyTurnstile } from "@/lib/security/turnstile";
 import { formToObject } from "@/lib/security/validation";
 import { parseIntervalKey } from "@/lib/subscriptions/plan";
-import { ADD_LINE_MESSAGES, addLine, countItems, removeLine, setLineQuantity } from "./cart";
+import { addLine, addLineMessage, countItems, removeLine, setLineQuantity } from "./cart";
 import { MAX_QUANTITY } from "./limits";
 import { answersFromForm } from "./personalisation";
-import { currentCart, ensureCart } from "./session";
+import { cartOwner, currentCart, ensureCart } from "./session";
 
 export type AddToCartState = {
   ok: boolean;
@@ -70,6 +70,7 @@ export async function addToCartAction(_prev: AddToCartState, form: FormData): Pr
   }
   const cart = await ensureCart(db, avail.market);
   const result = await addLine(db, cart, {
+    customerId: (await cartOwner(avail.market)).customerId,
     subscription,
     productSlug: base.data.productSlug,
     variantId: base.data.variantId ?? null,
@@ -81,7 +82,7 @@ export async function addToCartAction(_prev: AddToCartState, form: FormData): Pr
     return {
       ok: false,
       status: "error",
-      message: ADD_LINE_MESSAGES[result.error],
+      message: addLineMessage(result),
       fieldErrors: result.fieldErrors,
     };
   }

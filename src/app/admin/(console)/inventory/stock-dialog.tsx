@@ -1,5 +1,5 @@
 "use client";
-// Adjust, count and reorder-level forms for one variant, in a dialog. Each form posts to its server action.
+// Adjust, count, hold-back and reorder-level forms for one variant, in a dialog. Each form posts to its server action.
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -15,7 +15,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { ActionForm } from "../_components/action-form";
 import { OptionSelect } from "../catalogue/option-select";
-import { adjustStockFormAction, countStockFormAction, setReorderFormAction } from "./actions";
+import {
+  adjustStockFormAction,
+  countStockFormAction,
+  setHeldBackFormAction,
+  setReorderFormAction,
+} from "./actions";
 
 export type StockDialogProps = {
   variantId: string;
@@ -26,6 +31,8 @@ export type StockDialogProps = {
   locationId: string;
   reorderPoint: number | null;
   reorderQuantity: number | null;
+  /** Units held back at each location (by id), to prefill the hold-back form. */
+  heldBack?: Record<string, number>;
   triggerLabel?: string;
 };
 
@@ -57,6 +64,7 @@ export function StockDialog(p: StockDialogProps) {
           <TabsList>
             <TabsTrigger value="adjust">Adjust</TabsTrigger>
             <TabsTrigger value="count">Count</TabsTrigger>
+            <TabsTrigger value="hold">Hold back</TabsTrigger>
             <TabsTrigger value="reorder">Reorder level</TabsTrigger>
           </TabsList>
 
@@ -120,6 +128,35 @@ export function StockDialog(p: StockDialogProps) {
                 <Field>
                   <FieldLabel htmlFor={`cnote-${id}`}>Note</FieldLabel>
                   <Textarea id={`cnote-${id}`} name="note" maxLength={500} rows={2} />
+                </Field>
+              </FieldGroup>
+            </ActionForm>
+          </TabsContent>
+
+          <TabsContent value="hold" className="pt-3">
+            <ActionForm
+              action={setHeldBackFormAction}
+              submit="Save held back"
+              className="flex flex-col gap-4"
+            >
+              <input type="hidden" name="variantId" value={id} />
+              <FieldGroup>
+                {locationField}
+                <Field>
+                  <FieldLabel htmlFor={`held-${id}`}>Units held back</FieldLabel>
+                  <Input
+                    id={`held-${id}`}
+                    name="heldBack"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    required
+                    defaultValue={p.heldBack?.[p.locationId] ?? ""}
+                    className="tabular-nums"
+                  />
+                  <FieldDescription>
+                    Kept back from sale at this location (for the shop floor, a damaged-box buffer, gifts).
+                    They stay on hand; the website sells only the rest. 0 sells them all again.
+                  </FieldDescription>
                 </Field>
               </FieldGroup>
             </ActionForm>

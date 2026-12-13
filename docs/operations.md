@@ -9,17 +9,25 @@ Core: `src/lib/inventory` (import from `@/lib/inventory`). Tests: `test/inventor
 
 ## The model
 
-- **Locations** (`locations`): name, address lines, country, `active`, `fulfils_orders`, `priority` (lowest
-  allocated first), `is_default` (exactly one; it must be active and fulfil orders). Never deleted.
-- **Levels** (`inventory_levels`, one row per variant x location): `on_hand` (physically there) and
-  `committed` (promised to unshipped order lines). Both >= 0. `committed` can exceed `on_hand` only after a
-  count or write-off found fewer units than promised; that location then adds 0 to available.
-- **Available to sell** for a variant = sum over active, order-fulfilling locations of
-  `max(on_hand - committed, 0)`. One SQL definition: `shop_inventory_available(variant_id)`.
+- **Locations** (`locations`): name, address lines, country, `active`, `fulfils_orders` ("Sends orders": staff
+  can send from it), `sells_online` (its stock counts towards what the website sells and checkout allocates
+  from it; needs `fulfils_orders`; untick it for a shop floor or showroom), `priority` (lowest allocated
+  first), `is_default` (exactly one; it must be active, send orders and sell online). Never deleted.
+- **Levels** (`inventory_levels`, one row per variant x location): `on_hand` (physically there),
+  `committed` (promised to unshipped order lines) and `held_back` (safety stock kept from sale there: the
+  shop floor, a damaged-box buffer, gifts). All >= 0. `committed` can exceed `on_hand` only after a count or
+  write-off found fewer units than promised; that location then adds 0 to available. Held-back units are
+  still on hand in the ledger and stock screens; changing the figure (`setHeldBack`, the "Hold back" tab of
+  the stock dialog, the bulk editor's "held back" columns, the `set_held_back` MCP tool) is audited but is not
+  a stock movement.
+- **Available to sell** for a variant = sum over active locations that sell online of
+  `max(on_hand - committed - held_back, 0)`. One SQL definition: `shop_inventory_available(variant_id)`.
+  Automatic allocation (`allocateOrder`) uses only that too; staff may still ship or transfer held-back units
+  by hand.
 - **`product_variants.stock`** stays, as a cache of available to sell (null = not tracked). The core refreshes it
   in the same transaction as every change. The storefront, cart and checkout keep reading it unchanged. A
-  direct write to it (seed, old code, tests) is turned by a trigger into a `count` at the default location so
-  levels, ledger and cache always agree.
+  direct write to it (seed, old code, tests) is turned by a trigger into a `count` at the default location
+  (keeping its held-back units) so levels, ledger and cache always agree.
 - **Ledger** (`stock_movements`, append-only by trigger): one row per change to one level, with deltas,
   levels after, reason, reference (type + id), order line, unit cost snapshot, actor and note. The sum of a
   pair's movements always equals its level (checked by `test/inventory/ledger.test.ts`).

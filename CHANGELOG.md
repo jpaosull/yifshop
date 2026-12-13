@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Choose how much of your stock is offered for sale (`docs/features.md`, "How much is offered for sale"): hold back units per location, a "Sells online" switch per location, limited runs ("only sell 50", with "38 of 50 sold" in the admin), purchase limits per order and per customer over a period, keep selling when out of stock (backorder, marked on the order line), and the "Only N left" figure (`lowStockShown` in `src/shop.config.ts`, or per variant). Checked at add to cart, cart, checkout and again inside order creation under a lock. Admin variant, product, stock, bulk editor and location screens, `pnpm product add` and the MCP tools (`set_held_back`, `set_selling_limits`) set them. Migration `0020_inventory_controls`. The buyer-matching code moved from `src/lib/medicines/identity.ts` to `src/lib/buyers/identity.ts`.
+
 - Tools for developers and AI agents (`docs/ai-tools.md`): `pnpm yifshop` as one front door to the scripts, `npx create-yifshop` (in `create-yifshop/`, not yet published), a Claude Code plugin and marketplace (`.claude-plugin/`, `plugins/yifshop/`), and `public/llms.txt` with `llms-full.txt`.
 - First-run setup page (`/admin/setup`): a new deployment makes its first owner in the browser, locked down by an optional `SETUP_TOKEN`; template version and "Check for updates" on the admin home; an `Update shop` GitHub workflow that brings template releases into a shop as a pull request (`docs/updating.md`).
 

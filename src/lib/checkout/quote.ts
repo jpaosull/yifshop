@@ -92,6 +92,10 @@ export const quoteLineSchema = z.object({
   preorder: z.boolean().default(false),
   /** When a pre-order is expected, as the customer was told ("March 2027"). */
   expected: z.string().nullable().default(null),
+  /** Units beyond the stock there was, bought on backorder (src/lib/selling). Quotes made before: 0. */
+  backordered: int.min(0).default(0),
+  /** When backordered units are expected, as the customer was told. */
+  backorderExpected: z.string().nullable().default(null),
   /**
    * Bought as a subscription (subscribe & save): unitPriceMinor is already the subscriber's price for this
    * first delivery, the effective price (sale included) less `discountBp`. Null for a one-off purchase.
@@ -176,6 +180,8 @@ export type PricedLineInput = Pick<
       | "restricted"
       | "minimumAge"
       | "medicine"
+      | "backordered"
+      | "backorderExpected"
     >
   >;
 
@@ -353,6 +359,8 @@ export async function buildQuote(input: QuoteInput): Promise<QuoteResult> {
       restricted: l.restricted ?? null,
       minimumAge: l.minimumAge ?? null,
       medicine: l.medicine ?? null,
+      backordered: l.backordered ?? 0,
+      backorderExpected: l.backorderExpected ?? null,
       unitPriceBeforeSubscribeMinor: l.unitPriceBeforeSubscribeMinor ?? null,
       variantOptions: l.variantOptions ?? [],
       lineSubtotalMinor: lineSubtotals[i]!,

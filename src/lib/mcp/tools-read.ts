@@ -23,6 +23,7 @@ import { ORDER_STATUS_LABELS, ORDER_STATUSES } from "@/lib/orders/status";
 import { paymentsConfigured } from "@/lib/payments";
 import { reorderSuggestions } from "@/lib/purchasing/reorder";
 import { RATE_LIMITS, rateLimit } from "@/lib/security/rate-limit";
+import { sellLimits } from "@/lib/selling/data";
 import { subscriptionStatusCounts } from "@/lib/subscriptions/admin";
 import { shop } from "@/shop.config";
 import { addressLines, customerProvided, maskEmail, safeAnswers } from "./privacy";
@@ -118,6 +119,7 @@ const shopOverview = defineTool({
           isDefault: l.isDefault,
           active: l.active,
           fulfilsOrders: l.fulfilsOrders,
+          sellsOnline: l.sellsOnline,
         })) ?? null,
       ordersNeedingAction: counts,
       you: {
@@ -415,6 +417,7 @@ const getProduct = defineTool({
     );
     const showStock = can(principal.admin.role, "inventory:read");
     const levels = showStock ? await Promise.all(ids.map((id) => variantLevels(db, id))) : [];
+    const runs = await sellLimits(db, ids);
     const p = d.product;
     return {
       id: p.id,
@@ -426,6 +429,11 @@ const getProduct = defineTool({
       category: p.category,
       summary: p.summary,
       fields: p.fields.map((f) => ({ key: f.key, label: f.label, type: f.type, required: f.required })),
+      purchaseLimits: {
+        maxPerOrder: p.maxPerOrder,
+        maxPerCustomer: p.maxPerCustomer,
+        maxPerCustomerDays: p.maxPerCustomerDays,
+      },
       photos: p.photos.length,
       variants: d.variants.map((v, i) => ({
         sku: v.sku,
@@ -434,6 +442,15 @@ const getProduct = defineTool({
         cost: amount(v.costMinor, v.costCurrency ?? "EUR"),
         stockCounted: v.stock !== null,
         availableToSell: v.stock,
+        selling: {
+          limitedRun: limitedRun(runs.get(v.id)),
+          maxPerOrder: v.maxPerOrder,
+          maxPerCustomer: v.maxPerCustomer,
+          maxPerCustomerDays: v.maxPerCustomerDays,
+          keepsSellingWhenOutOfStock: v.backorder,
+          backorderExpected: v.backorderExpected,
+          onlyLeftFrom: v.lowStockAt,
+        },
         prices: SHOP_MARKET_KEYS.map((key) => {
           const row = v.prices.find((x) => x.country === key);
           const now = effective.get(key)?.get(v.id);
@@ -456,7 +473,9 @@ const getProduct = defineTool({
               location: l.locationName,
               onHand: l.onHand,
               committed: l.committed,
-              available: l.available,
+              heldBack: l.heldBack,
+              sellsOnline: l.sellsOnline,
+              available: Math.max(0, l.available),
             }))
           : "needs inventory:read",
       })),
@@ -465,6 +484,14 @@ const getProduct = defineTool({
 });
 
 // ---------- Stock ----------
+
+/** A limited run for a tool's answer: "38 of 50 sold". */
+function limitedRun(
+  run: Awaited<ReturnType<typeof sellLimits>> extends Map<string, infer R> ? R | undefined : never,
+) {
+  if (!run) return null;
+  return { name: run.name, limit: run.limit, sold: run.sold, left: run.left, countingSince: run.from };
+}
 
 const lowStockTool = defineTool({
   name: "low_stock",

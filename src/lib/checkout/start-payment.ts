@@ -166,6 +166,7 @@ export async function prepareCheckout(
       email: details.email,
       taxRegion: shippingAddress.region ?? null,
       destinationCountry: shippingAddress.country,
+      customerId: args.customer?.id ?? null,
       now: deps.now,
     },
   );

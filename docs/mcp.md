@@ -119,11 +119,13 @@ Each tool needs a scope on the token **and** the permission in your role that th
 
 | Scope | Tool | What it does | Role permission |
 | --- | --- | --- | --- |
-| `catalogue:write` | `upsert_product` | Add or update a product, exactly as `pnpm product add` does (the format is in the `add-product` skill). Variant `stock` also needs `inventory:write` (and `inventory:manage`); `medicine` also needs `medicines:write` (and `medicines:manage`) | `catalogue:write` |
+| `catalogue:write` | `upsert_product` | Add or update a product, exactly as `pnpm product add` does (the format is in the `add-product` skill). Variant `stock` and `heldBack` also need `inventory:write` (and `inventory:manage`); `medicine` also needs `medicines:write` (and `medicines:manage`) | `catalogue:write` |
 | `catalogue:write` | `set_product_sale` | A percentage off every variant of a product in one market, now or between two times | `catalogue:write` |
 | `catalogue:write` | `end_product_sale` | Clear a product's sale in one market | `catalogue:write` |
+| `catalogue:write` | `set_selling_limits` | What of a variant is offered for sale: a limited run ("only sell 50"), purchase limits per order and per customer (or a product's, over all its variants), keep selling when out of stock, the "Only N left" figure | `catalogue:write` |
 | `inventory:write` | `adjust_stock` | Add or remove units at a location, with a note (or write off damaged stock) | `inventory:manage` |
 | `inventory:write` | `set_stock_count` | Record a stock count at a location | `inventory:manage` |
+| `inventory:write` | `set_held_back` | Keep units back from sale at a location (they stay on hand) | `inventory:manage` |
 | `discounts:write` | `create_discount` | A percentage, fixed amount or free-shipping code | `discounts:write` |
 | `discounts:write` | `disable_discount` | Switch a code off (it is kept, with its history) | `discounts:write` |
 | `orders:write` | `ship_order` | Mark an order shipped with carrier and tracking; the customer is emailed | `orders:update` |

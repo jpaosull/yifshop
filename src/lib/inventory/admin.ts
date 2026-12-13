@@ -8,7 +8,7 @@ import type { MutationOutcome, MutationSpec } from "@/lib/auth/admin/mutations";
 import type { AdminIdentity } from "@/lib/auth/admin/service";
 import { lockVariant } from "./core";
 import { createLocation, setDefaultLocation, updateLocation } from "./locations";
-import { adjustStock, countStock, MAX_STOCK } from "./stock";
+import { adjustStock, countStock, MAX_STOCK, setHeldBack } from "./stock";
 import { cancelTransfer, createTransfer, receiveTransfer, sendTransfer } from "./transfers";
 
 type Ctx<S extends z.ZodType> = { tx: StoreTx; admin: AdminIdentity; input: z.output<S> };
@@ -39,6 +39,7 @@ const locationFields = {
     .pipe(zCountry.optional()),
   active: zBool,
   fulfilsOrders: zBool,
+  sellsOnline: zBool,
   priority: zInt(0, 10_000),
   notes: zOptText(1000),
 };
@@ -49,6 +50,7 @@ const toLocation = (i: z.output<z.ZodObject<typeof locationFields>>) => ({
   country: i.country ?? null,
   active: i.active,
   fulfilsOrders: i.fulfilsOrders,
+  sellsOnline: i.sellsOnline,
   priority: i.priority,
   notes: i.notes ?? "",
 });
@@ -88,6 +90,7 @@ export async function updateLocationAction({
       country: before.country,
       active: before.active,
       fulfilsOrders: before.fulfilsOrders,
+      sellsOnline: before.sellsOnline,
       priority: before.priority,
       notes: before.notes,
     },
@@ -179,6 +182,33 @@ export async function countStockAction({
     before: { locationId: input.locationId, ...m.before },
     after: { locationId: input.locationId, ...m.after, movementId: m.id },
     result: { movementId: m.id },
+  };
+}
+
+export const setHeldBackSpec = {
+  action: "stock.hold_back",
+  permission: "inventory:manage",
+  input: z.object({
+    variantId: zUuid,
+    locationId: zUuid,
+    /** Units kept back from sale there; 0 sells them all again. */
+    heldBack: zInt(0, MAX_STOCK),
+  }),
+} satisfies MutationSpec<z.ZodType>;
+
+/** Keep units back from sale at a location. Audited; not a stock movement. */
+export async function setHeldBackAction({
+  tx,
+  input,
+}: Omit<Ctx<typeof setHeldBackSpec.input>, "admin">): Promise<
+  MutationOutcome<{ before: number; after: number }>
+> {
+  const r = await setHeldBack(tx, input);
+  return {
+    target: { type: "variant", id: input.variantId },
+    before: { locationId: input.locationId, heldBack: r.before },
+    after: { locationId: input.locationId, heldBack: r.after },
+    result: r,
   };
 }
 

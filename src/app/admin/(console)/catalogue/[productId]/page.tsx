@@ -34,6 +34,7 @@ import { OptionsEditor } from "./options-editor";
 import { PhotosEditor } from "./photos-editor";
 import { RestrictionSection } from "./restriction-section";
 import { SaleSection } from "./sale-section";
+import { ProductLimitsSection } from "./selling-section";
 import { SubscriptionSection } from "./subscription-section";
 import { skuPrefixOf, type VariantRow } from "./variant-helpers";
 import { VariantsEditor } from "./variants-editor";
@@ -247,6 +248,15 @@ export default async function ProductPage({ params }: PageProps<"/admin/catalogu
       {waitlistCard}
       {saleCard}
       {subscriptionCard}
+      <ProductLimitsSection
+        productId={product.id}
+        limits={{
+          maxPerOrder: product.maxPerOrder,
+          maxPerCustomer: product.maxPerCustomer,
+          maxPerCustomerDays: product.maxPerCustomerDays,
+        }}
+        canWrite={canWrite}
+      />
       {restrictionCard}
     </div>
   );

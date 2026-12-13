@@ -1,11 +1,11 @@
 import { Badge } from "@/components/ui/badge";
-import { preorderLabel } from "@/lib/catalog/availability";
+import { backorderLabel, preorderLabel } from "@/lib/catalog/availability";
 import type { OptionPair } from "@/lib/catalog/variant-label";
 import { intervalPhrase, type SubscriptionIntervalOption } from "@/lib/subscriptions/plan";
 
 /**
  * What the customer chose for one line: the variant, their answers to the product's fields, and a marker
- * when it is a pre-order. Shared by the cart, checkout and the order pages. Pass answers from
+ * when it is a pre-order or on backorder. Shared by the cart, checkout and the order pages. Pass answers from
  * describeAnswers (lib/cart/personalisation).
  */
 export function LineDetails({
@@ -13,6 +13,7 @@ export function LineDetails({
   variantOptions = [],
   answers,
   preorder,
+  backorder,
   subscription,
   renewal,
 }: {
@@ -23,12 +24,14 @@ export function LineDetails({
   answers: { key: string; label: string; value: string }[];
   /** Set when the line is a pre-order; `expected` is when, in the shop's words, if a date is promised. */
   preorder?: { expected: string | null } | null;
+  /** Set when some of the line's units are on backorder (beyond the stock there was). */
+  backorder?: { backordered: number; quantity: number; expected: string | null } | null;
   /** Set when the line is a subscription: how often it is delivered. */
   subscription?: SubscriptionIntervalOption | null;
   /** When later deliveries cost more than this one (a sale price): "then €16.20 every 2 weeks". */
   renewal?: string | null;
 }) {
-  if (!variantTitle && answers.length === 0 && !preorder && !subscription) return null;
+  if (!variantTitle && answers.length === 0 && !preorder && !backorder && !subscription) return null;
   return (
     <div className="flex flex-col gap-2">
       {subscription ? (
@@ -42,6 +45,11 @@ export function LineDetails({
       {preorder ? (
         <Badge variant="outline" className="h-auto bg-background px-3 py-1 text-sm font-semibold">
           {preorderLabel(preorder.expected)}
+        </Badge>
+      ) : null}
+      {backorder && backorder.backordered > 0 ? (
+        <Badge variant="outline" className="h-auto bg-background px-3 py-1 text-sm font-semibold">
+          {backorderLabel(backorder.expected, backorder)}
         </Badge>
       ) : null}
       {variantTitle || answers.length > 0 ? (

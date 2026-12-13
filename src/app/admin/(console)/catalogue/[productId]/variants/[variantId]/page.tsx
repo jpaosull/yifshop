@@ -1,5 +1,6 @@
 // One variant's full edit (or a new one, at variants/new): option values, SKU, barcode, photo, stock,
-// weight, cost, prices and sale per market, margin, stock by location. The aside lists the product's other
+// weight, cost, prices and sale per market, margin, stock by location, and what of it is offered for sale
+// (limited run, purchase limits, backorder). The aside lists the product's other
 // variants to move between them, and holds the delete.
 import { StarIcon } from "lucide-react";
 import Link from "next/link";
@@ -11,10 +12,12 @@ import { getProductAdmin } from "@/lib/catalog/admin";
 import { getProductOptionsAdmin } from "@/lib/catalog/options-admin";
 import { getDb } from "@/lib/db";
 import { levelsForVariants } from "@/lib/inventory/queries-admin";
+import { sellLimits } from "@/lib/selling/data";
 import { cn } from "@/lib/utils";
 import { ActionForm } from "../../../../_components/action-form";
 import { Page, PageColumns, Section } from "../../../../_components/ui";
 import { deleteVariantAndReturnAction } from "../../../variant-actions";
+import { VariantSellingSection } from "../../selling-section";
 import { VariantSection } from "../../variant-section";
 
 export const instant = false;
@@ -42,6 +45,7 @@ export default async function VariantPage({
     variant && variant.stock !== null && can(admin.role, "inventory:read")
       ? ((await levelsForVariants(db, [variant.id])).get(variant.id) ?? [])
       : null;
+  const run = variant ? ((await sellLimits(db, [variant.id])).get(variant.id) ?? null) : null;
   const options = opts.options.map((o) => ({
     id: o.id,
     name: o.name,
@@ -136,6 +140,7 @@ export default async function VariantPage({
           photos={product.photos}
           position={variants.reduce((n, v) => Math.max(n, v.position + 1), 0)}
         />
+        {variant ? <VariantSellingSection variant={variant} run={run} canWrite={canWrite} /> : null}
       </PageColumns>
     </Page>
   );

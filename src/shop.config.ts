@@ -99,6 +99,11 @@ export interface ShopConfig {
    */
   productGridLimit?: number;
   /**
+   * Show "Only 3 left" on the product page when a counted variant has this many available to sell, or fewer
+   * (a variant can set its own figure). null: never. Left out: 5.
+   */
+  lowStockShown?: number | null;
+  /**
    * Age-restricted products: alcohol, tobacco, vapes and nicotine products (docs/restricted-products.md).
    * Off everywhere: a product marked with one of these categories can't be bought in a market until that
    * category is switched on for it here. Only switch one on once you hold the licences it needs there.
@@ -189,6 +194,7 @@ export const shop: ShopConfig = {
   ],
   variantLimits: { maxValuesPerOption: 100, maxVariantsPerProduct: 250 },
   productGridLimit: 500,
+  lowStockShown: 5,
   restricted: {
     markets: {},
     ageGate: true,

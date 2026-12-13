@@ -53,6 +53,9 @@ export type OrderDetail = OrderSummary & {
     /** Bought as a pre-order, and when the customer was told to expect it. */
     preorder: boolean;
     expected: string | null;
+    /** Units bought on backorder, and when the customer was told to expect them. */
+    backordered: number;
+    backorderExpected: string | null;
     /** Set when the line is (a delivery of) a subscription: how often it comes. */
     subscription: SubscriptionIntervalOption | null;
   }[];
@@ -129,6 +132,8 @@ async function withLines(
       fields: orderLines.fields,
       preorder: orderLines.preorder,
       expected: orderLines.expected,
+      backordered: orderLines.backordered,
+      backorderExpected: orderLines.backorderExpected,
       subscriptionIntervalUnit: orderLines.subscriptionIntervalUnit,
       subscriptionIntervalCount: orderLines.subscriptionIntervalCount,
     })

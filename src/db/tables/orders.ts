@@ -238,6 +238,12 @@ export const orders = pgTable(
     medicineEmailKey: text("medicine_email_key"),
     medicineAddressKey: text("medicine_address_key"),
     /**
+     * Purchase limits per customer (src/lib/selling): the same one-way keys of the normalised email and
+     * delivery address, kept on every order placed since they existed (src/lib/buyers/identity.ts).
+     */
+    buyerEmailKey: text("buyer_email_key"),
+    buyerAddressKey: text("buyer_address_key"),
+    /**
      * Right to erasure asked while a check still needed the date of birth or health answers: they are
      * erased as soon as the check is decided (src/lib/orders/erasure.ts), then this is cleared.
      */
@@ -264,6 +270,8 @@ export const orders = pgTable(
     index("orders_medicine_address_key_idx")
       .on(t.medicineAddressKey)
       .where(sql`${t.medicineAddressKey} IS NOT NULL`),
+    index("orders_buyer_email_key_idx").on(t.buyerEmailKey).where(sql`${t.buyerEmailKey} IS NOT NULL`),
+    index("orders_buyer_address_key_idx").on(t.buyerAddressKey).where(sql`${t.buyerAddressKey} IS NOT NULL`),
     check(
       "orders_totals_nonnegative",
       sql`${t.subtotalMinor} >= 0 AND ${t.discountMinor} >= 0 AND ${t.shippingMinor} >= 0 AND ${t.taxMinor} >= 0 AND ${t.totalMinor} >= 0 AND ${t.eurTotalMinor} >= 0`,
@@ -334,6 +342,13 @@ export const orderLines = pgTable(
     preorder: boolean("preorder").notNull().default(false),
     /** What the customer was told about when a pre-order is expected ("March 2027"), if anything. */
     expected: text("expected"),
+    /**
+     * Units of this line bought on backorder: beyond the stock available when it was ordered (the variant
+     * keeps selling when out of stock). They are committed when stock arrives. 0 for most lines.
+     */
+    backordered: integer("backordered").notNull().default(0),
+    /** What the customer was told about when backordered units are expected ("early March"), if anything. */
+    backorderExpected: text("backorder_expected"),
     /** Snapshot of the product's restricted category when bought (labels, packing slips, the queue). */
     restricted: restrictedCategory("restricted"),
     /** The minimum age that applied to this line when bought, if any. */
@@ -358,6 +373,8 @@ export const orderLines = pgTable(
   },
   (t) => [
     index("order_lines_order_id_idx").on(t.orderId),
+    index("order_lines_variant_id_idx").on(t.variantId),
+    check("order_lines_backordered_range", sql`${t.backordered} >= 0 AND ${t.backordered} <= ${t.quantity}`),
     check(
       "order_lines_subscription_interval",
       sql`(${t.subscriptionIntervalUnit} IS NULL AND ${t.subscriptionIntervalCount} IS NULL) OR (${t.subscriptionIntervalUnit} IN ('week', 'month') AND ${t.subscriptionIntervalCount} BETWEEN 1 AND 52)`,

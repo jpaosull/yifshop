@@ -30,6 +30,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { ProductField } from "@/db";
 import { type AddToCartState, addToCartAction } from "@/lib/cart/actions";
 import { fieldMaxLength, fieldName, MAX_QUANTITY } from "@/lib/cart/limits";
+import { backorderLabel } from "@/lib/catalog/availability";
 import type { Selection, ShopOption, ShopVariant } from "@/lib/catalog/variant-select";
 import { formatMoney, MARKETS, type Market, type MarketCode, marketPath } from "@/lib/markets";
 import {
@@ -99,9 +100,14 @@ export function AddToCartForm({
   const chosenInterval = parseIntervalKey(interval) ?? subscribe?.intervals[0] ?? null;
   const stock = !selected.inStock
     ? "Sold out"
-    : selected.stockToShow !== null
-      ? `Only ${selected.stockToShow} left`
-      : null;
+    : selected.backorder
+      ? backorderLabel(selected.backorderExpected)
+      : selected.stockToShow !== null
+        ? `Only ${selected.stockToShow} left`
+        : null;
+  // Purchase limits (src/lib/selling): the quantity picker never offers more than one order may take.
+  const limits = [selected.limitPerOrder, selected.limitPerCustomer].filter(Boolean).join(" · ");
+  const maxQuantity = Math.min(MAX_QUANTITY, selected.maxPerOrder ?? MAX_QUANTITY);
 
   return (
     <div className="flex flex-col gap-6">
@@ -132,6 +138,7 @@ export function AddToCartForm({
             ) : null}
           </p>
         ) : null}
+        {limits ? <p className="text-sm text-muted-foreground">{limits}</p> : null}
       </div>
 
       <VariantPicker />
@@ -310,11 +317,11 @@ export function AddToCartForm({
               <select
                 id={`${id}-qty`}
                 name="quantity"
-                value={quantity}
+                value={Math.min(quantity, maxQuantity)}
                 onChange={(e) => setQuantity(Number(e.target.value))}
                 className={cn(selectClass, "w-20")}
               >
-                {Array.from({ length: MAX_QUANTITY }, (_, i) => i + 1).map((n) => (
+                {Array.from({ length: maxQuantity }, (_, i) => i + 1).map((n) => (
                   <option key={n} value={n}>
                     {n}
                   </option>

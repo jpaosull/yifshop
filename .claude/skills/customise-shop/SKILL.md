@@ -57,6 +57,8 @@ After any code change, run `pnpm check`. For anything visible, also run `pnpm de
 | Parcel size for labels | `src/shop.config.ts`: `parcel` | Used when a variant has no weight. | code | Buying a label in `/admin/fulfilment` |
 | Limits on product options | `src/shop.config.ts`: `variantLimits` | `maxValuesPerOption` (default 100) and `maxVariantsPerProduct` (default 250). At most 3 options per product is a database rule. Adding options and values to products: the `add-product` skill. | code | Generating variants in `/admin/catalogue` |
 | Most products on the home grid | `src/shop.config.ts`: `productGridLimit` | Default 500, in shop order. Only matters for a very large catalogue. | code | The home page |
+| "Only 3 left" on the product page | `src/shop.config.ts`: `lowStockShown` | Shown when a variant's available stock is at or below this figure (5 by default). `null` turns it off shop-wide; a variant's own figure (admin, variant page, "Selling") overrides it, 0 there means never. | code | A product with a few units counted |
+| Sell only part of the stock, limits per order or customer, keep selling when out of stock | Admin: variant page ("Selling"), product page ("Purchase limits"), Inventory ("Hold back"), Locations ("Sells online") | Data, not code: see "How much is offered for sale" in `docs/features.md`. Blank everywhere means sell everything. | admin | The product page and cart |
 
 ## Where the docs are
 

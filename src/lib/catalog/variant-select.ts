@@ -52,8 +52,21 @@ export type ShopVariant = {
   inStock: boolean;
   /** True when it can be added to the cart now: in stock and the product is on sale or on pre-order. */
   available: boolean;
-  /** Units left when only a few are (LOW_STOCK_SHOWN or fewer), for "Only 3 left". Null: plenty or not counted. */
+  /**
+   * Units left when only a few are (the shop's low-stock threshold or the variant's own, src/lib/selling),
+   * for "Only 3 left". Null: plenty, not counted, or the threshold is off.
+   */
   stockToShow: number | null;
+  /** Out of counted stock but still sold: what is bought now is a backorder (src/lib/selling). */
+  backorder?: boolean;
+  /** For a backorder: when more is expected, in the shop's words. Null: no date promised. */
+  backorderExpected?: string | null;
+  /** "Limit 2 per order", when there is one. */
+  limitPerOrder?: string | null;
+  /** "Limit 2 per customer every 30 days", when there is one. */
+  limitPerCustomer?: string | null;
+  /** Most that can go in one order (the limit per order); null: no limit of its own. */
+  maxPerOrder?: number | null;
   /** GTIN, for structured data. */
   barcode: string | null;
   /** The photo (index into product.photos) to show for it: its own, else its values'. Null: none. */
@@ -109,9 +122,6 @@ export type ShopProduct = {
   /** True when variants differ in price (cards then say "From"). */
   priceVaries: boolean;
 };
-
-/** At or below this many units left, the page may say "Only n left". */
-export const LOW_STOCK_SHOWN = 5;
 
 /** A selection: option id to value id. Options not chosen yet are left out. */
 export type Selection = Record<string, string>;

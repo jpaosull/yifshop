@@ -81,7 +81,9 @@ export default async function CartPage({ params }: PageProps<"/[market]/cart">) 
     );
   }
 
-  const [priced, customer] = await Promise.all([priceCart(db, cart), getCurrentCustomer()]);
+  const customer = await getCurrentCustomer();
+  // The signed-in customer counts for limits per customer, even on a cart started as a guest.
+  const priced = await priceCart(db, cart, { customerId: customer?.id ?? null });
   const problems = new Map(
     !priced.ok && priced.reason === "lines" ? priced.problems.map((p) => [p.lineId, p]) : [],
   );
@@ -168,6 +170,15 @@ export default async function CartPage({ params }: PageProps<"/[market]/cart">) 
                         variantOptions={l.variantOptions}
                         answers={describeAnswers(l.fields, l.personalisation, m)}
                         preorder={l.availability === "preorder" ? { expected: l.expected } : null}
+                        backorder={
+                          q && q.backordered > 0
+                            ? {
+                                backordered: q.backordered,
+                                quantity: q.quantity,
+                                expected: q.backorderExpected,
+                              }
+                            : null
+                        }
                         subscription={l.subscription}
                         renewal={q ? renewalPhrase(q, fmt) : null}
                       />

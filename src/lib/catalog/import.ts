@@ -15,7 +15,8 @@ import { MAX_MINOR, UserError } from "@/lib/admin-data/form";
 import { type AuditActor, writeAudit } from "@/lib/audit";
 import type { MutationOutcome, MutationSpec } from "@/lib/auth/admin/mutations";
 import { type AdminRole, can, type Permission } from "@/lib/auth/admin/roles";
-import { InventoryError, MAX_STOCK } from "@/lib/inventory";
+import { defaultLocationId, InventoryError, MAX_STOCK } from "@/lib/inventory";
+import { setHeldBackAction, setHeldBackSpec } from "@/lib/inventory/admin";
 import { DEFAULT_MARKET, MARKET_KEYS, MARKETS, type MarketKey, SHOP_MARKET_KEYS } from "@/lib/markets";
 import {
   ingredientIdForName,
@@ -33,6 +34,14 @@ import {
 } from "@/lib/restricted/admin";
 import { MIN_AGE_CEILING, MIN_AGE_FLOOR, RESTRICTED_CATEGORIES } from "@/lib/restricted/categories";
 import { HttpError, validate } from "@/lib/security/validation";
+import {
+  MAX_LIMIT_DAYS,
+  MAX_SELL_LIMIT_NAME,
+  setProductLimitsAction,
+  setProductLimitsSpec,
+  setVariantSellingAction,
+  setVariantSellingSpec,
+} from "@/lib/selling/admin";
 import { intervalKey } from "@/lib/subscriptions/plan";
 import {
   getSubscriptionSettings,
@@ -52,7 +61,7 @@ import {
   updateProduct,
   updateProductSpec,
 } from "./admin";
-import { AVAILABILITIES } from "./availability";
+import { AVAILABILITIES, MAX_EXPECTED_LENGTH } from "./availability";
 import {
   checkOptionRules,
   loadOptions,
@@ -149,6 +158,25 @@ const optionSchema = z.strictObject({
   values: z.array(optionValueSchema).min(1),
 });
 
+/** Purchase limits, on a product (over all its variants) or one variant. Left out: kept; null: no limit. */
+const limitKeys = {
+  maxPerOrder: z.number().int().min(1).max(MAX_STOCK).nullable().optional(),
+  maxPerCustomer: z.number().int().min(1).max(MAX_STOCK).nullable().optional(),
+  maxPerCustomerDays: z.number().int().min(1).max(MAX_LIMIT_DAYS).nullable().optional(),
+};
+
+const SELLING_KEYS = [
+  "sellLimit",
+  "sellLimitName",
+  "resetSellLimit",
+  "maxPerOrder",
+  "maxPerCustomer",
+  "maxPerCustomerDays",
+  "backorder",
+  "backorderExpected",
+  "lowStockAt",
+] as const;
+
 const variantSchema = z.strictObject({
   sku: z.string().trim().min(1),
   /** A product without options: what the variant is called ("Large"). */
@@ -168,6 +196,17 @@ const variantSchema = z.strictObject({
   /** Alcohol: one unit's volume in ml and its strength in % ABV (src/lib/restricted). */
   volumeMl: z.number().int().min(1).max(100_000).nullable().optional(),
   abv: z.number().min(0).max(100).nullable().optional(),
+  /** What of it is offered for sale (src/lib/selling). Left out: kept; null: cleared. */
+  sellLimit: z.number().int().min(1).max(MAX_STOCK).nullable().optional(),
+  sellLimitName: z.string().trim().max(MAX_SELL_LIMIT_NAME).nullable().optional(),
+  /** Start counting the limited run again from now. */
+  resetSellLimit: z.boolean().optional(),
+  ...limitKeys,
+  backorder: z.boolean().optional(),
+  backorderExpected: z.string().trim().max(MAX_EXPECTED_LENGTH).nullable().optional(),
+  lowStockAt: z.number().int().min(0).max(MAX_STOCK).nullable().optional(),
+  /** Units kept back from sale at the default location (needs a stock figure). */
+  heldBack: z.number().int().min(0).max(MAX_STOCK).optional(),
 });
 
 /**
@@ -227,6 +266,7 @@ export const productFileSchema = z
     variants: z.array(variantSchema).max(MAX_VARIANTS_PER_PRODUCT).default([]),
     /** The SKU of the variant to show first. */
     defaultSku: z.string().trim().min(1).nullable().optional(),
+    ...limitKeys,
   })
   .refine((p) => new Set(p.variants.map((v) => v.sku.toUpperCase())).size === p.variants.length, {
     error: "Each variant needs its own SKU",
@@ -688,6 +728,8 @@ export async function importProduct(
   // those permissions too, not only catalogue:write.
   if (data.variants.some((v) => v.stock !== undefined))
     refuseUnlessAllowed(actor, "inventory:manage", "stock");
+  if (data.variants.some((v) => v.heldBack !== undefined))
+    refuseUnlessAllowed(actor, "inventory:manage", "heldBack");
   if (data.medicine !== undefined) refuseUnlessAllowed(actor, "medicines:manage", "medicine");
   const slug = data.slug.trim().toLowerCase();
   try {
@@ -794,6 +836,40 @@ export async function importProduct(
               abv: abvBp === null ? "" : String(abvBp / 100),
             },
             setVariantAlcohol,
+          );
+        }
+        // What of it is offered for sale: only when the file says something about it.
+        if (SELLING_KEYS.some((k) => v[k] !== undefined)) {
+          const [now] = await tx.select().from(productVariants).where(eq(productVariants.id, variantId));
+          const keep = <T>(given: T | undefined, current: T) => (given === undefined ? current : given);
+          await apply(
+            tx,
+            actor,
+            `selling of ${sku}`,
+            setVariantSellingSpec,
+            {
+              variantId,
+              sellLimit: str(keep(v.sellLimit, now?.sellLimit ?? null)),
+              sellLimitName: keep(v.sellLimitName, now?.sellLimitName ?? null) ?? "",
+              resetSellLimit: v.resetSellLimit ? "true" : "false",
+              maxPerOrder: str(keep(v.maxPerOrder, now?.maxPerOrder ?? null)),
+              maxPerCustomer: str(keep(v.maxPerCustomer, now?.maxPerCustomer ?? null)),
+              maxPerCustomerDays: str(keep(v.maxPerCustomerDays, now?.maxPerCustomerDays ?? null)),
+              backorder: keep(v.backorder, now?.backorder ?? false) ? "true" : "false",
+              backorderExpected: keep(v.backorderExpected, now?.backorderExpected ?? null) ?? "",
+              lowStockAt: str(keep(v.lowStockAt, now?.lowStockAt ?? null)),
+            },
+            setVariantSellingAction,
+          );
+        }
+        if (v.heldBack !== undefined) {
+          await apply(
+            tx,
+            actor,
+            `heldBack of ${sku}`,
+            setHeldBackSpec,
+            { variantId, locationId: await defaultLocationId(tx), heldBack: String(v.heldBack) },
+            setHeldBackAction,
           );
         }
         await apply(
@@ -929,6 +1005,27 @@ export async function importProduct(
                 limits: JSON.stringify(m.limits ?? []),
               },
           saveProductMedicine,
+        );
+      }
+
+      if (
+        data.maxPerOrder !== undefined ||
+        data.maxPerCustomer !== undefined ||
+        data.maxPerCustomerDays !== undefined
+      ) {
+        const keep = <T>(given: T | undefined, current: T) => (given === undefined ? current : given);
+        await apply(
+          tx,
+          actor,
+          "purchase limits",
+          setProductLimitsSpec,
+          {
+            productId,
+            maxPerOrder: str(keep(data.maxPerOrder, row.maxPerOrder)),
+            maxPerCustomer: str(keep(data.maxPerCustomer, row.maxPerCustomer)),
+            maxPerCustomerDays: str(keep(data.maxPerCustomerDays, row.maxPerCustomerDays)),
+          },
+          setProductLimitsAction,
         );
       }
 

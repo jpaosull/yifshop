@@ -4,7 +4,7 @@ import type { PostalAddress, ProductField } from "@/db";
 import type { OutboundEmail } from "@/lib/auth/email";
 import { describeAnswers } from "@/lib/cart/personalisation";
 import { lineTitle } from "@/lib/catalog";
-import { preorderLabel } from "@/lib/catalog/availability";
+import { backorderLabel, preorderLabel } from "@/lib/catalog/availability";
 import { hasPreorder, lineSaleSavingMinor } from "@/lib/checkout/quote";
 import type { CheckoutSnapshot } from "@/lib/checkout/start-payment";
 import { DEFAULT_MARKET, MARKETS, type Market, marketForKey } from "@/lib/markets";
@@ -70,6 +70,7 @@ export function orderConfirmationEmail(opts: {
           ? [`On sale: was ${fmt(l.compareAtMinor * l.quantity)}, you save ${fmt(saved)}`]
           : []),
         ...(l.preorder ? [preorderLabel(l.expected)] : []),
+        ...(l.backordered > 0 ? [backorderLabel(l.backorderExpected, l)] : []),
         ...describeAnswers(l.fields as ProductField[], l.personalisation, m).map(
           (a) => `${a.label}: ${a.value}`,
         ),

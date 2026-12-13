@@ -13,6 +13,7 @@ import {
   orderLineAllocations,
   orderLines,
   orders,
+  productVariants,
   type StoreTx,
 } from "@/db";
 import type { AuditActor } from "@/lib/audit";
@@ -29,14 +30,16 @@ import {
 type Candidate = { locationId: string; available: number };
 
 /**
- * Locations that can sell a variant now, best first: active, fulfilling orders, with stock free
- * (on_hand - committed > 0), by priority, then the default, then name. Call with the variant locked.
+ * Locations that can sell a variant now, best first: active, selling online, with stock free to sell
+ * (on_hand - committed - held_back > 0), by priority, then the default, then name. Held-back units are
+ * never allocated here (staff can still send them by hand). Call with the variant locked.
  */
 async function candidates(tx: StoreTx, variantId: string): Promise<Candidate[]> {
+  const free = sql`${inventoryLevels.onHand} - ${inventoryLevels.committed} - ${inventoryLevels.heldBack}`;
   const rows = await tx
     .select({
       locationId: inventoryLevels.locationId,
-      available: sql<number>`(${inventoryLevels.onHand} - ${inventoryLevels.committed})::int`,
+      available: sql<number>`(${free})::int`,
     })
     .from(inventoryLevels)
     .innerJoin(locations, eq(locations.id, inventoryLevels.locationId))
@@ -44,8 +47,8 @@ async function candidates(tx: StoreTx, variantId: string): Promise<Candidate[]> 
       and(
         eq(inventoryLevels.variantId, variantId),
         eq(locations.active, true),
-        eq(locations.fulfilsOrders, true),
-        gt(sql`${inventoryLevels.onHand} - ${inventoryLevels.committed}`, 0),
+        eq(locations.sellsOnline, true),
+        gt(free, 0),
       ),
     )
     .orderBy(asc(locations.priority), sql`${locations.isDefault} DESC`, asc(locations.name));
@@ -116,7 +119,8 @@ export type LineAllocation = {
  * again later to fill a shortfall. Location choice: the best location (by priority) that can supply
  * every line of the order in full; failing that, per line, the best location that has the whole line;
  * failing that, split across locations best first. Whatever can't be committed is left short and an
- * `oversold` exception is queued for a person (the customer has paid, so the order stands).
+ * `oversold` exception is queued for a person (the customer has paid, so the order stands), unless it was
+ * bought on backorder.
  *
  * Safe to call any number of times: a line never commits more than quantity - quantity_cancelled.
  */
@@ -136,8 +140,11 @@ export async function allocateOrder(
       quantity: orderLines.quantity,
       stockTaken: orderLines.stockTaken,
       cancelled: orderLines.quantityCancelled,
+      backordered: orderLines.backordered,
+      variantBackorder: productVariants.backorder,
     })
     .from(orderLines)
+    .innerJoin(productVariants, eq(productVariants.id, orderLines.variantId))
     .where(eq(orderLines.orderId, orderId))
     .orderBy(asc(orderLines.variantId), asc(orderLines.id));
   const variants = await lockVariants(
@@ -197,7 +204,9 @@ export async function allocateOrder(
       r.allocated.push(p);
     }
     r.short = n.need - plan.reduce((s, p) => s + p.quantity, 0);
-    if (r.short > 0) {
+    // A backorder is short on purpose: the customer was told it comes when stock arrives (filled when the
+    // order is sent, or by calling this again). Only units beyond that are an oversell for a person.
+    if (r.short > 0 && !n.variantBackorder && r.short > n.backordered) {
       await tx
         .insert(exceptions)
         .values({

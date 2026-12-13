@@ -175,6 +175,11 @@ export default async function GuestOrderPage({
                     variantTitle=""
                     answers={describeAnswers(l.fields, l.personalisation, om)}
                     preorder={l.preorder ? { expected: l.expected } : null}
+                    backorder={
+                      l.backordered > 0
+                        ? { backordered: l.backordered, quantity: l.quantity, expected: l.backorderExpected }
+                        : null
+                    }
                     subscription={l.subscription}
                   />
                 </li>

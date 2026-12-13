@@ -28,6 +28,12 @@ import {
   setVariantAlcoholSpec,
 } from "@/lib/restricted/admin";
 import type { ActionState } from "@/lib/security/validation";
+import {
+  setProductLimitsAction as setProductLimitsFn,
+  setProductLimitsSpec,
+  setVariantSellingAction as setVariantSellingFn,
+  setVariantSellingSpec,
+} from "@/lib/selling/admin";
 import { saveSubscriptionSettings, saveSubscriptionSettingsSpec } from "@/lib/subscriptions/settings";
 
 type S = ActionState;
@@ -66,6 +72,15 @@ const endSaleRun = adminAction(endProductSaleSpec, endProductSale, async ({ coun
 );
 
 const setRestrictionRun = adminAction(setProductRestrictionSpec, setProductRestriction);
+const setVariantSellingRun = adminAction(setVariantSellingSpec, setVariantSellingFn, async () => "Saved.");
+const setProductLimitsRun = adminAction(setProductLimitsSpec, setProductLimitsFn, async () => "Saved.");
+
+export async function setVariantSellingAction(prev: S, form: FormData): Promise<S> {
+  return setVariantSellingRun(prev, form);
+}
+export async function setProductLimitsAction(prev: S, form: FormData): Promise<S> {
+  return setProductLimitsRun(prev, form);
+}
 const setAlcoholRun = adminAction(setVariantAlcoholSpec, setVariantAlcohol);
 
 export async function setProductRestrictionAction(prev: S, form: FormData): Promise<S> {

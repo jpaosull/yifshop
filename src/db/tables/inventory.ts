@@ -6,10 +6,11 @@
 //   Every change to a level is made by src/lib/inventory, which writes the movement in the same
 //   transaction, so the sum of a pair's movements always equals its level.
 // - on_hand: units physically at the location. committed: units of on_hand promised to order lines that
-//   haven't shipped (order_line_allocations). Available to sell at a location = on_hand - committed.
+//   haven't shipped (order_line_allocations). held_back: units kept back from sale. Available to sell at a
+//   location = on_hand - committed - held_back, never below 0.
 // - Only variants whose product_variants.stock is not null are counted ("tracked"); others have no levels
 //   and no movements, and are never short.
-// - product_variants.stock caches available to sell over active locations that fulfil orders.
+// - product_variants.stock caches available to sell over active locations that sell online.
 import { sql } from "drizzle-orm";
 import {
   bigserial,
@@ -41,8 +42,10 @@ const tz = { withTimezone: true } as const;
  * unique index allows at most one; the code never unsets it without setting another). The migration made
  * the first one; the seed fills its address from shop.seller.
  *
- * `fulfils_orders`: its stock is sold online and orders can be sent from it. `priority`: allocation tries
- * locations lowest first. An inactive location is ignored by allocation and available-to-sell.
+ * `fulfils_orders`: orders can be sent from it. `sells_online`: its stock counts towards what the website
+ * can sell, and checkout allocates from it (a shop floor or showroom may send the odd order by hand but not
+ * sell online); only a location that fulfils orders can. `priority`: allocation tries locations lowest
+ * first. An inactive location is ignored by allocation and available-to-sell.
  */
 export const locations = pgTable(
   "locations",
@@ -55,6 +58,7 @@ export const locations = pgTable(
     country: char("country", { length: 2 }),
     active: boolean("active").notNull().default(true),
     fulfilsOrders: boolean("fulfils_orders").notNull().default(true),
+    sellsOnline: boolean("sells_online").notNull().default(true),
     /** Allocation order, lowest first. Ties go to the default location, then by name. */
     priority: integer("priority").notNull().default(100),
     isDefault: boolean("is_default").notNull().default(false),
@@ -64,7 +68,11 @@ export const locations = pgTable(
   },
   (t) => [
     uniqueIndex("locations_one_default_uq").on(t.isDefault).where(sql`${t.isDefault}`),
-    check("locations_default_is_live", sql`NOT ${t.isDefault} OR (${t.active} AND ${t.fulfilsOrders})`),
+    check(
+      "locations_default_is_live",
+      sql`NOT ${t.isDefault} OR (${t.active} AND ${t.fulfilsOrders} AND ${t.sellsOnline})`,
+    ),
+    check("locations_sells_online_fulfils", sql`NOT ${t.sellsOnline} OR ${t.fulfilsOrders}`),
     check("locations_priority_range", sql`${t.priority} BETWEEN 0 AND 10000`),
   ],
 );
@@ -88,10 +96,17 @@ export const inventoryLevels = pgTable(
       .references(() => locations.id, { onDelete: "restrict" }),
     onHand: integer("on_hand").notNull().default(0),
     committed: integer("committed").notNull().default(0),
+    /**
+     * Units kept back from sale here (safety stock: the shop floor, a damaged-box buffer, gifting). Still on
+     * hand in the ledger and stock screens; never sold online or allocated at checkout. Changed only by
+     * src/lib/inventory (setHeldBack), audited, never a stock movement.
+     */
+    heldBack: integer("held_back").notNull().default(0),
     updatedAt: timestamp("updated_at", tz).notNull().defaultNow(),
   },
   (t) => [
     primaryKey({ name: "inventory_levels_pk", columns: [t.variantId, t.locationId] }),
+    check("inventory_levels_held_back_nonnegative", sql`${t.heldBack} >= 0`),
     index("inventory_levels_location_id_idx").on(t.locationId),
     check("inventory_levels_on_hand_nonnegative", sql`${t.onHand} >= 0`),
     check("inventory_levels_committed_nonnegative", sql`${t.committed} >= 0`),

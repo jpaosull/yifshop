@@ -52,16 +52,19 @@ export default async function CheckoutPage({ params }: PageProps<"/[market]/chec
   if (!avail.open) return <OpeningSoon market={m} reason={avail.reason} source="checkout" />;
 
   const cart = await currentCart(db, m);
-  const firstPriced = cart ? await priceCart(db, cart) : null;
+  const signedIn = cart ? await getCurrentCustomer() : null;
+  // The signed-in customer counts for limits per customer, even on a cart started as a guest.
+  const firstPriced = cart ? await priceCart(db, cart, { customerId: signedIn?.id ?? null }) : null;
   // Nothing typed yet: a signed-in customer starts from their account email and their latest delivery address
   // (read only from orders linked to their own account). What the cart already holds always wins.
-  const customer = cart && !(cart.email && cart.shippingAddress) ? await getCurrentCustomer() : null;
+  const customer = cart && !(cart.email && cart.shippingAddress) ? signedIn : null;
   const fromOrder =
     cart && customer && !cart.shippingAddress ? await latestOrderAddress(db, customer.id, m.shipTo) : null;
   // Price to the prefilled address, so the first totals match what the form shows.
   const toAddress =
     cart && fromOrder && firstPriced?.ok
       ? await priceCart(db, cart, {
+          customerId: signedIn?.id ?? null,
           destinationCountry: fromOrder.country || undefined,
           taxRegion: fromOrder.region || null,
         })
@@ -145,6 +148,11 @@ export default async function CheckoutPage({ params }: PageProps<"/[market]/chec
                 variantOptions={l.variantOptions}
                 answers={describeAnswers(l.fields, l.personalisation, m)}
                 preorder={l.preorder ? { expected: l.expected } : null}
+                backorder={
+                  l.backordered > 0
+                    ? { backordered: l.backordered, quantity: l.quantity, expected: l.backorderExpected }
+                    : null
+                }
                 subscription={l.subscription}
                 renewal={renewalPhrase(l, fmt)}
               />

@@ -14,6 +14,7 @@ export {
 export {
   applyMovement,
   defaultLocationId,
+  freeToSell,
   InventoryError,
   isTracked,
   type Level,
@@ -43,6 +44,7 @@ export {
   receiveStock,
   restockReturn,
   setAvailable,
+  setHeldBack,
   stopTracking,
   weightedAverageCost,
 } from "./stock";

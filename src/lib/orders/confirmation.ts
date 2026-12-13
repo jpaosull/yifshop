@@ -38,6 +38,9 @@ export type ConfirmedOrder = {
     fields: ProductField[];
     preorder: boolean;
     expected: string | null;
+    /** Units bought on backorder, and when the customer was told to expect them. */
+    backordered: number;
+    backorderExpected: string | null;
     subscription: SubscriptionIntervalOption | null;
   }[];
 };
@@ -139,6 +142,8 @@ export async function loadAuthorisedOrder(db: StoreDb, orderId: string): Promise
       fields: orderLines.fields,
       preorder: orderLines.preorder,
       expected: orderLines.expected,
+      backordered: orderLines.backordered,
+      backorderExpected: orderLines.backorderExpected,
       subscriptionIntervalUnit: orderLines.subscriptionIntervalUnit,
       subscriptionIntervalCount: orderLines.subscriptionIntervalCount,
     })

@@ -272,6 +272,12 @@ describe("products", () => {
         inStock: true,
         available: true,
         stockToShow: null,
+        // Nothing limits what is sold (src/lib/selling).
+        backorder: false,
+        backorderExpected: null,
+        limitPerOrder: null,
+        limitPerCustomer: null,
+        maxPerOrder: null,
         barcode: null,
         photoIndex: null,
       },

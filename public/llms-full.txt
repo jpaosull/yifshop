@@ -625,11 +625,13 @@ Each tool needs a scope on the token **and** the permission in your role that th
 
 | Scope | Tool | What it does | Role permission |
 | --- | --- | --- | --- |
-| `catalogue:write` | `upsert_product` | Add or update a product, exactly as `pnpm product add` does (the format is in the `add-product` skill). Variant `stock` also needs `inventory:write` (and `inventory:manage`); `medicine` also needs `medicines:write` (and `medicines:manage`) | `catalogue:write` |
+| `catalogue:write` | `upsert_product` | Add or update a product, exactly as `pnpm product add` does (the format is in the `add-product` skill). Variant `stock` and `heldBack` also need `inventory:write` (and `inventory:manage`); `medicine` also needs `medicines:write` (and `medicines:manage`) | `catalogue:write` |
 | `catalogue:write` | `set_product_sale` | A percentage off every variant of a product in one market, now or between two times | `catalogue:write` |
 | `catalogue:write` | `end_product_sale` | Clear a product's sale in one market | `catalogue:write` |
+| `catalogue:write` | `set_selling_limits` | What of a variant is offered for sale: a limited run ("only sell 50"), purchase limits per order and per customer (or a product's, over all its variants), keep selling when out of stock, the "Only N left" figure | `catalogue:write` |
 | `inventory:write` | `adjust_stock` | Add or remove units at a location, with a note (or write off damaged stock) | `inventory:manage` |
 | `inventory:write` | `set_stock_count` | Record a stock count at a location | `inventory:manage` |
+| `inventory:write` | `set_held_back` | Keep units back from sale at a location (they stay on hand) | `inventory:manage` |
 | `discounts:write` | `create_discount` | A percentage, fixed amount or free-shipping code | `discounts:write` |
 | `discounts:write` | `disable_discount` | Switch a code off (it is kept, with its history) | `discounts:write` |
 | `orders:write` | `ship_order` | Mark an order shipped with carrier and tracking; the customer is emailed | `orders:update` |
@@ -1152,7 +1154,7 @@ Not on Vercel, or want it more often on Hobby? Run `pnpm jobs run all` from the 
 
 # Features in depth
 
-How sales, pre-orders, coming-soon products, subscriptions, age-restricted products, medicines and the tax rules work. Running the shop day to day (fulfilment, returns, stock, purchase orders, scheduled jobs) is in [operations.md](operations.md).
+How sales, pre-orders, coming-soon products, how much of your stock is offered for sale, subscriptions, age-restricted products, medicines and the tax rules work. Running the shop day to day (fulfilment, returns, stock, purchase orders, scheduled jobs) is in [operations.md](operations.md).
 
 ## Sales
 
@@ -1193,6 +1195,24 @@ How coming soon runs:
 - When you switch the product to on sale or pre-order, open it in the admin and press "Email the people waiting". Each person is emailed once; pressing again only reaches people who signed up since, or whose email failed.
 
 Before you offer pre-orders, know that the date is a promise and you are holding customers' money until you deliver. If the date slips, tell them and offer a refund (refunds work the same as for any order). Online buyers in the EU and UK can generally cancel before the goods arrive, and a long gap between payment and delivery leaves more room for card disputes. Check the rules for where you sell before taking pre-orders months ahead.
+
+## How much is offered for sale
+
+Every setting here is optional and per variant (or per stock location); left blank, the shop sells everything it has, as before. Set them in the admin on the variant's page ("Selling") and the product's page ("Purchase limits"), on the stock screens, with `pnpm product add` (the `add-product` skill) or the shop's MCP tools (`set_selling_limits`, `set_held_back`). Every change is in the audit log. Code: `src/lib/selling` (rules, database reads, the order-time check, admin specs).
+
+| Setting | What it does |
+| --- | --- |
+| **Hold back** (per location) | Units kept back from sale: they stay on hand but the website sells only the rest. Available to sell = on hand − committed − held back, never below 0. Inventory, a variant's stock page ("Hold back" in the stock dialog) or the bulk stock editor. |
+| **Sells online** (per location) | Untick for a shop floor or showroom: its stock doesn't count towards what the website can sell. Locations, edit a location. |
+| **Limited run** | "Only sell 50 of this", optionally named ("First batch"). Counted from when it is set: units on orders since then that aren't cancelled or refunded (a cancelled line's units are freed again; a return doesn't free units unless the order is refunded). Once reached, the variant shows as sold out even if stock remains. The admin shows "38 of 50 sold". Raise it and the count carries on; tick "Start counting again" for a new batch; clear it to stop. |
+| **Limit per order** | At most N units of the variant (or of the product across its variants) in one order. The product page says "Limit 2 per order" and the quantity menu stops there. |
+| **Limit per customer** | At most N units every so many days per buyer, matched by account, by email or by delivery address (any one is enough, the same matching as the medicine limits). Only orders placed since this was released carry the email and address keys; older orders are matched by account. |
+| **Keep selling when out of stock** | The variant can be bought at 0 available. The extra units are a backorder: the line says "On backorder, expected …" in the cart, checkout, email and order page (with your note, if you set one), the order stands, and the units are taken from stock when it arrives (no "oversold" alert). |
+| **"Only N left"** | The product page says "Only 3 left" when available is at or below a threshold: `lowStockShown` in `src/shop.config.ts` (5, as the template always did; `null` turns it off), or the variant's own figure (0 never). |
+
+The limits are checked when adding to the cart, on the cart and checkout pages, when Pay is pressed, and again inside the order's transaction under a lock (the variant row for a limited run, each buyer key for limits per customer), so two checkouts at once can't both slip through unseen. The customer has already paid by then, so an order that went over is written and an `over_limit` exception asks a person to cancel and refund it, or send it anyway.
+
+Subscriptions: a subscription line counts every delivery that can fall in a per-customer window (weekly with "2 per 30 days" is refused at checkout). Renewals are never blocked by purchase limits (the customer agreed when subscribing), but they do count towards a limited run, and a renewal that goes over one is flagged like any other order. A signed-in customer's guest cart is checked against their account's orders too.
 
 ## Subscriptions
 
@@ -1385,17 +1405,25 @@ Core: `src/lib/inventory` (import from `@/lib/inventory`). Tests: `test/inventor
 
 ## The model
 
-- **Locations** (`locations`): name, address lines, country, `active`, `fulfils_orders`, `priority` (lowest
-  allocated first), `is_default` (exactly one; it must be active and fulfil orders). Never deleted.
-- **Levels** (`inventory_levels`, one row per variant x location): `on_hand` (physically there) and
-  `committed` (promised to unshipped order lines). Both >= 0. `committed` can exceed `on_hand` only after a
-  count or write-off found fewer units than promised; that location then adds 0 to available.
-- **Available to sell** for a variant = sum over active, order-fulfilling locations of
-  `max(on_hand - committed, 0)`. One SQL definition: `shop_inventory_available(variant_id)`.
+- **Locations** (`locations`): name, address lines, country, `active`, `fulfils_orders` ("Sends orders": staff
+  can send from it), `sells_online` (its stock counts towards what the website sells and checkout allocates
+  from it; needs `fulfils_orders`; untick it for a shop floor or showroom), `priority` (lowest allocated
+  first), `is_default` (exactly one; it must be active, send orders and sell online). Never deleted.
+- **Levels** (`inventory_levels`, one row per variant x location): `on_hand` (physically there),
+  `committed` (promised to unshipped order lines) and `held_back` (safety stock kept from sale there: the
+  shop floor, a damaged-box buffer, gifts). All >= 0. `committed` can exceed `on_hand` only after a count or
+  write-off found fewer units than promised; that location then adds 0 to available. Held-back units are
+  still on hand in the ledger and stock screens; changing the figure (`setHeldBack`, the "Hold back" tab of
+  the stock dialog, the bulk editor's "held back" columns, the `set_held_back` MCP tool) is audited but is not
+  a stock movement.
+- **Available to sell** for a variant = sum over active locations that sell online of
+  `max(on_hand - committed - held_back, 0)`. One SQL definition: `shop_inventory_available(variant_id)`.
+  Automatic allocation (`allocateOrder`) uses only that too; staff may still ship or transfer held-back units
+  by hand.
 - **`product_variants.stock`** stays, as a cache of available to sell (null = not tracked). The core refreshes it
   in the same transaction as every change. The storefront, cart and checkout keep reading it unchanged. A
-  direct write to it (seed, old code, tests) is turned by a trigger into a `count` at the default location so
-  levels, ledger and cache always agree.
+  direct write to it (seed, old code, tests) is turned by a trigger into a `count` at the default location
+  (keeping its held-back units) so levels, ledger and cache always agree.
 - **Ledger** (`stock_movements`, append-only by trigger): one row per change to one level, with deltas,
   levels after, reason, reference (type + id), order line, unit cost snapshot, actor and note. The sum of a
   pair's movements always equals its level (checked by `test/inventory/ledger.test.ts`).
@@ -2263,6 +2291,17 @@ Each variant:
 | `active` | boolean | `false` hides the variant. |
 | `volumeMl` | integer or null | Alcohol: one unit's volume in ml, for minimum unit pricing. |
 | `abv` | number or null | Alcohol: strength in % (`40`, `12.5`). |
+| `heldBack` | integer | Units kept back from sale at the default location (they stay on hand). Needs `inventory:manage`, like `stock`. |
+| `sellLimit` | integer or null | A limited run: sell at most this many, counted from when it is first set. `null` clears it. |
+| `sellLimitName` | string or null | The run's name, for staff ("First batch"). |
+| `resetSellLimit` | boolean | `true`: start counting the limited run again from now (a new batch). |
+| `maxPerOrder` | integer or null | At most this many of the variant in one order. |
+| `maxPerCustomer`, `maxPerCustomerDays` | integers or null | At most this many per buyer every so many days (both or neither). |
+| `backorder` | boolean | Keep selling when out of stock; the extra units are a backorder. |
+| `backorderExpected` | string or null | When more is expected ("early March"), shown with the backorder. |
+| `lowStockAt` | integer or null | Show "Only N left" from this many (0 never; `null` the shop's `lowStockShown`). |
+
+The product itself also takes `maxPerOrder`, `maxPerCustomer` and `maxPerCustomerDays`, over all its variants together. Left out, each of these keeps its current value.
 
 What a left-out key does on an existing product:
 
@@ -2423,6 +2462,8 @@ After any code change, run `pnpm check`. For anything visible, also run `pnpm de
 | Parcel size for labels | `src/shop.config.ts`: `parcel` | Used when a variant has no weight. | code | Buying a label in `/admin/fulfilment` |
 | Limits on product options | `src/shop.config.ts`: `variantLimits` | `maxValuesPerOption` (default 100) and `maxVariantsPerProduct` (default 250). At most 3 options per product is a database rule. Adding options and values to products: the `add-product` skill. | code | Generating variants in `/admin/catalogue` |
 | Most products on the home grid | `src/shop.config.ts`: `productGridLimit` | Default 500, in shop order. Only matters for a very large catalogue. | code | The home page |
+| "Only 3 left" on the product page | `src/shop.config.ts`: `lowStockShown` | Shown when a variant's available stock is at or below this figure (5 by default). `null` turns it off shop-wide; a variant's own figure (admin, variant page, "Selling") overrides it, 0 there means never. | code | A product with a few units counted |
+| Sell only part of the stock, limits per order or customer, keep selling when out of stock | Admin: variant page ("Selling"), product page ("Purchase limits"), Inventory ("Hold back"), Locations ("Sells online") | Data, not code: see "How much is offered for sale" in `docs/features.md`. Blank everywhere means sell everything. | admin | The product page and cart |
 
 ## Where the docs are
 
@@ -2615,6 +2656,8 @@ We appreciate responsible disclosure. If you report a valid vulnerability, we ar
 # Changelog
 
 ## Unreleased
+
+- Choose how much of your stock is offered for sale (`docs/features.md`, "How much is offered for sale"): hold back units per location, a "Sells online" switch per location, limited runs ("only sell 50", with "38 of 50 sold" in the admin), purchase limits per order and per customer over a period, keep selling when out of stock (backorder, marked on the order line), and the "Only N left" figure (`lowStockShown` in `src/shop.config.ts`, or per variant). Checked at add to cart, cart, checkout and again inside order creation under a lock. Admin variant, product, stock, bulk editor and location screens, `pnpm product add` and the MCP tools (`set_held_back`, `set_selling_limits`) set them. Migration `0020_inventory_controls`. The buyer-matching code moved from `src/lib/medicines/identity.ts` to `src/lib/buyers/identity.ts`.
 
 - Tools for developers and AI agents (`docs/ai-tools.md`): `pnpm yifshop` as one front door to the scripts, `npx create-yifshop` (in `create-yifshop/`, not yet published), a Claude Code plugin and marketplace (`.claude-plugin/`, `plugins/yifshop/`), and `public/llms.txt` with `llms-full.txt`.
 - First-run setup page (`/admin/setup`): a new deployment makes its first owner in the browser, locked down by an optional `SETUP_TOKEN`; template version and "Check for updates" on the admin home; an `Update shop` GitHub workflow that brings template releases into a shop as a pull request (`docs/updating.md`).
