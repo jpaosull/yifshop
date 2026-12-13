@@ -37,7 +37,13 @@ export async function placeOfflineOrder(
     sendEmail?: (m: OutboundEmail) => Promise<void>;
     baseUrl?: string;
   },
-  args: { cart: CartRow; details: CheckoutDetails; age?: AgeAnswer | null },
+  args: {
+    cart: CartRow;
+    details: CheckoutDetails;
+    age?: AgeAnswer | null;
+    /** Medicines' health-question fields (src/lib/medicines/questions.ts healthFieldsFromForm). */
+    health?: Record<string, string> | null;
+  },
 ): Promise<OfflineOrderResult> {
   const now = deps.now ?? new Date();
   const prepared = await prepareCheckout({ db: deps.db, now }, args);

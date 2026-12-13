@@ -120,6 +120,20 @@
       "when": 1797189062341,
       "tag": "0016_restricted_products",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797191185199,
+      "tag": "0017_medicines",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797191591688,
+      "tag": "0018_api_tokens",
+      "breakpoints": true
     }
   ]
 }

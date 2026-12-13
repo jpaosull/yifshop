@@ -3,8 +3,9 @@
 // picker) and the declaration. Shown only when something in the cart has a minimum age. The server checks
 // the answers again (src/lib/restricted/checkout.ts); this only collects them.
 //
-// More questions can be added later as `children` (a product questionnaire, say): each posts its own fields
-// and gets its errors back by field name, like these.
+// More questions come as `children`: the health questions of medicines (HealthQuestions.tsx) post their own
+// fields and get their errors back by field name, like these. With no minimum age (a cart of medicines with
+// no age limit) only the children are shown.
 import type { ReactNode } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -28,7 +29,8 @@ export function RestrictedItemsStep({
   children,
 }: {
   idPrefix: string;
-  minimumAge: number;
+  /** The youngest the buyer may be; null when nothing in the cart has an age (questions only). */
+  minimumAge: number | null;
   /** Day first (IE, UK, EU) or month first (US), as dates are written there. */
   dateOrder: "dmy" | "mdy";
   errors: { birthDate?: string; ageDeclaration?: string };
@@ -36,6 +38,16 @@ export function RestrictedItemsStep({
   /** Further questions for restricted items, if any. */
   children?: ReactNode;
 }) {
+  if (minimumAge === null) {
+    return (
+      <FieldSet>
+        <FieldLegend className="mb-2 font-display font-normal data-[variant=legend]:text-2xl">
+          About your medicines
+        </FieldLegend>
+        {children}
+      </FieldSet>
+    );
+  }
   const dobErr = errors.birthDate;
   const decErr = errors.ageDeclaration;
   const part = (key: "day" | "month" | "year", label: string, width: string, autoComplete: string) => (

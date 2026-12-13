@@ -23,6 +23,8 @@ import { variantOptionPairs } from "@/lib/catalog/options";
 import { variantSellable } from "@/lib/catalog/sellable";
 import { CART_TTL_DAYS, MAX_CART_LINES } from "@/lib/checkout/config";
 import { type Currency, type MarketKey, marketForKey } from "@/lib/markets";
+import type { MedicineCategory } from "@/lib/medicines/categories";
+import { medicineSaleCheck } from "@/lib/medicines/rules";
 import type { RestrictedCategory } from "@/lib/restricted/categories";
 import { restrictedSaleCheck } from "@/lib/restricted/rules";
 import { randomToken, sha256Hex } from "@/lib/security/tokens";
@@ -136,6 +138,8 @@ export type AddLineError =
   | "subscription_unavailable"
   | "restricted_here"
   | "restricted_subscription"
+  | "medicine_here"
+  | "medicine_subscription"
   | "cart_full";
 
 export const ADD_LINE_MESSAGES: Record<AddLineError, string> = {
@@ -149,6 +153,9 @@ export const ADD_LINE_MESSAGES: Record<AddLineError, string> = {
   restricted_here: "Sorry, we can't sell that in this country",
   restricted_subscription:
     "Age-restricted items can't be subscribed to or bought in the same order as a subscription",
+  medicine_here: "Sorry, we can't sell that medicine in this country",
+  medicine_subscription:
+    "Medicines can't be subscribed to, or bought in the same order as a subscription. Please order them separately",
   cart_full: `Your cart is full (${MAX_CART_LINES} items). Check out or remove something first`,
 };
 
@@ -170,6 +177,7 @@ export async function addLine(db: StoreExecutor, cart: CartRow, input: AddLineIn
       fields: products.fields,
       restricted: products.restricted,
       minAge: products.minAge,
+      medicine: products.medicine,
       sellable: variantSellable,
       stock: productVariants.stock,
     })
@@ -194,6 +202,8 @@ export async function addLine(db: StoreExecutor, cart: CartRow, input: AddLineIn
   const market = marketForKey(cart.market);
   if (!market || !restrictedSaleCheck(market, variant).ok) return { ok: false, error: "restricted_here" };
   const isRestricted = variant.restricted !== null;
+  // Medicines: only where the shop sells the category (src/lib/medicines/rules.ts).
+  if (!medicineSaleCheck(market, variant)) return { ok: false, error: "medicine_here" };
 
   const price = await getEffectivePrice(db, variant.variantId, { key: cart.market, currency: cart.currency });
   if (!price) return { ok: false, error: "not_sold_here" };
@@ -204,6 +214,8 @@ export async function addLine(db: StoreExecutor, cart: CartRow, input: AddLineIn
   const subscription = input.subscription ?? null;
   // Subscriptions renew through Stripe Billing, which doesn't take restricted goods.
   if (subscription && isRestricted) return { ok: false, error: "restricted_subscription" };
+  // Medicines are bought one order at a time: a pharmacist and the limits look at each order.
+  if (subscription && variant.medicine) return { ok: false, error: "medicine_subscription" };
   if (subscription && !offers(await getSubscribeOffer(db, variant.productId), subscription)) {
     return { ok: false, error: "subscription_unavailable" };
   }
@@ -218,6 +230,7 @@ export async function addLine(db: StoreExecutor, cart: CartRow, input: AddLineIn
       subscriptionUnit: cartLines.subscriptionIntervalUnit,
       subscriptionCount: cartLines.subscriptionIntervalCount,
       restricted: products.restricted,
+      medicine: products.medicine,
     })
     .from(cartLines)
     .innerJoin(productVariants, eq(productVariants.id, cartLines.variantId))
@@ -228,6 +241,12 @@ export async function addLine(db: StoreExecutor, cart: CartRow, input: AddLineIn
     ? existing.some((l) => l.subscriptionUnit !== null)
     : subscription !== null && existing.some((l) => l.restricted !== null);
   if (mixes) return { ok: false, error: "restricted_subscription" };
+  // Nor a medicine and a subscription: a pharmacist may still turn the order down after it is paid, and a
+  // subscription started with it would go on renewing.
+  const mixesMedicine = variant.medicine
+    ? existing.some((l) => l.subscriptionUnit !== null)
+    : subscription !== null && existing.some((l) => l.medicine !== null);
+  if (mixesMedicine) return { ok: false, error: "medicine_subscription" };
   // Stock is checked against everything of this variant already in the cart, whatever its answers.
   const inCart = existing
     .filter((l) => l.variantId === variant.variantId)
@@ -308,6 +327,8 @@ export type CartLineView = {
   restricted: RestrictedCategory | null;
   /** The product's own minimum age, if it has one. */
   minAge: number | null;
+  /** A non-prescription medicine's category (src/lib/medicines); null for anything else. */
+  medicine: MedicineCategory | null;
   /** Alcohol: one unit's volume (ml) and strength (basis points of a percent), when known. */
   volumeMl: number | null;
   abvBp: number | null;
@@ -345,6 +366,7 @@ export async function listLines(db: StoreExecutor, cartId: string): Promise<Cart
       productCategory: products.category,
       restricted: products.restricted,
       minAge: products.minAge,
+      medicine: products.medicine,
       volumeMl: productVariants.volumeMl,
       abvBp: productVariants.abvBp,
       title: products.title,

@@ -12,6 +12,7 @@ import { config } from "dotenv";
 import { FIXED_FX_RATES, FX_RATE_SOURCE } from "../src/lib/checkout/fx";
 import { CRON_SECRET_MIN_LENGTH } from "../src/lib/jobs/auth";
 import { MARKETS } from "../src/lib/markets";
+import { medicineLaunchFindings } from "../src/lib/medicines/launch";
 import { restrictedLaunchFindings } from "../src/lib/restricted/launch";
 import { env } from "../src/lib/security/env";
 import { shop } from "../src/shop.config";
@@ -231,6 +232,11 @@ for (const f of restrictedLaunchFindings({
   paymentProvider: env.restrictedPaymentProvider(),
   ageVerificationProvider: env.ageVerificationProvider(),
 })) {
+  add(f.level, f.what, f.fix);
+}
+
+// --- Medicines (docs/medicines.md) --------------------------------------------------------------------------
+for (const f of medicineLaunchFindings({ interactionsProvider: env.medicineInteractionsProvider() })) {
   add(f.level, f.what, f.fix);
 }
 

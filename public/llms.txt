@@ -1,0 +1,42 @@
+# Yifshop
+
+> Yifshop is an open-source (MIT) template for a small online shop that the owner runs on their own Vercel, Postgres and Stripe accounts: storefront, checkout, subscriptions, tax, stock, fulfilment and an admin. It is a single Next.js 16 app (App Router, React 19, Tailwind 4, Drizzle, Better Auth), built to be shaped with Claude Code: say "create my store" in a clone of the repository. Start a shop with `npx create-yifshop my-shop`; one command, `pnpm yifshop`, runs setup, products, admin, jobs and launch checks.
+
+The links below are raw Markdown on the main branch of https://github.com/jpaosull/yifshop. Read CLAUDE.md before changing code: it holds the rules for money, prices, order status and input. Inside a clone, read the same files locally.
+
+## Start here
+
+- [README.md](https://raw.githubusercontent.com/jpaosull/yifshop/main/README.md): What Yifshop is, what it includes, what it costs, how to start it and deploy it.
+- [Yifshop: notes for Claude](https://raw.githubusercontent.com/jpaosull/yifshop/main/CLAUDE.md): The layout of the code and the rules it keeps (money, prices, order status, input, colours). Read before changing code.
+
+## Docs
+
+- [Tools for developers and AI agents](https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/ai-tools.md): The yifshop command, create-yifshop, the Claude Code plugin and llms.txt.
+- [Deploying the shop with an agent](https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/deploy-with-an-agent.md): A checklist for an AI agent driving a browser to deploy the shop for a person.
+- [Deploy to Vercel with Neon](https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/deploy.md): Deploy to Vercel with Neon and Resend, step by step, with every secret explained.
+- [Features in depth](https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/features.md): Sales and the EU 30-day price rule, pre-orders, coming soon, subscriptions, tax.
+- [Run your shop with Claude (the shop's MCP server)](https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/mcp.md): The shop's MCP server: admin API tokens and connecting an AI tool to a deployed shop.
+- [Non-prescription medicines](https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/medicines.md): Non-prescription medicines: ingredient and clash checks, health questions, limits, pharmacist review, the EU logo.
+- [Operations backend: inventory, fulfilment, returns, purchasing](https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/operations.md): Fulfilment, returns, stock, purchase orders, shipping labels and scheduled jobs.
+- [Age-restricted products: alcohol, tobacco, vapes](https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/restricted-products.md): Age-restricted products (alcohol, tobacco, vapes): the switches, age checks and payment providers.
+- [Updating your shop](https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/updating.md): Taking new template releases into your shop with the update workflow.
+
+## Skills (for Claude Code in a Yifshop repository)
+
+- [Add or change a product](https://raw.githubusercontent.com/jpaosull/yifshop/main/.claude/skills/add-product/SKILL.md): Skill: add or change products (options, personalised fields, pre-order, sales, subscriptions, photos, stock).
+- [Change something about the shop](https://raw.githubusercontent.com/jpaosull/yifshop/main/.claude/skills/customise-shop/SKILL.md): Skill: change colours, name, delivery, tax, emails, pages and the home page.
+- [Make this template the user's shop](https://raw.githubusercontent.com/jpaosull/yifshop/main/.claude/skills/new-shop/SKILL.md): Skill: turn the template into the user's shop ("create my store").
+
+## Tools
+
+- [create-yifshop](https://raw.githubusercontent.com/jpaosull/yifshop/main/create-yifshop/README.md): The npx create-yifshop command that starts a new shop.
+- [Yifshop plugin for Claude Code](https://raw.githubusercontent.com/jpaosull/yifshop/main/plugins/yifshop/README.md): The Claude Code plugin: install it from this repository's marketplace.
+- [Connect Claude to a deployed Yifshop shop](https://raw.githubusercontent.com/jpaosull/yifshop/main/plugins/yifshop/skills/connect-shop/SKILL.md): Connect Claude Code to a deployed Yifshop shop through the shop's MCP server, so Claude can work with its products, orders and stock. Use when the user asks to connect, link or give Claude access to their live shop, to set up the shop's MCP server, or about admin API tokens.
+- [Start a Yifshop shop](https://raw.githubusercontent.com/jpaosull/yifshop/main/plugins/yifshop/skills/start-yifshop/SKILL.md): Start a new online shop with Yifshop when the user does not have the repository yet. Use when they say "make me an online shop", "start a Yifshop", "set up a store with Yifshop", or ask how to begin. Creates the folder with `npx create-yifshop`, then hands over to the shop's own skills.
+- [Answer questions about Yifshop from its docs](https://raw.githubusercontent.com/jpaosull/yifshop/main/plugins/yifshop/skills/yifshop-docs/SKILL.md): Answer "how do I ... in Yifshop" by reading the Yifshop docs: features (sales, pre-orders, subscriptions, tax), running a shop (fulfilment, stock, returns, jobs), age-restricted products, deploying to Vercel, taking updates, and the commands. Use for any question about how Yifshop works or where something lives.
+
+## Optional
+
+- [Contributing](https://raw.githubusercontent.com/jpaosull/yifshop/main/CONTRIBUTING.md): How to contribute: setup, checks, conventions.
+- [Security](https://raw.githubusercontent.com/jpaosull/yifshop/main/SECURITY.md): How to report a vulnerability.
+- [Changelog](https://raw.githubusercontent.com/jpaosull/yifshop/main/CHANGELOG.md): What changed in each release.

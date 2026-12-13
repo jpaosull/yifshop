@@ -35,6 +35,10 @@ export const RATE_LIMITS = {
   waitlistLinkPerIp: { limit: 30, windowSeconds: 10 * 60 },
   /** Product photo uploads per admin (a big batch is fine; a runaway script is not). */
   adminMediaUploadPerAdmin: { limit: 120, windowSeconds: 10 * 60 },
+  /** MCP calls per admin API token (/api/mcp): a busy chat is fine, a runaway loop is not. */
+  apiTokenRequestsPerToken: { limit: 120, windowSeconds: 60 },
+  /** Calls to /api/mcp with a missing, unknown, expired or revoked token, per IP. */
+  apiTokenFailuresPerIp: { limit: 20, windowSeconds: 10 * 60 },
 } as const;
 
 export async function rateLimit(db: StoreExecutor, rule: RateLimitRule): Promise<RateLimitResult> {

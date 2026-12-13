@@ -54,6 +54,7 @@ export default async function AdminsPage() {
                         { value: "owner", label: "owner" },
                         { value: "staff", label: "staff" },
                         { value: "support", label: "support" },
+                        { value: "pharmacist", label: "pharmacist" },
                       ]}
                     />
                   </ActionForm>
@@ -126,6 +127,7 @@ export default async function AdminsPage() {
                   { value: "support", label: "support (read, orders, exceptions)" },
                   { value: "staff", label: "staff (also catalogue, discounts, shipping)" },
                   { value: "owner", label: "owner (everything)" },
+                  { value: "pharmacist", label: "pharmacist (medicine orders and questions)" },
                 ]}
               />
             </Field>

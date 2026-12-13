@@ -135,6 +135,12 @@ Open the repository in [Claude Code](https://claude.com/claude-code) and talk to
 
 The rules the code keeps are in [CLAUDE.md](CLAUDE.md), so changes stay safe with money, tax and customer data.
 
+Starting from nothing? `npx create-yifshop my-shop` downloads the latest release, installs it and offers to set up the database. To have Claude Code do that for you, add the plugin (`/plugin marketplace add jpaosull/yifshop`, then `/plugin install yifshop@yifshop`). Every command the shop has is behind one: run `pnpm yifshop` to see them. More in [docs/ai-tools.md](docs/ai-tools.md).
+
+## Run your shop with Claude
+
+Once the shop is live, connect Claude to it and run it by chatting: "how many orders this week?", "which orders haven't shipped?", "add 20 navy T-shirts to stock", "put the mug on sale at 20% until Sunday". Make a token in the admin (**API tokens**), add the shop as a custom connector in Claude or with `claude mcp add`, and Claude works through the shop's own MCP server at `/api/mcp`. It acts as you and never with more than your role allows. It previews every change before making it, and each change is in the audit log. Refunds, cancellations and settings stay in the admin. See [docs/mcp.md](docs/mcp.md).
+
 ## Built on
 
 - **Next.js 16 and React 19** with Tailwind 4 and shadcn/ui, on Vercel Functions and Vercel Cron.
@@ -153,8 +159,10 @@ Yifshop gives you a working shop, not legal or tax advice. The tax code assumes 
 - [Features in depth](docs/features.md): sales and the EU 30-day price rule, pre-orders, coming soon, subscriptions, tax.
 - [Running the shop](docs/operations.md): fulfilment, returns, stock, purchase orders, shipping labels, scheduled jobs.
 - [Age-restricted products](docs/restricted-products.md): alcohol, tobacco and vapes, off by default; the switches, age checks and payment providers.
+- [Medicines](docs/medicines.md): non-prescription medicines, off by default; ingredient and clash checks, health questions, limits, the pharmacist's review queue and the EU common logo.
 - [Deploy guide](docs/deploy.md) and [deploying with an agent](docs/deploy-with-an-agent.md).
 - [Taking new versions](docs/updating.md).
+- [Tools for developers and AI agents](docs/ai-tools.md): the `pnpm yifshop` command, `npx create-yifshop`, the Claude Code plugin, and [`llms.txt`](public/llms.txt) for AI tools.
 - [Contributing](CONTRIBUTING.md) and [reporting a vulnerability](SECURITY.md).
 
 ## Licence

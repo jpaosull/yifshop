@@ -19,6 +19,8 @@ import { MARKET_CURRENCY, PRICE_MARKETS, saleIsOn } from "@/lib/catalog/pricing"
 import { productWaitlistCounts } from "@/lib/checkout/waitlist";
 import { getDb } from "@/lib/db";
 import { DEFAULT_MARKET, MARKET_CODES, MARKETS } from "@/lib/markets";
+import { listIngredients, productMedicineAdmin } from "@/lib/medicines/admin";
+import { medicineSoldIn } from "@/lib/medicines/rules";
 import { restrictedSaleCheck } from "@/lib/restricted/rules";
 import { env } from "@/lib/security/env";
 import { getSubscriptionSettings } from "@/lib/subscriptions/settings";
@@ -27,6 +29,7 @@ import { Badge, DescriptionList, Page, PageColumns, Section, StatusBadge } from 
 import { notifyWaitlistAction, updateProductAction } from "../actions";
 import { OptionSelect } from "../option-select";
 import type { Combination } from "./generate-dialog";
+import { MedicineSection } from "./medicine-section";
 import { OptionsEditor } from "./options-editor";
 import { PhotosEditor } from "./photos-editor";
 import { RestrictionSection } from "./restriction-section";
@@ -219,6 +222,26 @@ export default async function ProductPage({ params }: PageProps<"/admin/catalogu
       canWrite={canWrite}
     />
   );
+  // Medicine details (docs/medicines.md): wide (the questions builder), so in the main column.
+  const [medicine, ingredientList] = await Promise.all([
+    productMedicineAdmin(getDb(), product.id),
+    listIngredients(getDb()),
+  ]);
+  const medicineCard = medicine ? (
+    <MedicineSection
+      productId={product.id}
+      medicine={medicine}
+      ingredientChoices={ingredientList.map((i) => ({ id: i.id, name: i.name }))}
+      sellsIn={
+        medicine.category
+          ? MARKET_CODES.filter((code) => medicineSoldIn(code, medicine.category!)).map(
+              (code) => MARKETS[code].name,
+            )
+          : []
+      }
+      canWrite={can(admin.role, "medicines:manage")}
+    />
+  ) : null;
   const aside = (
     <div className="flex flex-col gap-4">
       {waitlistCard}
@@ -436,6 +459,7 @@ export default async function ProductPage({ params }: PageProps<"/admin/catalogu
       <PageColumns aside={aside}>
         {optionsCard}
         {variantsCard}
+        {medicineCard}
       </PageColumns>
     </Page>
   );

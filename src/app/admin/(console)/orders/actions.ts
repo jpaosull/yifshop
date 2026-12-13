@@ -1,5 +1,6 @@
 "use server";
 import { adminAction } from "@/lib/admin-data/action";
+import { addOrderNote, addOrderNoteSpec } from "@/lib/admin-data/order-notes";
 import {
   cancelOrder,
   cancelOrderSpec,
@@ -19,8 +20,6 @@ import {
   sendRefund,
 } from "@/lib/admin-data/orders";
 import { getDb } from "@/lib/db";
-import { orderLink } from "@/lib/email/order-confirmation";
-import { sendShipmentEmail } from "@/lib/email/shipment";
 import {
   cancelShipmentMutation,
   cancelShipmentSpec,
@@ -38,7 +37,7 @@ import {
   shipShipmentMutation,
   shipShipmentSpec,
 } from "@/lib/fulfilment/admin";
-import { issueGuestAccessToken } from "@/lib/orders/access";
+import { emailShippedShipments } from "@/lib/fulfilment/notify";
 import { decideCheckMutation, decideCheckSpec, settleCheckDecision } from "@/lib/orders/checks";
 import { getPaymentGateway, paymentsConfigured } from "@/lib/payments";
 import { getRestrictedPaymentProvider } from "@/lib/payments/restricted/registry";
@@ -65,15 +64,7 @@ const replacementRun = adminAction(requestReplacementSpec, requestReplacement);
 // confirmation email may have expired), so the earlier link stops working.
 async function emailShipments(r: ShippedResult, done: string): Promise<string> {
   if (r.fulfilmentIds.length === 0) return done;
-  const db = getDb();
-  let failed = 0;
-  for (const id of r.fulfilmentIds) {
-    const sent = await sendShipmentEmail(db, id, async (tx, o) => {
-      const { token } = await issueGuestAccessToken(tx, o.id);
-      return orderLink(o.market, o.number, token);
-    });
-    if (sent === "failed") failed += 1;
-  }
+  const { failed } = await emailShippedShipments(getDb(), r.fulfilmentIds);
   if (failed > 0)
     return `${done}, but ${failed === 1 ? "an email" : `${failed} emails`} didn't send. See the exceptions queue.`;
   return `${done}. The customer has been emailed.`;
@@ -180,4 +171,10 @@ export async function deliverShipmentAction(prev: S, form: FormData): Promise<S>
 }
 export async function cancelUnsentAction(prev: S, form: FormData): Promise<S> {
   return cancelUnsentRun(prev, form);
+}
+
+const noteRun = adminAction(addOrderNoteSpec, addOrderNote, async () => "Note added");
+
+export async function addOrderNoteAction(prev: S, form: FormData): Promise<S> {
+  return noteRun(prev, form);
 }

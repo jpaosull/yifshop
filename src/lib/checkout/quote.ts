@@ -5,6 +5,9 @@
 // VAT inside it is reported per line. Exclusive markets (US): tax is added on top.
 import { z } from "zod";
 import { MARKET_KEYS, type MarketKey, marketForKey } from "@/lib/markets";
+import { MEDICINE_CATEGORIES, STRENGTH_UNITS } from "@/lib/medicines/categories";
+import { healthQuestionSchema } from "@/lib/medicines/questions";
+import { medicineDiscountExcluded } from "@/lib/medicines/rules";
 import { allocate, type Currency, money } from "@/lib/money";
 import { RESTRICTED_CATEGORIES } from "@/lib/restricted/categories";
 import { discountExcluded } from "@/lib/restricted/rules";
@@ -27,6 +30,25 @@ const fieldSchema = z.object({
 const int = z.number().int();
 const nonNeg = int.min(0);
 
+/**
+ * A medicine line (src/lib/medicines): its category, pack and ingredients, and the health questions asked
+ * for it, as they were when the cart was priced. The order line keeps them.
+ */
+export const quoteMedicineSchema = z.object({
+  category: z.enum(MEDICINE_CATEGORIES),
+  unitsPerPack: int.min(1),
+  doseForm: z.string(),
+  ingredients: z.array(
+    z.object({
+      ingredientId: z.string(),
+      name: z.string(),
+      strength: z.number().positive(),
+      unit: z.enum(STRENGTH_UNITS),
+    }),
+  ),
+  questions: z.array(healthQuestionSchema).default([]),
+});
+
 export const quoteLineSchema = z.object({
   /** Cart line id. */
   id: z.string(),
@@ -43,6 +65,8 @@ export const quoteLineSchema = z.object({
   restricted: z.enum(RESTRICTED_CATEGORIES).nullable().default(null),
   /** The youngest the buyer may be for this line in this market; null when anyone may buy it. */
   minimumAge: int.min(1).max(99).nullable().default(null),
+  /** A non-prescription medicine (src/lib/medicines); null for anything else. */
+  medicine: quoteMedicineSchema.nullable().default(null),
   quantity: int.min(1),
   /** What one unit costs: the sale price while a sale is on (src/lib/catalog/pricing.ts). */
   unitPriceMinor: nonNeg,
@@ -146,7 +170,12 @@ export type PricedLineInput = Pick<
   Partial<
     Pick<
       QuoteLine,
-      "subscription" | "unitPriceBeforeSubscribeMinor" | "variantOptions" | "restricted" | "minimumAge"
+      | "subscription"
+      | "unitPriceBeforeSubscribeMinor"
+      | "variantOptions"
+      | "restricted"
+      | "minimumAge"
+      | "medicine"
     >
   >;
 
@@ -198,6 +227,11 @@ export function orderMinimumAge(quote: Pick<Quote, "lines">): number | null {
   return ages.length > 0 ? Math.max(...ages) : null;
 }
 
+/** True when anything in the order is a medicine (src/lib/medicines). */
+export function hasMedicine(quote: Pick<Quote, "lines">): boolean {
+  return quote.lines.some((l) => l.medicine);
+}
+
 /** True when anything in the order was bought as a pre-order. */
 export function hasPreorder(quote: Pick<Quote, "lines">): boolean {
   return quote.lines.some((l) => l.preorder);
@@ -242,7 +276,11 @@ export async function buildQuote(input: QuoteInput): Promise<QuoteResult> {
   const mup = marketForKey(market)?.restricted.alcoholMinimumPrice ?? null;
   const discountable = input.lines.map((l) => {
     const category = l.restricted ?? null;
-    return !discountExcluded(category) && !(category === "alcohol" && mup);
+    return (
+      !discountExcluded(category) &&
+      !(category === "alcohol" && mup) &&
+      !medicineDiscountExcluded(l.medicine?.category)
+    );
   });
   const discountWeights = lineSubtotals.map((s, i) => (discountable[i] ? s : 0));
   const discountableMinor = discountWeights.reduce((a, b) => a + b, 0);
@@ -314,6 +352,7 @@ export async function buildQuote(input: QuoteInput): Promise<QuoteResult> {
       subscription: l.subscription ?? null,
       restricted: l.restricted ?? null,
       minimumAge: l.minimumAge ?? null,
+      medicine: l.medicine ?? null,
       unitPriceBeforeSubscribeMinor: l.unitPriceBeforeSubscribeMinor ?? null,
       variantOptions: l.variantOptions ?? [],
       lineSubtotalMinor: lineSubtotals[i]!,

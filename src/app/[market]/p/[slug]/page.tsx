@@ -8,6 +8,7 @@ import { resolveVariant } from "@/lib/catalog/variant-select";
 import { checkoutAvailabilityForRequest } from "@/lib/checkout/availability";
 import { getDb } from "@/lib/db";
 import { alternatesFor, getMarket, type Market, marketPath } from "@/lib/markets";
+import { loadMedicines } from "@/lib/medicines/data";
 import { getSubscribeOffer } from "@/lib/subscriptions/settings";
 import { shop } from "@/shop.config";
 
@@ -55,7 +56,11 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
     checkoutAvailabilityForRequest(getDb(), m.code),
   ]);
   if (!product) notFound();
-  const [subscribe, query] = await Promise.all([getSubscribeOffer(getDb(), product.id), searchParams]);
+  const [subscribe, query, medicines] = await Promise.all([
+    getSubscribeOffer(getDb(), product.id),
+    searchParams,
+    product.medicine ? loadMedicines(getDb(), [product.id]) : null,
+  ]);
   // ?variant=<id> or ?size=m&colour=navy opens on that variant, so a shared link or a reload keeps the
   // choice. The canonical URL (generateMetadata) stays without parameters.
   const variant = resolveVariant(product, query);
@@ -67,6 +72,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
         open={avail.open}
         subscribe={subscribe}
         variantId={variant?.id ?? null}
+        medicine={medicines?.get(product.id) ?? null}
       />
     </main>
   );

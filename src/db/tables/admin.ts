@@ -17,7 +17,7 @@ import {
 
 const tz = { withTimezone: true } as const;
 
-export const adminRole = pgEnum("admin_role", ["owner", "staff", "support"]);
+export const adminRole = pgEnum("admin_role", ["owner", "staff", "support", "pharmacist"]);
 export const adminStatus = pgEnum("admin_status", ["active", "disabled"]);
 /** A session starts at `needs_totp` after the email link and becomes `active` only after a TOTP code. */
 export const adminSessionStage = pgEnum("admin_session_stage", ["needs_totp", "active"]);
@@ -102,6 +102,11 @@ export const auditLog = pgTable(
     after: jsonb("after"),
     ip: inet("ip"),
     userAgent: text("user_agent"),
+    /**
+     * How the change arrived when not through the admin screens: { type: "api_token", id, name } for a call
+     * to the MCP server (src/lib/mcp) with an admin API token. Null otherwise.
+     */
+    via: jsonb("via").$type<{ type: "api_token"; id: string; name: string }>(),
   },
   (t) => [
     index("audit_log_target_idx").on(t.targetType, t.targetId),

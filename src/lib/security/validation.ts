@@ -83,6 +83,8 @@ export type ActionState = {
   ok: boolean;
   message?: string;
   fieldErrors?: Record<string, string[] | undefined>;
+  /** Values the form shows once after success (e.g. a new API token). Never raw DB rows. */
+  data?: Record<string, string>;
 };
 
 /** Map a thrown validation error into ActionState for forms. */

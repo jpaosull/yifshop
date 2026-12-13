@@ -103,6 +103,17 @@ export default async function CheckoutPage({ params }: PageProps<"/[market]/chec
   // Age-restricted items: the date of birth step, and never Stripe (src/lib/payments/restricted).
   const minimumAge = orderMinimumAge(q);
   const restricted = hasRestricted(q);
+  // Medicines with health questions: one set per product, asked with the age step (src/lib/medicines).
+  const healthQuestions = [
+    ...new Map(
+      q.lines
+        .filter((l) => l.medicine && l.medicine.questions.length > 0)
+        .map((l) => [
+          l.productId,
+          { productId: l.productId, title: l.title, questions: l.medicine!.questions },
+        ]),
+    ).values(),
+  ];
 
   const count = q.lines.reduce((n, l) => n + l.quantity, 0);
   const subscriber = hasSubscription(q) ? Boolean((await getCurrentCustomer())?.emailVerified) : false;
@@ -253,6 +264,7 @@ export default async function CheckoutPage({ params }: PageProps<"/[market]/chec
             turnstileSiteKey={env.turnstileSiteKey()}
             dateOrder={m.dateOrder}
             ageCheck={minimumAge === null ? null : { minimumAge }}
+            healthQuestions={healthQuestions}
             restrictedPayment={restricted ? { provider: getRestrictedPaymentProvider() !== null } : null}
           />
         </div>

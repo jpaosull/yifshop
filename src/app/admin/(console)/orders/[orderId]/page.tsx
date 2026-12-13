@@ -4,6 +4,8 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
+import { listOrderNotes, ORDER_NOTE_MAX } from "@/lib/admin-data/order-notes";
 import { getOrderAdmin, orderActionsFor } from "@/lib/admin-data/orders";
 import { can } from "@/lib/auth/admin/roles";
 import { requireAdmin } from "@/lib/auth/admin/session";
@@ -34,6 +36,7 @@ import {
 import { OptionSelect } from "../../catalogue/option-select";
 import { OrderReturnsCard } from "../../returns/_components/order-returns-card";
 import {
+  addOrderNoteAction,
   cancelOrderAction,
   decideCheckAction,
   markDeliveredAction,
@@ -45,6 +48,7 @@ import {
   retryRefundAction,
 } from "../actions";
 import { CancelRemainingCard, ShipmentsCard, ToSendCard } from "./fulfilment-card";
+import { MedicineCard } from "./medicine-card";
 
 export const instant = false;
 
@@ -56,7 +60,7 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[or
   const db = getDb();
   // An order whose hold has run out moves on to processing here: the shop has no background worker.
   await releaseDueOrders(db);
-  const data = await getOrderAdmin(db, orderId);
+  const [data, notes] = await Promise.all([getOrderAdmin(db, orderId), listOrderNotes(db, orderId)]);
   if (!data) notFound();
   const { order, lines, taxLines, payments, statusLog, exceptions } = data;
   const status = order.status as OrderStatus;
@@ -134,7 +138,14 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[or
               />
             </Section>
 
-            {order.birthDate || order.checks.length > 0 ? (
+            <MedicineCard
+              orderId={order.id}
+              lines={lines}
+              check={order.checks.find((c) => c.kind === "pharmacist_review") ?? null}
+              canReview={can(admin.role, "medicines:review")}
+            />
+
+            {order.birthDate || order.checks.some((c) => c.kind === "age") ? (
               <Section
                 title="Age-restricted items"
                 description="Given at checkout. The courier checks ID on delivery."
@@ -159,36 +170,38 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[or
                           ? `Made ${dateTime(order.ageDeclaredAt)}`
                           : "Not made",
                       },
-                      ...order.checks.map((c) => ({
-                        term: CHECK_LABELS[c.kind],
-                        description: (
-                          <span className="flex flex-col gap-1">
-                            <Badge
-                              tone={
-                                c.status === "passed"
-                                  ? "success"
-                                  : c.status === "failed"
-                                    ? "critical"
-                                    : "warning"
-                              }
-                            >
-                              {CHECK_STATUS_LABELS[c.status]}
-                            </Badge>
-                            <span className="text-xs text-muted-foreground">
-                              {c.provider === "declaration"
-                                ? "On the customer's declaration"
-                                : `By ${c.provider}`}
-                              {c.decidedAt ? `, ${dateTime(new Date(c.decidedAt))}` : ""}
-                              {c.note ? `: ${c.note}` : ""}
+                      ...order.checks
+                        .filter((c) => c.kind === "age")
+                        .map((c) => ({
+                          term: CHECK_LABELS[c.kind],
+                          description: (
+                            <span className="flex flex-col gap-1">
+                              <Badge
+                                tone={
+                                  c.status === "passed"
+                                    ? "success"
+                                    : c.status === "failed"
+                                      ? "critical"
+                                      : "warning"
+                                }
+                              >
+                                {CHECK_STATUS_LABELS[c.status]}
+                              </Badge>
+                              <span className="text-xs text-muted-foreground">
+                                {c.provider === "declaration"
+                                  ? "On the customer's declaration"
+                                  : `By ${c.provider}`}
+                                {c.decidedAt ? `, ${dateTime(new Date(c.decidedAt))}` : ""}
+                                {c.note ? `: ${c.note}` : ""}
+                              </span>
                             </span>
-                          </span>
-                        ),
-                      })),
+                          ),
+                        })),
                     ]}
                   />
                   {canUpdate && status === "awaiting_checks"
                     ? order.checks
-                        .filter((c) => c.status === "pending")
+                        .filter((c) => c.kind === "age" && c.status === "pending")
                         .map((c) => (
                           <ActionForm
                             key={c.kind}
@@ -640,6 +653,35 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[or
             ))}
             {statusLog.length === 0 ? <li className="text-muted-foreground">No history yet.</li> : null}
           </ol>
+        </Section>
+
+        <Section title="Internal notes" description="For staff only. Never shown to the customer.">
+          <div className="flex flex-col gap-3 text-sm">
+            {notes.length ? (
+              <ol className="flex flex-col gap-3">
+                {notes.map((n) => (
+                  <li key={n.id} className="flex flex-col">
+                    <span className="whitespace-pre-wrap">{n.body}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {dateTime(n.createdAt)}
+                      {n.adminName ? ` by ${n.adminName}` : ""}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="text-muted-foreground">No notes yet.</p>
+            )}
+            {canUpdate ? (
+              <ActionForm action={addOrderNoteAction} submit="Add note">
+                <input type="hidden" name="orderId" value={order.id} />
+                <Field>
+                  <FieldLabel htmlFor="order-note">Note</FieldLabel>
+                  <Textarea id="order-note" name="body" required maxLength={ORDER_NOTE_MAX} rows={3} />
+                </Field>
+              </ActionForm>
+            ) : null}
+          </div>
         </Section>
       </PageColumns>
     </Page>

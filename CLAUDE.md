@@ -7,6 +7,7 @@ A reusable template for small online shops. A single Next.js 16 app (App Router,
 ## Commands
 
 - `pnpm check` runs types, lint and tests. Run it before saying work is done.
+- `pnpm yifshop` lists every command below in one place (`pnpm yifshop <command> --help`); the old script names still work. Commands are in `scripts/yifshop-commands.ts`. `docs/ai-tools.md` covers it, `create-yifshop/` (not part of the app) and the plugin in `plugins/yifshop/`. After adding or changing a doc or skill, run `pnpm yifshop docs` to refresh `public/llms.txt`.
 - `pnpm quickstart` sets up a fresh copy (database, test database, first admin). `pnpm db:setup` creates, migrates and seeds the local database and prepares the test one; tests need it. `pnpm db:start` runs Postgres in Docker.
 - After changing `src/db/tables/*`, run `pnpm db:generate` and commit the new file in `drizzle/`. Never edit an applied migration.
 - `pnpm admin dev-login --email ...` gets into `/admin` locally (local database only). On a deployed shop with no admin yet, `/admin/setup` creates the owner (guarded by `SETUP_TOKEN`).
@@ -22,7 +23,9 @@ A reusable template for small online shops. A single Next.js 16 app (App Router,
 - **Input** from forms and webhooks is validated with zod before use. Admin changes go through the `MutationSpec` pattern in `src/lib/auth/admin/mutations.ts`, which checks the role and writes the audit log.
 - **Customer data** is always read scoped to its owner (signed-in customer, or the guest token for that order).
 - **Age-restricted products** (alcohol, tobacco, nicotine; `src/lib/restricted`) are always checked server-side per market (`restrictedSaleCheck`, the date of birth at checkout, minimum unit pricing) and never paid through Stripe. Off everywhere until `restricted` in `src/shop.config.ts` switches a category on: `docs/restricted-products.md`.
+- **Medicines** (general sale and pharmacy-only; never prescription-only; `src/lib/medicines`): every medicine check (market, duplicate ingredients, clash rules, limits, health answers) runs on the server at cart, checkout, payment and order creation, never trusting the browser. Health answers are special-category personal data: stored only on order lines, shown only with `medicines:review`, never logged or audited in clear, included in export and erasure. Off everywhere until `medicines` in `src/shop.config.ts`: `docs/medicines.md`.
 - **Secrets and settings** are read only in `src/lib/security/env.ts`. The app must build and run locally with no env file.
+- **MCP tools** (`src/lib/mcp`, the shop's MCP server at `/api/mcp`, see `docs/mcp.md`) call the same lib functions and permission checks as the admin screen they mirror (writes run the admin's `MutationSpec`), never their own business logic, and return customer-typed text only inside `customer_provided`.
 - **Colours** use the shadcn theme tokens only (`background`, `foreground`, `primary`, `muted`, `muted-foreground`, `accent`, `border`, `input`, `ring`, `destructive`, ...; hover on primary is `bg-primary/90`), never raw palette classes, so a new shop can be re-themed in one place. UI is built from shadcn/ui in `src/components/ui` (Base UI, lucide icons).
 
 ## How pages render

@@ -17,6 +17,14 @@ import type { MutationOutcome, MutationSpec } from "@/lib/auth/admin/mutations";
 import { InventoryError, MAX_STOCK } from "@/lib/inventory";
 import { DEFAULT_MARKET, MARKET_KEYS, MARKETS, type MarketKey, SHOP_MARKET_KEYS } from "@/lib/markets";
 import {
+  ingredientIdForName,
+  medicineLimitsSchema,
+  saveProductMedicine,
+  saveProductMedicineSpec,
+} from "@/lib/medicines/admin";
+import { STRENGTH_UNITS } from "@/lib/medicines/categories";
+import { healthQuestionsSchema } from "@/lib/medicines/questions";
+import {
   setProductRestriction,
   setProductRestrictionSpec,
   setVariantAlcohol,
@@ -150,6 +158,29 @@ const variantSchema = z.strictObject({
   abv: z.number().min(0).max(100).nullable().optional(),
 });
 
+/**
+ * A non-prescription medicine (docs/medicines.md). Ingredients are named; a name the shop doesn't have yet is
+ * added to its ingredient list. The category is checked by the admin spec, which refuses prescription-only.
+ */
+const medicineSchema = z.strictObject({
+  category: z.string().trim().min(1),
+  ingredients: z
+    .array(
+      z.strictObject({
+        name: z.string().trim().min(1),
+        strength: z.number().positive(),
+        unit: z.enum(STRENGTH_UNITS),
+      }),
+    )
+    .min(1),
+  unitsPerPack: z.number().int().min(1).optional(),
+  doseForm: z.string().optional(),
+  leafletUrl: z.string().nullable().optional(),
+  warnings: z.string().optional(),
+  questions: healthQuestionsSchema.optional(),
+  limits: medicineLimitsSchema.optional(),
+});
+
 const subscribeSchema = z.strictObject({
   percentOff: z.number().min(0).max(90),
   intervals: z
@@ -177,6 +208,8 @@ export const productFileSchema = z
     restricted: z.enum(RESTRICTED_CATEGORIES).nullable().optional(),
     /** The product's own minimum age (it can only raise the market's age). */
     minimumAge: z.number().int().min(MIN_AGE_FLOOR).max(MIN_AGE_CEILING).nullable().optional(),
+    /** A non-prescription medicine (src/lib/medicines); null makes it an ordinary product again. */
+    medicine: medicineSchema.nullable().optional(),
     /** Size, Colour: at most 3. Left out: the product keeps the options it has (or has none). */
     options: z.array(optionSchema).max(MAX_OPTIONS).optional(),
     variants: z.array(variantSchema).max(MAX_VARIANTS_PER_PRODUCT).default([]),
@@ -820,6 +853,43 @@ export async function importProduct(
             minAge: str(data.minimumAge === undefined ? row.minAge : data.minimumAge),
           },
           setProductRestriction,
+        );
+      }
+      // After subscribe & save and the restriction, which a medicine can't have.
+      if (data.medicine !== undefined) {
+        const m = data.medicine;
+        const ingredients = [];
+        for (const ing of m?.ingredients ?? []) {
+          const { id, created } = await ingredientIdForName(tx, ing.name);
+          if (created) {
+            await writeAudit(tx, {
+              actor,
+              action: "medicine.ingredient_save",
+              target: { type: "medicine_ingredient", id },
+              after: { name: ing.name },
+            });
+          }
+          ingredients.push({ ingredientId: id, strength: ing.strength, unit: ing.unit });
+        }
+        await apply(
+          tx,
+          actor,
+          "medicine",
+          saveProductMedicineSpec,
+          m === null
+            ? { productId, category: "" }
+            : {
+                productId,
+                category: m.category,
+                unitsPerPack: str(m.unitsPerPack),
+                doseForm: m.doseForm ?? "",
+                leafletUrl: m.leafletUrl ?? "",
+                warnings: m.warnings ?? "",
+                ingredients: JSON.stringify(ingredients),
+                questions: JSON.stringify(m.questions ?? []),
+                limits: JSON.stringify(m.limits ?? []),
+              },
+          saveProductMedicine,
         );
       }
       for (const [i, v] of data.variants.entries()) {

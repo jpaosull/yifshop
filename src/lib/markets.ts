@@ -125,6 +125,21 @@ export interface Market {
      */
     alcoholMinimumPrice: { minorPerGram: number; source: string } | null;
   };
+  /**
+   * Legal facts for selling non-prescription medicines online (src/lib/medicines). Nothing is sold until the
+   * shop switches a category on in shop.config.ts (`medicines.markets`). Not legal advice: see
+   * docs/medicines.md.
+   */
+  medicines: {
+    /** Who a seller registers with before selling medicines online there (named in launch:check). */
+    regulator: string;
+    /**
+     * EU Falsified Medicines Directive (2011/62/EU, art. 85c of Directive 2001/83/EC): online sellers in the
+     * EU must show the EU common logo on every page that offers medicines, linking to their entry in their
+     * national regulator's register (shop.config.ts `medicines.commonLogo`).
+     */
+    commonLogo: boolean;
+  };
 }
 
 /** Every market the code knows. A shop sells in the ones listed in shop.config.ts (MARKET_CODES). */
@@ -148,6 +163,11 @@ export const MARKETS: Record<MarketCode, Market> = {
       // 10 cent per gram of alcohol. Check the rate is still current before relying on it.
       alcoholMinimumPrice: { minorPerGram: 10, source: "Public Health (Alcohol) Act 2018, section 11" },
     },
+    medicines: {
+      // Online sellers of general sale medicines register with the HPRA; pharmacies with the PSI.
+      regulator: "the HPRA (general sale) or the PSI (pharmacies)",
+      commonLogo: true,
+    },
   },
   uk: {
     code: "uk",
@@ -170,6 +190,12 @@ export const MARKETS: Record<MarketCode, Market> = {
       // must price at or above the floor itself (one UK unit is 10 ml of pure alcohol, about 7.89 g).
       alcoholMinimumPrice: null,
     },
+    medicines: {
+      // Great Britain left the EU common logo scheme from 2021 (Northern Ireland still uses it): check what
+      // the MHRA and GPhC expect of your site before selling.
+      regulator: "the MHRA (and the GPhC for pharmacies)",
+      commonLogo: false,
+    },
   },
   us: {
     code: "us",
@@ -189,6 +215,10 @@ export const MARKETS: Record<MarketCode, Market> = {
       // 21, December 2019). States add their own rules and many ban shipping these to consumers outright.
       minimumAge: { alcohol: 21, tobacco: 21, nicotine: 21 },
       alcoholMinimumPrice: null,
+    },
+    medicines: {
+      regulator: "the FDA and each state's board of pharmacy",
+      commonLogo: false,
     },
   },
   eu: {
@@ -211,6 +241,11 @@ export const MARKETS: Record<MarketCode, Market> = {
       // the whole section. Selling excise goods across EU borders has its own duty rules: see the docs.
       minimumAge: { alcohol: 18, tobacco: 18, nicotine: 18 },
       alcoholMinimumPrice: null,
+    },
+    medicines: {
+      // The seller registers in the member state it is established in, and the logo links to that register.
+      regulator: "the national medicines regulator of the member state you are established in",
+      commonLogo: true,
     },
   },
 };

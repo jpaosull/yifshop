@@ -26,7 +26,10 @@ import { moveOrder, type OrderStatus } from "./status";
 export type OrderCheckKind = OrderCheck["kind"];
 
 /** What staff read for each kind and outcome. */
-export const CHECK_LABELS: Record<OrderCheckKind, string> = { age: "Age check" };
+export const CHECK_LABELS: Record<OrderCheckKind, string> = {
+  age: "Age check",
+  pharmacist_review: "Pharmacist review",
+};
 export const CHECK_STATUS_LABELS: Record<OrderCheck["status"], string> = {
   pending: "Waiting",
   passed: "Passed",
@@ -38,10 +41,29 @@ export const CHECK_STATUS_LABELS: Record<OrderCheck["status"], string> = {
  * one is configured; otherwise passed on the customer's declaration (recorded, so staff can see what the
  * order went ahead on).
  */
-export function initialChecks(snap: Pick<CheckoutSnapshot, "age">, now: Date): OrderCheck[] {
-  if (!snap.age) return [];
+export function initialChecks(snap: Pick<CheckoutSnapshot, "age" | "medicine">, now: Date): OrderCheck[] {
+  // Medicines (src/lib/medicines): a pharmacist decides from the Pharmacy queue when anything asked for it.
+  const review = snap.medicine?.review ?? [];
+  const pharmacist: OrderCheck[] =
+    review.length > 0
+      ? [
+          {
+            kind: "pharmacist_review",
+            status: "pending",
+            provider: "pharmacist",
+            reference: null,
+            startedAt: null,
+            decidedAt: null,
+            decidedBy: null,
+            note: null,
+            reasons: review.slice(0, 20).map((r) => r.slice(0, 300)),
+          },
+        ]
+      : [];
+  if (!snap.age) return pharmacist;
   const provider = getAgeVerificationProvider();
   return [
+    ...pharmacist,
     provider
       ? {
           kind: "age",

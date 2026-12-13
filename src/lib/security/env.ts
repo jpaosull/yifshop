@@ -107,6 +107,12 @@ export const env = {
    */
   ageVerificationProvider: () => (optional("AGE_VERIFICATION_PROVIDER") ?? "none").trim().toLowerCase(),
   /**
+   * A drug-interaction database for medicine orders (src/lib/medicines/interactions): "none" (default: only
+   * the shop's own ingredient and clash rules), "fake" (tests only; refused in production), or an adapter.
+   */
+  medicineInteractionsProvider: () =>
+    (optional("MEDICINE_INTERACTIONS_PROVIDER") ?? "none").trim().toLowerCase(),
+  /**
    * Optional secret for the first-run setup page (/admin/setup). When set, creating the first owner needs it,
    * so a fresh deployment on a public address can't be claimed by whoever finds it first. Recommended in
    * production until setup is done; it does nothing once an admin exists.
@@ -134,6 +140,13 @@ export const env = {
    * localhost in development (src/lib/jobs/auth.ts).
    */
   cronSecret: () => optional("CRON_SECRET"),
+  /**
+   * The shop's MCP server (/api/mcp, docs/mcp.md), for running the shop from Claude with an admin API token.
+   * On unless MCP_ENABLED is "false" or "0": it answers nobody until an owner makes a token in the admin.
+   * Setting it to false is the kill switch: every call is refused, tokens or not.
+   */
+  mcpEnabled: () =>
+    !["false", "0", "off", "no"].includes((optional("MCP_ENABLED") ?? "").trim().toLowerCase()),
   /**
    * Cloudflare R2 for uploaded product photos (src/lib/media), through its S3-compatible API: R2_ACCOUNT_ID,
    * R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET and R2_PUBLIC_URL (the bucket's public custom domain or

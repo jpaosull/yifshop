@@ -7,6 +7,7 @@ import { z } from "zod";
 import { getCurrentCustomer } from "@/lib/auth/customer";
 import { currentCart } from "@/lib/cart/session";
 import { getDb } from "@/lib/db";
+import { healthFieldsFromForm } from "@/lib/medicines/questions";
 import { formatMoney, money } from "@/lib/money";
 import { placeOfflineOrder } from "@/lib/orders/offline";
 import { getPaymentGateway, paymentsConfigured } from "@/lib/payments";
@@ -22,7 +23,7 @@ import { saveCartDetails, setCartDiscount } from "./cart-details";
 import { checkoutDetailsSchema } from "./details";
 import { DISCOUNT_MESSAGES } from "./discounts";
 import { allowRequest, requestIp } from "./limits";
-import { LINE_PROBLEM_MESSAGES, priceCart } from "./pricing";
+import { lineProblemMessage, priceCart } from "./pricing";
 import type { Quote } from "./quote";
 import { startPayment } from "./start-payment";
 import { UK_OVER_LIMIT_MESSAGE, ukConsignmentAllowed } from "./uk";
@@ -59,7 +60,7 @@ export async function previewQuoteAction(input: z.input<typeof previewSchema>): 
     destinationCountry: country && avail.market.shipTo.includes(country) ? country : undefined,
   });
   if (!r.ok) {
-    if (r.reason === "lines") return { ok: false, message: LINE_PROBLEM_MESSAGES[r.problems[0]!.reason] };
+    if (r.reason === "lines") return { ok: false, message: lineProblemMessage(r.problems[0]!) };
     return { ok: false, message: r.reason === "empty" ? "Your cart is empty" : "Choose a delivery option" };
   }
   if (r.quote.market === "GB" && !ukConsignmentAllowed(r.quote))
@@ -114,12 +115,14 @@ export async function startPaymentAction(form: FormData): Promise<PayState> {
       details: details.data,
       customer: customer && { id: customer.id, emailVerified: customer.emailVerified },
       age: ageAnswerFromForm(raw),
+      health: healthFieldsFromForm(raw),
     },
   );
   if (!r.ok) {
     if (r.error === "discount")
       return { ok: false, message: r.message, fieldErrors: { discountCode: [r.message] } };
-    if (r.error === "age") return { ok: false, message: r.message, fieldErrors: r.fieldErrors };
+    if (r.error === "age" || r.error === "health")
+      return { ok: false, message: r.message, fieldErrors: r.fieldErrors };
     return { ok: false, message: r.message };
   }
   return {
@@ -171,12 +174,13 @@ export async function placeOfflineOrderAction(form: FormData): Promise<OfflineOr
       db,
       actor: cart.customerId ? { type: "customer", id: cart.customerId } : { type: "system", id: "checkout" },
     },
-    { cart, details: details.data, age: ageAnswerFromForm(raw) },
+    { cart, details: details.data, age: ageAnswerFromForm(raw), health: healthFieldsFromForm(raw) },
   );
   if (!r.ok) {
     if (r.error === "discount")
       return { ok: false, message: r.message, fieldErrors: { discountCode: [r.message] } };
-    if (r.error === "age") return { ok: false, message: r.message, fieldErrors: r.fieldErrors };
+    if (r.error === "age" || r.error === "health")
+      return { ok: false, message: r.message, fieldErrors: r.fieldErrors };
     return { ok: false, message: r.message };
   }
   return {
@@ -228,12 +232,14 @@ export async function startRestrictedPaymentAction(form: FormData): Promise<Rest
       marketCode: avail.market.code,
       customer: customer && { id: customer.id, emailVerified: customer.emailVerified },
       age: ageAnswerFromForm(raw),
+      health: healthFieldsFromForm(raw),
     },
   );
   if (!r.ok) {
     if (r.error === "discount")
       return { ok: false, message: r.message, fieldErrors: { discountCode: [r.message] } };
-    if (r.error === "age") return { ok: false, message: r.message, fieldErrors: r.fieldErrors };
+    if (r.error === "age" || r.error === "health")
+      return { ok: false, message: r.message, fieldErrors: r.fieldErrors };
     return { ok: false, message: r.message };
   }
   return { ok: true, url: r.redirectUrl };

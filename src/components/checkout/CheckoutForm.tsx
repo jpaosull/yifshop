@@ -43,10 +43,12 @@ import {
 } from "@/lib/checkout/actions";
 import { checkField, type RuleField } from "@/lib/checkout/field-rules";
 import { describeDiscount } from "@/lib/checkout/free-delivery";
+import type { ProductQuestions } from "@/lib/medicines/questions";
 import { formatMoney, money } from "@/lib/money";
 import { NEWSLETTER_CONSENT_TEXT } from "@/lib/newsletter/text";
 import { TurnstileWidget } from "@/lib/security/turnstile-widget";
 import { cn } from "@/lib/utils";
+import { HealthQuestions } from "./HealthQuestions";
 import { RestrictedItemsStep } from "./RestrictedItemsStep";
 import { Totals, type TotalsProps } from "./Totals";
 
@@ -84,6 +86,8 @@ export type CheckoutFormProps = {
   dateOrder?: "dmy" | "mdy";
   /** Something in the cart has a minimum age: the date of birth and declaration step is shown. */
   ageCheck?: { minimumAge: number } | null;
+  /** Medicines in the cart with health questions (src/lib/medicines): asked in the same step. */
+  healthQuestions?: ProductQuestions[] | null;
   /**
    * Something in the cart is alcohol, tobacco or nicotine: card payment through Stripe is never offered.
    * `provider`: the restricted-goods provider takes the payment. Null when nothing restricted is in the cart.
@@ -552,6 +556,9 @@ export function CheckoutForm(props: CheckoutFormProps) {
               : `${id}-${key}`,
     }));
   const rank = (key: string) => {
+    // Health questions sit after the age step and before delivery.
+    if (key.startsWith("hq__") || key.startsWith("hqack__"))
+      return Object.keys(SUMMARY_LABELS).indexOf("ageDeclaration") + 0.5;
     const i = Object.keys(SUMMARY_LABELS).indexOf(key);
     return i < 0 ? 99 : i;
   };
@@ -616,7 +623,11 @@ export function CheckoutForm(props: CheckoutFormProps) {
                     }}
                     className="font-semibold underline underline-offset-2"
                   >
-                    {SUMMARY_LABELS[it.key] ? `${SUMMARY_LABELS[it.key]}: ` : ""}
+                    {SUMMARY_LABELS[it.key]
+                      ? `${SUMMARY_LABELS[it.key]}: `
+                      : it.key.startsWith("hq")
+                        ? "Health question: "
+                        : ""}
                     {it.message}
                   </a>
                 </li>
@@ -707,14 +718,23 @@ export function CheckoutForm(props: CheckoutFormProps) {
         </FieldGroup>
       </FieldSet>
 
-      {props.ageCheck ? (
+      {props.ageCheck || props.healthQuestions?.length ? (
         <RestrictedItemsStep
           idPrefix={id}
-          minimumAge={props.ageCheck.minimumAge}
+          minimumAge={props.ageCheck?.minimumAge ?? null}
           dateOrder={props.dateOrder ?? "dmy"}
           errors={{ birthDate: err("birthDate"), ageDeclaration: err("ageDeclaration") }}
           controlClass={controlClass}
-        />
+        >
+          {props.healthQuestions?.length ? (
+            <HealthQuestions
+              idPrefix={id}
+              products={props.healthQuestions}
+              errors={Object.fromEntries(Object.entries(fieldErrors).map(([k, v]) => [k, v?.[0]]))}
+              controlClass={controlClass}
+            />
+          ) : null}
+        </RestrictedItemsStep>
       ) : null}
 
       <FieldSet>

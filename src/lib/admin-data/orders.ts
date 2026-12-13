@@ -166,7 +166,9 @@ export async function getOrderAdmin(db: StoreExecutor, id: string) {
     : [];
   return {
     order,
-    lines,
+    // Medicines' health answers are special-category data: never part of the order screen's data. Staff
+    // who may review medicines read them through src/lib/medicines/review.ts.
+    lines: lines.map(({ healthAnswers: _answers, ...l }) => l),
     taxLines: tax,
     payments: pays.map((p) => ({
       id: p.id,

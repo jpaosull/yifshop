@@ -30,6 +30,8 @@ import { type CheckoutSnapshot, snapshotSchema } from "@/lib/checkout/start-paym
 import { ukVatNumber } from "@/lib/checkout/uk";
 import { stopFulfilment } from "@/lib/fulfilment/core";
 import { allocateOrder } from "@/lib/inventory";
+import { dropSnapshotAnswers } from "@/lib/medicines/erase";
+import { medicineLineValues, planMedicineOrder } from "@/lib/medicines/order";
 import {
   NEWSLETTER_CONSENT_TEXT,
   type NewsletterConfirmation,
@@ -206,6 +208,8 @@ export async function insertOrderFromSnapshot(
   },
 ): Promise<{ orderId: string; number: string; newsletterConfirmation: NewsletterConfirmation | null }> {
   const q = snap.quote;
+  // Medicines: the buyer's keys for limits over time, re-checked under a lock (src/lib/medicines/order.ts).
+  const med = await planMedicineOrder(tx, snap, opts.now);
   const number = await nextOrderNumber(tx);
   const books = eurBooks(q.totalMinor, q.currency);
 
@@ -240,7 +244,12 @@ export async function insertOrderFromSnapshot(
       birthDate: snap.age?.birthDate ?? null,
       ageDeclaredAt: snap.age ? new Date(snap.age.declaredAt) : null,
       minimumAge: snap.age?.minimumAge ?? null,
-      checks: initialChecks(snap, opts.now),
+      checks: initialChecks(
+        med ? { ...snap, medicine: { answers: snap.medicine?.answers ?? {}, review: med.review } } : snap,
+        opts.now,
+      ),
+      medicineEmailKey: med?.emailKey ?? null,
+      medicineAddressKey: med?.addressKey ?? null,
       placedAt: opts.now,
     })
     .returning({ id: orders.id });
@@ -280,6 +289,7 @@ export async function insertOrderFromSnapshot(
         expected: l.expected,
         restricted: l.restricted,
         minAge: l.minimumAge,
+        ...medicineLineValues(l, snap),
         subscriptionIntervalUnit: l.subscription?.unit ?? null,
         subscriptionIntervalCount: l.subscription?.count ?? null,
       })
@@ -346,6 +356,8 @@ export async function insertOrderFromSnapshot(
   }
 
   await tx.update(payments).set({ orderId, updatedAt: opts.now }).where(eq(payments.id, opts.paymentId));
+  // Medicines: the health answers now live on the order lines only (one copy, erasable there).
+  if (med) await dropSnapshotAnswers(tx, opts.paymentId);
   // A subscription renewal has no cart (cartId "").
   if (snap.cartId) {
     await tx

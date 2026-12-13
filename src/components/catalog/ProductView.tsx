@@ -9,10 +9,12 @@ import { productStructuredData } from "@/lib/catalog/seo";
 import { defaultVariant, photoIndexFor, selectionOf, variantById } from "@/lib/catalog/variant-select";
 import { HOLD_MINUTES } from "@/lib/checkout/config";
 import type { Market } from "@/lib/markets";
+import type { MedicineDetails } from "@/lib/medicines/data";
 import { env } from "@/lib/security/env";
 import type { SubscribeOffer } from "@/lib/subscriptions/plan";
 import { shop } from "@/shop.config";
 import { Gallery } from "./Gallery";
+import { MedicineNotice, medicineNotSoldHere } from "./MedicineNotice";
 import { Price } from "./Price";
 import { ProductImage } from "./ProductImage";
 import { notSoldHere, RestrictedNotice } from "./RestrictedNotice";
@@ -39,6 +41,7 @@ export function ProductView({
   open,
   subscribe = null,
   variantId = null,
+  medicine = null,
 }: {
   product: ShopProduct;
   market: Market;
@@ -48,6 +51,8 @@ export function ProductView({
   open: boolean;
   /** Subscribe & save, when the product offers it. */
   subscribe?: SubscribeOffer | null;
+  /** A medicine's details (src/lib/medicines/data.ts loadMedicines); null for anything else. */
+  medicine?: MedicineDetails | null;
 }) {
   const paragraphs = product.description
     .split(/\n\s*\n/)
@@ -56,7 +61,8 @@ export function ProductView({
   const comingSoon = product.availability === "coming_soon";
   const preorder = product.availability === "preorder";
   // Alcohol, tobacco or nicotine where the shop doesn't sell it: shown, never addable.
-  const blocked = notSoldHere(market, product);
+  // Medicines the same, where the shop doesn't sell their category.
+  const blocked = notSoldHere(market, product) || medicineNotSoldHere(market, product);
   const initial = variantById(product, variantId) ?? defaultVariant(product);
   const firstPhoto = (initial && photoIndexFor(product, selectionOf(product, initial))) ?? 0;
   const slides = (product.photos.length > 0 ? product.photos : [undefined]).map((photo, i) => ({
@@ -109,10 +115,12 @@ export function ProductView({
                 <Price price={product.fromPrice} market={market} size="lg" from={product.priceVaries} />
               )}
               <RestrictedNotice market={market} product={product} />
+              {medicine ? <MedicineNotice market={market} medicine={medicine} /> : null}
             </section>
           ) : (
             <>
               <RestrictedNotice market={market} product={product} />
+              {medicine ? <MedicineNotice market={market} medicine={medicine} /> : null}
               {preorder ? (
                 <Alert role="note" className={NOTE}>
                   <AlertTitle className="text-lg font-semibold">{preorderLabel(product.expected)}</AlertTitle>
@@ -129,7 +137,8 @@ export function ProductView({
                 preorder={preorder}
                 // A pre-order can't be subscribed to (getSubscribeOffer already says so; kept here too).
                 // Nor can anything age-restricted: subscriptions renew on Stripe Billing.
-                subscribe={preorder || product.restricted ? null : subscribe}
+                // Nor a medicine: each order is checked on its own (limits, a pharmacist).
+                subscribe={preorder || product.restricted || product.medicine ? null : subscribe}
               />
               <Separator />
               <ul className="-mt-1 flex flex-col gap-1.5 text-sm text-muted-foreground">

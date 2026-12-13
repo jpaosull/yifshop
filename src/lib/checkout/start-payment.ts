@@ -10,6 +10,10 @@ import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { carts, type PostalAddress, payments, type StoreDb } from "@/db";
 import { type CartRow, saveCheckoutDetails } from "@/lib/cart/cart";
+import { getInteractionProvider } from "@/lib/medicines/interactions/registry";
+import { runInteractionCheck } from "@/lib/medicines/interactions/run";
+import type { InteractionProvider } from "@/lib/medicines/interactions/types";
+import { checkHealthAnswers } from "@/lib/medicines/questions";
 import type { PaymentGateway } from "@/lib/payments/gateway";
 import { PaymentGatewayError } from "@/lib/payments/gateway";
 import { shopToday } from "@/lib/restricted/age";
@@ -21,7 +25,14 @@ import { MIN_CHARGE_MINOR } from "./config";
 import { type CheckoutDetails, toPostalAddress } from "./details";
 import { DISCOUNT_MESSAGES } from "./discounts";
 import { type LineProblem, priceCart } from "./pricing";
-import { hasRestricted, hasSubscription, orderMinimumAge, type Quote, quoteSchema } from "./quote";
+import {
+  hasMedicine,
+  hasRestricted,
+  hasSubscription,
+  orderMinimumAge,
+  type Quote,
+  quoteSchema,
+} from "./quote";
 
 export const SIGN_IN_TO_SUBSCRIBE_MESSAGE =
   "Please sign in to subscribe: subscriptions are managed from your account, and your email needs to be confirmed";
@@ -59,6 +70,17 @@ export const snapshotSchema = z.object({
       minimumAge: z.number().int().min(1).max(99),
     })
     .optional(),
+  /**
+   * Medicines (src/lib/medicines): the health answers per product id (special-category data, copied to the
+   * order lines and erased with the account) and why a pharmacist must review the order (no answers in
+   * these reasons). Absent when nothing in the order is a medicine.
+   */
+  medicine: z
+    .object({
+      answers: z.record(z.string(), z.record(z.string(), z.string())),
+      review: z.array(z.string()),
+    })
+    .optional(),
 });
 export type CheckoutSnapshot = z.infer<typeof snapshotSchema>;
 
@@ -86,6 +108,7 @@ export type StartPaymentResult =
       message: string;
     }
   | { ok: false; error: "age"; message: string; fieldErrors: Record<string, string[]> }
+  | { ok: false; error: "health"; message: string; fieldErrors: Record<string, string[]> }
   | { ok: false; error: "lines"; message: string; problems: LineProblem[] }
   | { ok: false; error: "discount"; message: string }
   | { ok: false; error: "shipping_method"; message: string };
@@ -100,7 +123,12 @@ export type PrepareError = Extract<StartPaymentResult, { ok: false }>;
  * from. Shared by card payments and offline-payment orders, so both apply exactly the same checks.
  */
 export async function prepareCheckout(
-  deps: { db: StoreDb; now?: Date },
+  deps: {
+    db: StoreDb;
+    now?: Date;
+    /** The drug-interaction provider; left out: the configured one (src/lib/medicines/interactions). */
+    interactions?: InteractionProvider | null;
+  },
   args: {
     cart: CartRow;
     details: CheckoutDetails;
@@ -108,6 +136,8 @@ export async function prepareCheckout(
     customer?: { id: string; emailVerified: boolean } | null;
     /** The restricted-items step: date of birth and declaration. Needed when anything has an age. */
     age?: AgeAnswer | null;
+    /** Medicines: the health-question fields posted (healthFieldsFromForm). Needed for their questions. */
+    health?: Record<string, string> | null;
   },
 ): Promise<{ ok: true; snapshot: CheckoutSnapshot; quote: Quote } | PrepareError> {
   const { db } = deps;
@@ -143,7 +173,8 @@ export async function prepareCheckout(
         return {
           ok: false,
           error: "lines",
-          message: "Something in your cart can't be ordered",
+          message:
+            priced.problems.find((p) => p.message)?.message ?? "Something in your cart can't be ordered",
           problems: priced.problems,
         };
       case "no_shipping":
@@ -185,6 +216,52 @@ export async function prepareCheckout(
     };
   }
 
+  // Medicines: the health questions (a blocking answer stops here, a warning must be ticked as read), then a
+  // drug-interaction database if one is configured. Anything that asks for a pharmacist puts the order on
+  // hold for one (orders.checks pharmacist_review); the reasons never include the answers themselves.
+  let medicine: CheckoutSnapshot["medicine"];
+  if (hasMedicine(quote)) {
+    const medLines = quote.lines.filter((l) => l.medicine);
+    const byProduct = new Map(medLines.map((l) => [l.productId, l]));
+    const health = checkHealthAnswers(
+      [...byProduct.values()].map((l) => ({
+        productId: l.productId,
+        title: l.title,
+        questions: l.medicine?.questions ?? [],
+      })),
+      args.health ?? {},
+    );
+    if (!health.ok) {
+      return { ok: false, error: "health", message: health.message, fieldErrors: health.fieldErrors };
+    }
+    const inter = await runInteractionCheck(
+      deps.interactions === undefined ? getInteractionProvider() : deps.interactions,
+      [...byProduct.values()].map((l) => ({
+        productId: l.productId,
+        title: l.title,
+        ingredients: (l.medicine?.ingredients ?? []).map((i) => ({
+          name: i.name,
+          strength: i.strength,
+          unit: i.unit,
+        })),
+      })),
+    );
+    if (inter.blocks.size > 0) {
+      const problems: LineProblem[] = medLines
+        .filter((l) => inter.blocks.has(l.productId))
+        .map((l) => ({ lineId: l.id, reason: "medicine_rules", message: inter.blocks.get(l.productId) }));
+      return { ok: false, error: "lines", message: problems[0]?.message ?? "", problems };
+    }
+    medicine = {
+      answers: health.answers,
+      review: [
+        ...priced.medicineReview,
+        ...health.review.map((id) => `Health answers to review: ${byProduct.get(id)?.title ?? id}`),
+        ...inter.review,
+      ],
+    };
+  }
+
   // Subscriptions are managed (and renewed) from an account: the buyer must be signed in with a verified
   // email. A cart started as a guest becomes the account's.
   let customerId = cart.customerId;
@@ -211,6 +288,7 @@ export async function prepareCheckout(
     quote,
     newsletter: details.newsletter,
     ...(age ? { age } : {}),
+    ...(medicine ? { medicine } : {}),
   };
   return { ok: true, snapshot, quote };
 }
@@ -226,6 +304,7 @@ export async function startPayment(
     details: CheckoutDetails;
     customer?: { id: string; emailVerified: boolean } | null;
     age?: AgeAnswer | null;
+    health?: Record<string, string> | null;
   },
 ): Promise<StartPaymentResult> {
   const { db, gateway } = deps;

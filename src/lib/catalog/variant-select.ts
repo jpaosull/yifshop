@@ -4,6 +4,7 @@
 // trusts what they decide: the cart takes a variant id and checks everything again (src/lib/cart/cart.ts).
 
 import type { ProductAvailability, ProductField, ProductPhoto } from "@/db/tables/catalog";
+import type { MedicineCategory } from "@/lib/medicines/categories";
 import type { RestrictedCategory } from "@/lib/restricted/categories";
 import type { EffectivePrice } from "./pricing";
 import type { OptionPair } from "./variant-label";
@@ -78,6 +79,8 @@ export type ShopProduct = {
   restricted: RestrictedCategory | null;
   /** The product's own minimum age, if any (src/lib/restricted/rules.ts productMinimumAge). */
   minAge: number | null;
+  /** A non-prescription medicine's category (src/lib/medicines); null for anything else. */
+  medicine: MedicineCategory | null;
   /** On sale, on pre-order, or shown as coming soon (not for sale yet). */
   availability: ProductAvailability;
   /** When a pre-order or coming-soon product is expected, in the shop's words. Null: no date promised. */

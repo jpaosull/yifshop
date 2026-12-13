@@ -1,6 +1,6 @@
 ---
 name: add-product
-description: Add or change a product in this Yifshop shop: options (size, colour), personalised fields, pre-order, coming soon, a sale, subscribe & save, photos, stock, age-restricted (alcohol, tobacco, vapes). Use when the user says "add a product", "change this product's price", "put X on sale", "make X a pre-order", or wants products loaded into a running shop.
+description: Add or change a product in this Yifshop shop: options (size, colour), personalised fields, pre-order, coming soon, a sale, subscribe & save, photos, stock, age-restricted (alcohol, tobacco, vapes), non-prescription medicines. Use when the user says "add a product", "change this product's price", "put X on sale", "make X a pre-order", or wants products loaded into a running shop.
 ---
 
 # Add or change a product
@@ -63,6 +63,7 @@ A full example is in `example-product.json` next to this file.
 | `subscribe` | object or null | `{ "percentOff": 10, "intervals": [{ "unit": "month", "count": 1 }] }`. `null` switches it off. |
 | `restricted` | `"alcohol"`, `"tobacco"`, `"nicotine"` or null | Age-restricted (vapes and pouches are `nicotine`). Sold only where `restricted` in `src/shop.config.ts` switches it on. See below. |
 | `minimumAge` | integer or null | The product's own minimum age. Can raise the market's age, never lower it. |
+| `medicine` | object or null | A non-prescription medicine. Sold only where `medicines` in `src/shop.config.ts` switches its category on. See below. `null` makes it an ordinary product. |
 | `options` | array | What the customer chooses between: Size, Colour (at most 3). See below. Leave out for a product with one variant. |
 | `variants` | array | What is bought: one per combination of options. See below. |
 | `defaultSku` | string or null | The variant shown first. Left out: the first one in stock. |
@@ -104,6 +105,7 @@ What a left-out key does on an existing product:
 - Variants not in the file are left as they are. The command lists them. Turn one off with `"active": false`; never delete a variant that has been ordered.
 - `subscribe` left out keeps the current setting.
 - `restricted` and `minimumAge` left out keep the current setting; a variant's `volumeMl` and `abv` too.
+- `medicine` left out keeps the current setting; given, it replaces the product's whole medicine details.
 - `options` left out keeps the product's options. Given, options and values missing from the product are added, kinds, swatches and value photos are set, and both follow the file's order. Values not in the file are kept, after the listed ones. An option the product has that the file leaves out is refused (delete it in the admin), except `Option`, which the file's options replace.
 
 ## Cases people ask about
@@ -146,6 +148,47 @@ The older format, one `title` per variant and no `options`, still works: the tit
 ```
 
 In Ireland 700 ml at 40% must cost at least EUR 22.10. Check the category's tax rate with the owner: alcohol is often not `general`.
+
+**Medicines (non-prescription).** Set `medicine`: `category` is `"general_sale"` or `"pharmacy_only"`; prescription-only is refused and can't be sold. `ingredients` lists each active ingredient by name with its strength per unit (a tablet, a ml) and unit (`mg`, `mcg`, `g`, `ml`, `iu`, `percent`); new names join the shop's ingredient list. Optional: `unitsPerPack`, `doseForm`, `leafletUrl` (https), `warnings`, `questions` (asked at checkout; each answer leads to `allow`, `warn`, `block` or `review`) and `limits` (`days: null` per order, or a number of days per customer; `maxPacks`, or `maxMg` on an ingredient in the admin). Which medicines, questions and limits are a pharmacist's decision, not yours: ask the owner, and point them to `docs/medicines.md`. Don't switch the category on in `src/shop.config.ts` unasked. Medicines can't have `subscribe` or `restricted`. Never add them to the seed's sample products. Example file:
+
+```json
+{
+  "slug": "ibuprofen-200",
+  "title": "Ibuprofen 200 mg tablets",
+  "summary": "Pain relief, 24 tablets",
+  "status": "live",
+  "medicine": {
+    "category": "pharmacy_only",
+    "ingredients": [{ "name": "Ibuprofen", "strength": 200, "unit": "mg" }],
+    "unitsPerPack": 24,
+    "doseForm": "tablets",
+    "leafletUrl": "https://example.com/leaflets/ibuprofen-200.pdf",
+    "warnings": "Do not take with other medicines containing ibuprofen or other NSAIDs.",
+    "questions": [
+      {
+        "key": "stomach",
+        "text": "Have you ever had a stomach ulcer?",
+        "type": "yes_no",
+        "yes": { "action": "block", "message": "Ibuprofen isn't suitable if you've had a stomach ulcer. Please talk to a pharmacist." },
+        "no": { "action": "allow" }
+      },
+      {
+        "key": "other",
+        "text": "Do you take any other medicines?",
+        "type": "select",
+        "options": [
+          { "label": "No", "outcome": { "action": "allow" } },
+          { "label": "Yes", "outcome": { "action": "review" } }
+        ]
+      }
+    ],
+    "limits": [{ "days": null, "maxPacks": 1, "maxMg": null }, { "days": 30, "maxPacks": 2, "maxMg": null }]
+  },
+  "variants": [{ "sku": "IBU-200-24", "prices": { "IE": 450 }, "stock": 40 }]
+}
+```
+
+A `number` question has `min`, `max` and `ranges`: `[{ "min": 65, "outcome": { "action": "review" } }]`. Clash rules between ingredients are set in the admin (Pharmacy > Ingredients and clash rules), not in the file.
 
 **Changing a price only.** Write the file with the product's `slug`, `title` and the variants with their new `prices`. Include any `sale` you want to keep.
 

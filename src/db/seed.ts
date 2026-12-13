@@ -13,6 +13,9 @@
 import { fileURLToPath } from "node:url";
 import { config } from "dotenv";
 import { and, eq, sql } from "drizzle-orm";
+import type { HealthQuestion, MedicineLimit } from "@/db/tables/medicines";
+import { applyProductMedicine, ingredientIdForName } from "@/lib/medicines/admin";
+import type { MedicineCategory, MedicineStrengthUnit } from "@/lib/medicines/categories";
 import type { RestrictedCategory } from "@/lib/restricted/categories";
 import { loadOptions, type OptionRow, refreshVariantTitles, setVariantValues } from "../lib/catalog/options";
 import { defaultOptionKind } from "../lib/catalog/variant-label";
@@ -84,6 +87,20 @@ type SeedProduct = {
    */
   restricted?: RestrictedCategory;
   minAge?: number;
+  /**
+   * A non-prescription medicine (docs/medicines.md): sold only in markets the shop switches on in
+   * shop.config.ts `medicines`. Ingredients are named; new names join the shop's ingredient list.
+   */
+  medicine?: {
+    category: MedicineCategory;
+    ingredients: { name: string; strength: number; unit: MedicineStrengthUnit }[];
+    unitsPerPack: number;
+    doseForm?: string;
+    leafletUrl?: string;
+    warnings?: string;
+    questions?: HealthQuestion[];
+    limits?: MedicineLimit[];
+  };
   /** Subscribe & save: % off in basis points (1000 = 10%) and the delivery intervals offered. */
   subscribe?: { discountBp: number; intervals: { unit: "week" | "month"; count: number }[] };
   /**
@@ -431,6 +448,24 @@ export async function seedShop(db: StoreDb): Promise<void> {
             target: productSubscriptionSettings.productId,
             set: { ...settings, updatedAt: sql`now()` },
           });
+      }
+
+      if (p.medicine) {
+        const ingredients = [];
+        for (const i of p.medicine.ingredients) {
+          const { id } = await ingredientIdForName(tx, i.name);
+          ingredients.push({ ingredientId: id, strength: i.strength, unit: i.unit });
+        }
+        await applyProductMedicine(tx, row.id, {
+          category: p.medicine.category,
+          unitsPerPack: p.medicine.unitsPerPack,
+          doseForm: p.medicine.doseForm ?? "tablets",
+          leafletUrl: p.medicine.leafletUrl ?? null,
+          warnings: p.medicine.warnings ?? "",
+          ingredients,
+          questions: p.medicine.questions ?? [],
+          limits: p.medicine.limits ?? [],
+        });
       }
 
       const options = await seedOptions(tx, row.id, p);

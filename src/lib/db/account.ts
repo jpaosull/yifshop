@@ -5,6 +5,7 @@
 import { eq } from "drizzle-orm";
 import { customers, orders, type StoreExecutor } from "@/db";
 import { writeAudit } from "@/lib/audit";
+import { eraseHealthAnswers, healthAnswersForExport } from "@/lib/medicines/erase";
 import { newsletterDataForEmail } from "@/lib/newsletter/service";
 import { eraseBirthDates } from "@/lib/restricted/erase";
 
@@ -51,7 +52,9 @@ export async function exportAccountData(db: StoreExecutor, customerId: string) {
     .where(eq(orders.customerId, customerId));
   // Newsletter consent is held by address: the account's own address only.
   const newsletter = profile ? await newsletterDataForEmail(db, profile.email) : null;
-  return { profile, orders: orderRows, newsletter };
+  // Medicines: the health questions answered at checkout, and the answers.
+  const healthAnswers = await healthAnswersForExport(db, customerId);
+  return { profile, orders: orderRows, newsletter, ...(healthAnswers.length ? { healthAnswers } : {}) };
 }
 
 /**
@@ -63,6 +66,7 @@ export async function deleteAccount(db: StoreExecutor, customerId: string): Prom
   // One transaction: the account can't be deleted without its audit row, or the row written without the delete.
   await db.transaction(async (tx) => {
     await eraseBirthDates(tx, customerId);
+    await eraseHealthAnswers(tx, customerId);
     await tx.delete(customers).where(eq(customers.id, customerId));
     await writeAudit(tx, {
       actor: { type: "customer", id: customerId },

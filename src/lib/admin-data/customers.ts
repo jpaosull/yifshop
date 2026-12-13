@@ -14,6 +14,7 @@ import {
   waitlist,
 } from "@/db";
 import type { MutationOutcome, MutationSpec } from "@/lib/auth/admin/mutations";
+import { eraseHealthAnswers, healthAnswersForExport } from "@/lib/medicines/erase";
 import { newsletterDataForEmail } from "@/lib/newsletter/service";
 import { eraseBirthDates } from "@/lib/restricted/erase";
 import { likeTerm, UserError } from "./form";
@@ -114,6 +115,8 @@ export async function exportCustomer({ tx, input }: Ctx<typeof exportCustomerSpe
     orders: customerOrders,
     newsletter: await newsletterDataForEmail(tx, profile.email),
     waitlist: await waitlistDataForEmail(tx, profile.email),
+    // Medicines: health questions and answers (special-category data; in the export, never in the audit row).
+    healthAnswers: await healthAnswersForExport(tx, input.customerId),
   };
   return {
     target: { type: "customer", id: input.customerId },
@@ -183,6 +186,7 @@ export async function deleteCustomer({
     .where(eq(sql`lower(${waitlist.email})`, c.email.toLowerCase()))
     .returning({ id: waitlist.id });
   const birthDatesErased = await eraseBirthDates(tx, input.customerId);
+  const healthAnswersErased = await eraseHealthAnswers(tx, input.customerId);
   await tx.delete(customers).where(eq(customers.id, input.customerId));
   return {
     target: { type: "customer", id: input.customerId },
@@ -190,6 +194,7 @@ export async function deleteCustomer({
       ordersDetached: orderCount,
       waitlistDeleted: waitlistDeleted.length,
       ...(birthDatesErased > 0 ? { birthDatesErased } : {}),
+      ...(healthAnswersErased > 0 ? { healthAnswersErased } : {}),
     },
     result: undefined,
   };

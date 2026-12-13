@@ -5,6 +5,7 @@ import { MARKET_CODES, MARKETS, type MarketCode, marketPath } from "@/lib/market
 import { env } from "@/lib/security/env";
 import { cn } from "@/lib/utils";
 import { shop } from "@/shop.config";
+import { CommonLogo } from "./CommonLogo";
 import { NewsletterSignup } from "./NewsletterSignup";
 
 const link = "inline-block py-1.5 text-foreground no-underline underline-offset-4 hover:underline";
@@ -107,6 +108,7 @@ export function SiteFooter({ market }: { market: MarketCode }) {
             Shopping in {m.name}. {m.taxNote}.
           </p>
         </div>
+        <CommonLogo market={market} />
       </div>
     </footer>
   );

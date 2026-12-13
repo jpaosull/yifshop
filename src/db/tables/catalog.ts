@@ -64,6 +64,15 @@ export type ProductAvailability = (typeof productAvailability.enumValues)[number
  */
 export const restrictedCategory = pgEnum("restricted_category", ["alcohol", "tobacco", "nicotine"]);
 
+/**
+ * Non-prescription medicines (src/lib/medicines): sold only in markets where the shop has switched the
+ * category on. Prescription-only medicines are deliberately not a value: the template has no prescription
+ * flow and refuses them.
+ *   general_sale   general sales list / over the counter, sold without a pharmacist
+ *   pharmacy_only  pharmacy medicine: sold under a pharmacist's supervision (each order reviewed by default)
+ */
+export const medicineCategory = pgEnum("medicine_category", ["general_sale", "pharmacy_only"]);
+
 /** A product picture: a path under /public (e.g. /products/mug.jpg) or a full https URL. */
 export type ProductPhoto = { src: string; alt: string };
 
@@ -118,6 +127,8 @@ export const products = pgTable(
      * category (never lowers it), and age-limits a product that has no category. Null: no age of its own.
      */
     minAge: smallint("min_age"),
+    /** A non-prescription medicine's legal category; null for anything else. Details in product_medicines. */
+    medicine: medicineCategory("medicine"),
     /** Order on the home page, lowest first. */
     sortOrder: integer("sort_order").notNull().default(0),
     /**
@@ -134,6 +145,8 @@ export const products = pgTable(
     index("products_status_idx").on(t.status),
     index("products_category_idx").on(t.category),
     check("products_min_age_range", sql`${t.minAge} IS NULL OR ${t.minAge} BETWEEN 1 AND 99`),
+    // A medicine is never also alcohol, tobacco or nicotine: each has its own rules and payment path.
+    check("products_medicine_not_restricted", sql`${t.medicine} IS NULL OR ${t.restricted} IS NULL`),
     index("products_search_idx").using(
       "gin",
       sql`to_tsvector('simple', ${t.title} || ' ' || ${t.description} || ' ' || ${t.searchText})`,
