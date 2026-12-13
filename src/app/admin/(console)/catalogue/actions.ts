@@ -1,6 +1,4 @@
 "use server";
-// Catalogue server actions. Each one re-checks the session and role, validates with zod and writes its audit
-// row in the same transaction (see lib/admin-data/action.ts). Pages are not the security boundary.
 import { redirect } from "next/navigation";
 import { adminAction } from "@/lib/admin-data/action";
 import {
@@ -27,6 +25,12 @@ import {
   setVariantAlcohol,
   setVariantAlcoholSpec,
 } from "@/lib/restricted/admin";
+// Catalogue server actions. Each one re-checks the session and role, validates with zod and writes its audit
+// row in the same transaction (see lib/admin-data/action.ts). Pages are not the security boundary.
+import {
+  setProductSchedulingAction as setProductSchedulingFn,
+  setProductSchedulingSpec,
+} from "@/lib/scheduling/admin";
 import type { ActionState } from "@/lib/security/validation";
 import {
   setProductLimitsAction as setProductLimitsFn,
@@ -78,6 +82,16 @@ const setProductLimitsRun = adminAction(setProductLimitsSpec, setProductLimitsFn
 export async function setVariantSellingAction(prev: S, form: FormData): Promise<S> {
   return setVariantSellingRun(prev, form);
 }
+const setProductSchedulingRun = adminAction(
+  setProductSchedulingSpec,
+  setProductSchedulingFn,
+  async () => "Saved.",
+);
+
+export async function setProductSchedulingAction(prev: S, form: FormData): Promise<S> {
+  return setProductSchedulingRun(prev, form);
+}
+
 export async function setProductLimitsAction(prev: S, form: FormData): Promise<S> {
   return setProductLimitsRun(prev, form);
 }

@@ -22,6 +22,7 @@ The links below are raw Markdown on the main branch of https://github.com/jpaosu
 
 ## Docs
 
+- [Delivery dates, click and collect, and capacity](https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/delivery-dates.md): For shops that make things to order or hand them over in person: a bakery, a florist, a maker.
 - [Deploying the shop with an agent](https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/deploy-with-an-agent.md): A checklist for an AI agent driving a browser to deploy the shop for a person.
 - [Deploy to Vercel with Neon](https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/deploy.md): Deploy to Vercel with Neon and Resend, step by step, with every secret explained.
 - [Features in depth](https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/features.md): Sales and the EU 30-day price rule, pre-orders, coming soon, subscriptions, tax.

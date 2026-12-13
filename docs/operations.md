@@ -154,7 +154,11 @@ tracking, timestamps), `fulfilment_lines` (order line, quantity).
    and raise `order_lines.quantity_cancelled`; refund through the existing refund path.
 5. **Mark delivered** per fulfilment; when every non-cancelled shipment is delivered and the order is
    `shipped`, move it to `delivered` with `deliveredAt`.
-6. The logic lives in `src/lib/fulfilment/core.ts` (`shipEverything`, `deliverEverything`, `stopFulfilment`, ...);
+6. **Collection orders** (click and collect, `docs/delivery-dates.md`) use the same steps: every shipment is
+   made at the order's collection point (`orders.collection_location_id`; allocation and `createShipment` keep
+   to it), "shipped" means ready for collection (no carrier or tracking; the ready email replaces the shipped
+   one) and "delivered" means collected. No shipping label is made for them.
+7. The logic lives in `src/lib/fulfilment/core.ts` (`shipEverything`, `deliverEverything`, `stopFulfilment`, ...);
    `orderActionsFor` offers `ship` for `processing` and `partially_shipped`. `startFulfilment` in `create-from-payment.ts` remains the supplier hand-off point.
 
 ### Shipping labels

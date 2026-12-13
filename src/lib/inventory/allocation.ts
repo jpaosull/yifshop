@@ -34,7 +34,7 @@ type Candidate = { locationId: string; available: number };
  * (on_hand - committed - held_back > 0), by priority, then the default, then name. Held-back units are
  * never allocated here (staff can still send them by hand). Call with the variant locked.
  */
-async function candidates(tx: StoreTx, variantId: string): Promise<Candidate[]> {
+async function candidates(tx: StoreTx, variantId: string, onlyAt: string | null): Promise<Candidate[]> {
   const free = sql`${inventoryLevels.onHand} - ${inventoryLevels.committed} - ${inventoryLevels.heldBack}`;
   const rows = await tx
     .select({
@@ -49,6 +49,7 @@ async function candidates(tx: StoreTx, variantId: string): Promise<Candidate[]> 
         eq(locations.active, true),
         eq(locations.sellsOnline, true),
         gt(free, 0),
+        onlyAt ? eq(locations.id, onlyAt) : undefined,
       ),
     )
     .orderBy(asc(locations.priority), sql`${locations.isDefault} DESC`, asc(locations.name));
@@ -120,7 +121,7 @@ export type LineAllocation = {
  * every line of the order in full; failing that, per line, the best location that has the whole line;
  * failing that, split across locations best first. Whatever can't be committed is left short and an
  * `oversold` exception is queued for a person (the customer has paid, so the order stands), unless it was
- * bought on backorder.
+ * bought on backorder. A collection order (orders.collection_location_id) takes stock only at its point.
  *
  * Safe to call any number of times: a line never commits more than quantity - quantity_cancelled.
  */
@@ -129,7 +130,10 @@ export async function allocateOrder(
   orderId: string,
   actor: AuditActor,
 ): Promise<LineAllocation[]> {
-  const [order] = await tx.select({ number: orders.number }).from(orders).where(eq(orders.id, orderId));
+  const [order] = await tx
+    .select({ number: orders.number, collectionLocationId: orders.collectionLocationId })
+    .from(orders)
+    .where(eq(orders.id, orderId));
   if (!order) throw new InventoryError("Order not found");
   const lines = await tx
     .select({
@@ -167,7 +171,8 @@ export async function allocateOrder(
 
   // Free stock per variant and location, before this call.
   const free = new Map<string, Candidate[]>();
-  for (const vid of new Set(needs.map((n) => n.variantId))) free.set(vid, await candidates(tx, vid));
+  for (const vid of new Set(needs.map((n) => n.variantId)))
+    free.set(vid, await candidates(tx, vid, order.collectionLocationId));
   const freeBefore = new Map([...free].map(([vid, cs]) => [vid, cs.reduce((s, c) => s + c.available, 0)]));
 
   // 1. One location for the whole order, if any can.

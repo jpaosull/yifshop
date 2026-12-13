@@ -527,7 +527,12 @@ export async function countItems(db: StoreExecutor, cartId: string): Promise<num
 export async function saveCheckoutDetails(
   db: StoreExecutor,
   cartId: string,
-  d: { email: string; shippingAddress: PostalAddress; shippingMethod: string; discountCode: string | null },
+  d: {
+    email: string;
+    shippingAddress: PostalAddress | null;
+    shippingMethod: string | null;
+    discountCode: string | null;
+  },
 ): Promise<void> {
   await db
     .update(carts)

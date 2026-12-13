@@ -106,9 +106,10 @@ Each tool needs a scope on the token **and** the permission in your role that th
 | `shop_overview` | Markets and currencies, whether checkout is open (and why not), card payments set up, stock locations, orders needing action, who the token acts as | `dashboard:view` |
 | `sales_summary` | Orders and takings for a date range: revenue per currency with tax, shipping and discounts, orders per status, refunds, best sellers | `orders:read` |
 | `search_orders` | Find orders by number or email, status, market, dates or pre-orders. Emails are masked | `orders:read` |
-| `get_order` | One order in full: lines, answers, status history, shipments and tracking, payments and refunds (amounts only), open exceptions, internal notes | `orders:read` |
+| `get_order` | One order in full: lines, answers, status history, shipments and tracking, payments and refunds (amounts only), open exceptions, internal notes, delivery or collection and the day it is due | `orders:read` |
+| `orders_due` | Orders by the day they are due (delivery or collection), with how many of each product to make per day | `orders:read` |
 | `list_products` | Products with status, availability, stock and price range | `catalogue:read` |
-| `get_product` | One product: variants, each variant's price per market (regular, sale, and what a customer pays right now), stock by location | `catalogue:read` |
+| `get_product` | One product: variants, each variant's price per market (regular, sale, and what a customer pays right now), stock by location, the days' notice it needs and its daily limit | `catalogue:read` |
 | `low_stock` | Variants at or below their reorder point; with purchasing access, grouped by supplier with a suggested order | `inventory:read` |
 | `find_customer` | One customer by exact email: account, name, join date, their orders (guest orders too) | `customers:read` |
 | `subscriptions_summary` | Subscriptions per status and the next renewals | `subscriptions:read` |
@@ -128,8 +129,8 @@ Each tool needs a scope on the token **and** the permission in your role that th
 | `inventory:write` | `set_held_back` | Keep units back from sale at a location (they stay on hand) | `inventory:manage` |
 | `discounts:write` | `create_discount` | A percentage, fixed amount or free-shipping code | `discounts:write` |
 | `discounts:write` | `disable_discount` | Switch a code off (it is kept, with its history) | `discounts:write` |
-| `orders:write` | `ship_order` | Mark an order shipped with carrier and tracking; the customer is emailed | `orders:update` |
-| `orders:write` | `mark_order_delivered` | Mark a sent order delivered (starts the return window) | `orders:update` |
+| `orders:write` | `ship_order` | Mark an order shipped with carrier and tracking; the customer is emailed. A collection order is made ready for collection instead (no tracking; the customer is emailed where and when to collect) | `orders:update` |
+| `orders:write` | `mark_order_delivered` | Mark a sent order delivered, or a collection order collected (starts the return window) | `orders:update` |
 | `orders:write` | `add_order_note` | An internal note on an order, for staff only (also on the order's page in the admin) | `orders:update` |
 
 **Preview, then confirm.** Every change except `add_order_note` runs as a preview first: the shop runs the same checks and the same code as the admin, then undoes it and returns what would have changed. Nothing is saved and no email is sent. Claude shows you the preview and calls again with `confirm: true` only once you agree. The confirming call must carry the `previewToken` the preview returned: it is signed for that tool, those exact arguments, that admin and that API token, and lasts 10 minutes, so a change can't be confirmed without its preview or with different arguments.

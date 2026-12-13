@@ -461,6 +461,12 @@ export async function packingSlip(db: StoreExecutor, fulfilmentId: string) {
       shippingMethod: orders.shippingMethod,
       shippingAddress: orders.shippingAddress,
       minimumAge: orders.minimumAge,
+      collectionLocationId: orders.collectionLocationId,
+      collectionName: orders.collectionName,
+      collectionPhone: orders.collectionPhone,
+      dueDate: orders.dueDate,
+      dueSlotStart: orders.dueSlotStart,
+      dueSlotEnd: orders.dueSlotEnd,
     })
     .from(orders)
     .where(eq(orders.id, f.orderId));

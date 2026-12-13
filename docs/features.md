@@ -60,6 +60,10 @@ The limits are checked when adding to the cart, on the cart and checkout pages, 
 
 Subscriptions: a subscription line counts every delivery that can fall in a per-customer window (weekly with "2 per 30 days" is refused at checkout). Renewals are never blocked by purchase limits (the customer agreed when subscribing), but they do count towards a limited run, and a renewal that goes over one is flagged like any other order. A signed-in customer's guest cart is checked against their account's orders too.
 
+## Delivery dates, click and collect, and capacity
+
+Customers can collect from one of your stock locations, choose the day (and time) their order is delivered or collected, and you can limit how many orders, or how many of a product, are due on one day. A printable **Orders due** list adds up what to make each day. All off until switched on: see `docs/delivery-dates.md`.
+
 ## Subscriptions
 
 Any product can offer **Subscribe & save**: switch it on in the admin on the product's page, set the percentage off and the intervals customers choose from (every 2 weeks, every month, ...). Stripe Billing runs the schedule and charges the card; every paid renewal becomes an ordinary order in the admin.

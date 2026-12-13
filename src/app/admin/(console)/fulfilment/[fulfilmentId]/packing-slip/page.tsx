@@ -6,6 +6,7 @@ import { getDb } from "@/lib/db";
 import { marketForOrder } from "@/lib/email/order-confirmation";
 import { AGE_CHECK_NOTICE } from "@/lib/fulfilment/label";
 import { packingSlip } from "@/lib/fulfilment/queries";
+import { dueLabel } from "@/lib/scheduling/time";
 import { shop } from "@/shop.config";
 import { Badge, dateTime, IndexTable, Page, Section } from "../../../_components/ui";
 import { PrintButton } from "../../_components/print-button";
@@ -27,6 +28,12 @@ export default async function PackingSlipPage({
     ? [to.name, to.line1, to.line2, to.city, to.region, to.postalCode, to.country].filter(Boolean)
     : [];
   const from = fromAddress.length > 0 ? fromAddress : shop.seller.address;
+  // Click and collect: handed over at the counter to the customer named here.
+  const collection = order.collectionLocationId !== null;
+  const due = dueLabel(
+    { date: order.dueDate, slotStart: order.dueSlotStart, slotEnd: order.dueSlotEnd },
+    market.locale,
+  );
 
   return (
     <Page
@@ -50,9 +57,16 @@ export default async function PackingSlipPage({
               <div className="flex flex-col gap-0.5 text-right">
                 <span className="font-semibold">Order {order.number}</span>
                 <span className="text-muted-foreground">Placed {dateTime(order.placedAt)}</span>
-                <span className="text-muted-foreground">Sent from {shipment.locationName}</span>
-                {order.shippingMethod ? (
+                <span className="text-muted-foreground">
+                  {collection ? "Collect from" : "Sent from"} {shipment.locationName}
+                </span>
+                {order.shippingMethod && !collection ? (
                   <span className="text-muted-foreground">{order.shippingMethod}</span>
+                ) : null}
+                {due ? (
+                  <span className="font-semibold">
+                    {collection ? "Collection" : "Delivery"} day: {due}
+                  </span>
                 ) : null}
               </div>
             </div>
@@ -62,14 +76,22 @@ export default async function PackingSlipPage({
                 {slip.ageCheck.minimumAge ? ` (${slip.ageCheck.minimumAge}+)` : ""}
               </p>
             ) : null}
-            <div className="flex flex-col gap-0.5">
-              <span className="text-xs font-medium text-muted-foreground uppercase">Ship to</span>
-              {toLines.length > 0 ? (
-                toLines.map((l) => <span key={l}>{l}</span>)
-              ) : (
-                <span className="text-muted-foreground">No address on the order</span>
-              )}
-            </div>
+            {collection ? (
+              <div className="flex flex-col gap-0.5">
+                <span className="text-2xl font-bold uppercase">Collection</span>
+                <span className="text-lg font-semibold">{order.collectionName ?? "No name given"}</span>
+                {order.collectionPhone ? <span>{order.collectionPhone}</span> : null}
+              </div>
+            ) : (
+              <div className="flex flex-col gap-0.5">
+                <span className="text-xs font-medium text-muted-foreground uppercase">Ship to</span>
+                {toLines.length > 0 ? (
+                  toLines.map((l) => <span key={l}>{l}</span>)
+                ) : (
+                  <span className="text-muted-foreground">No address on the order</span>
+                )}
+              </div>
+            )}
           </div>
         </Section>
         <IndexTable headings={["", "Item", "SKU", { label: "Qty", align: "end" }]}>

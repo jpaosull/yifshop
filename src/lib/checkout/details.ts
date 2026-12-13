@@ -76,6 +76,42 @@ export function checkoutDetailsSchema(market: Pick<Market, "key" | "shipTo">) {
 
 export type CheckoutDetails = z.output<ReturnType<typeof checkoutDetailsSchema>>;
 
+/**
+ * Click and collect: no delivery address, only who collects (name, email, optional phone), the code and the
+ * newsletter box. Gives the same shape as checkoutDetailsSchema with the address left empty; the order's
+ * country is the collection point's (prepareCheckout).
+ */
+export function collectionDetailsSchema() {
+  return z
+    .object({
+      email: zEmail,
+      name: line(100, "a name"),
+      phone: optionalLine(32).refine((p) => !p || /^[+\d][\d\s()-]{5,31}$/.test(p), "Check the phone number"),
+      discountCode: optionalLine(64),
+      newsletter: z
+        .literal("on")
+        .optional()
+        .transform((v) => v === "on"),
+    })
+    .transform(
+      (v): CheckoutDetails => ({
+        ...v,
+        line1: "",
+        line2: undefined,
+        city: "",
+        region: undefined,
+        postalCode: undefined,
+        country: "",
+        shippingMethod: "collection",
+      }),
+    );
+}
+
+/** The details schema for how the order arrives. */
+export function detailsSchemaFor(market: Pick<Market, "key" | "shipTo">, method: "delivery" | "collection") {
+  return method === "collection" ? collectionDetailsSchema() : checkoutDetailsSchema(market);
+}
+
 export function toPostalAddress(d: CheckoutDetails): PostalAddress {
   const a: PostalAddress = {
     name: d.name,

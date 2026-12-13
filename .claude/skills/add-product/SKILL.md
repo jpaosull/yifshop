@@ -108,6 +108,8 @@ Each variant:
 
 The product itself also takes `maxPerOrder`, `maxPerCustomer` and `maxPerCustomerDays`, over all its variants together. Left out, each of these keeps its current value.
 
+For shops that let customers choose a delivery or collection day (`docs/delivery-dates.md`), the product also takes `noticeDays` (integer 0 to 365 or null: the days' notice it needs, e.g. `3` for "cakes need 3 days' notice"; the longest in a cart wins) and `dailyLimit` (integer or null: the most units of it, all variants and markets together, due on one day, e.g. `20`). Left out, each keeps its current value; `null` clears it.
+
 What a left-out key does on an existing product:
 
 - Product keys left out keep their current value. On a new product they take the defaults.

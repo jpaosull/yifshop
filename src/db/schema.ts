@@ -13,5 +13,6 @@ export * from "./tables/ops";
 export * from "./tables/orders";
 export * from "./tables/purchasing";
 export * from "./tables/returns";
+export * from "./tables/scheduling";
 export * from "./tables/subscriptions";
 export * from "./tables/waitlist";

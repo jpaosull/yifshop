@@ -466,7 +466,7 @@ const shipOrder = defineTool({
   name: "ship_order",
   title: "Mark an order shipped",
   description:
-    "Mark an order as shipped, with optional carrier and tracking: shipments already being packed leave, and everything still unsent goes in one shipment per stock location (stock comes off there). The order must be processing or partially shipped. Once confirmed, the customer is emailed that it is on its way. Preview first.",
+    "Mark an order as shipped, with optional carrier and tracking: shipments already being packed leave, and everything still unsent goes in one shipment per stock location (stock comes off there). The order must be processing or partially shipped. Once confirmed, the customer is emailed that it is on its way. A collection order (click and collect; get_order shows fulfilment.method) is instead made ready for collection at its collection point: no carrier or tracking, and the customer is emailed the point's address, opening hours and instructions. Preview first.",
   scope: "orders:write",
   permission: "orders:update",
   input: z.object({ order: z.string().trim().min(1).describe("Order number or id"), ...tracking, confirm }),
@@ -497,7 +497,7 @@ const markDelivered = defineTool({
   name: "mark_order_delivered",
   title: "Mark an order delivered",
   description:
-    "Mark an order that has been sent in full as delivered. This starts the customer's return window.",
+    "Mark an order that has been sent in full as delivered, or a collection order that is ready as collected. This completes it and starts the customer's return window.",
   scope: "orders:write",
   permission: "orders:update",
   input: z.object({ order: z.string().trim().min(1).describe("Order number or id"), confirm }),

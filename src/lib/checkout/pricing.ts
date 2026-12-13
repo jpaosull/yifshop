@@ -7,6 +7,7 @@ import { buyerIdentity } from "@/lib/buyers/identity";
 import { type CartRow, listLines } from "@/lib/cart/cart";
 import { personalisationStillValid } from "@/lib/cart/personalisation";
 import { getEffectivePrices, lineTitle } from "@/lib/catalog";
+import { type CollectionPoint, freeAt, getCollectionPoint } from "@/lib/collection/points";
 import { type MarketKey, marketForKey } from "@/lib/markets";
 import { evaluateMedicines, loadMedicines } from "@/lib/medicines/data";
 import { medicineSaleCheck } from "@/lib/medicines/rules";
@@ -36,7 +37,9 @@ export type LineProblem = {
     | "medicine_subscription"
     | "medicine_rules"
     | "sold_out"
-    | "purchase_limit";
+    | "purchase_limit"
+    | "not_at_point"
+    | "not_for_collection";
   /** A message for this line in particular (the medicine rules name the ingredient or limit). */
   message?: string;
 };
@@ -63,6 +66,8 @@ export const LINE_PROBLEM_MESSAGES: Record<LineProblem["reason"], string> = {
   medicine_rules: "This medicine can't be ordered like this. Please remove it",
   sold_out: "Sold out. Please remove it",
   purchase_limit: "You've reached the limit for this item. Please lower the quantity",
+  not_at_point: "Not enough of this at the collection point. Choose delivery or another point",
+  not_for_collection: "This can't be collected. Please choose delivery",
 };
 
 export type PriceCartOptions = {
@@ -75,8 +80,16 @@ export type PriceCartOptions = {
   destinationCountry?: string | null;
   /** The signed-in customer, for limits per customer (a guest cart has none of its own). */
   customerId?: string | null;
+  /**
+   * Click and collect: the collection point chosen. Stock must be free there, the point's fee replaces the
+   * delivery charge, and tax follows the point's country (where the goods are collected).
+   */
+  collectionPointId?: string | null;
   now?: Date;
 };
+
+/** The shipping method name a collection order's fee is quoted under. */
+export const COLLECTION_METHOD = "collection";
 
 export type PriceCartResult =
   | {
@@ -86,8 +99,11 @@ export type PriceCartResult =
       discountError: DiscountRejection | "unknown" | null;
       /** Why a pharmacist must review this order (src/lib/medicines). Empty for most orders. */
       medicineReview: string[];
+      /** The collection point the cart was priced for, or null for delivery. */
+      collection: CollectionPoint | null;
     }
   | { ok: false; reason: "empty" }
+  | { ok: false; reason: "collection_point" }
   | { ok: false; reason: "lines"; problems: LineProblem[] }
   | { ok: false; reason: "no_shipping" | "unknown_shipping_method" };
 
@@ -131,6 +147,20 @@ export async function priceCart(
 
   const rows = await listLines(db, cart.id);
   if (rows.length === 0) return { ok: false, reason: "empty" };
+  // Click and collect: the point must be offered in this market; its free stock stands in for the website's.
+  const point = opts.collectionPointId
+    ? await getCollectionPoint(db, opts.collectionPointId, marketInfo)
+    : null;
+  if (opts.collectionPointId && !point) return { ok: false, reason: "collection_point" };
+  const pointStock = point
+    ? await freeAt(
+        db,
+        point.id,
+        rows.filter((r) => r.stock !== null).map((r) => r.variantId),
+      )
+    : null;
+  const stockOf = (r: { variantId: string; stock: number | null }) =>
+    r.stock === null ? null : pointStock ? (pointStock.get(r.variantId) ?? 0) : r.stock;
 
   // Every line's price as it is at this moment (a sale counts only while its window is open).
   const priceOf = await getEffectivePrices(
@@ -211,8 +241,26 @@ export async function priceCart(
       problems.push({ lineId: r.id, reason: "below_minimum_price" });
       continue;
     }
-    if (r.stock !== null && !r.backorder && (wantedByVariant.get(r.variantId) ?? 0) > r.stock) {
-      problems.push({ lineId: r.id, reason: "out_of_stock" });
+    // Collection: not for age-restricted items, medicines or subscriptions (their checks and renewals
+    // assume a delivery address).
+    if (point && (r.restricted || r.medicine || r.subscription)) {
+      problems.push({ lineId: r.id, reason: "not_for_collection" });
+      continue;
+    }
+    const stock = stockOf(r);
+    if (stock !== null && !r.backorder && (wantedByVariant.get(r.variantId) ?? 0) > stock) {
+      problems.push(
+        point
+          ? {
+              lineId: r.id,
+              reason: "not_at_point",
+              message:
+                stock === 0
+                  ? `Not available to collect from ${point.name}. Choose delivery or another point`
+                  : `Only ${stock} available to collect from ${point.name}. Lower the quantity, or choose delivery`,
+            }
+          : { lineId: r.id, reason: "out_of_stock" },
+      );
       continue;
     }
     const run = runs.get(r.variantId);
@@ -220,9 +268,9 @@ export async function priceCart(
       problems.push({ lineId: r.id, reason: "sold_out", message: onlyLeftMessage(run.left) });
       continue;
     }
-    const free = stockLeft.get(r.variantId) ?? Math.max(0, r.stock ?? 0);
+    const free = stockLeft.get(r.variantId) ?? Math.max(0, stock ?? 0);
     const backordered = backorderedUnits(
-      { stock: free, backorder: r.backorder && r.stock !== null },
+      { stock: free, backorder: r.backorder && stock !== null },
       r.quantity,
     );
     stockLeft.set(r.variantId, Math.max(0, free - r.quantity));
@@ -304,11 +352,22 @@ export async function priceCart(
   if (problems.length > 0) return { ok: false, reason: "lines", problems };
 
   const shippingOptions = await listShippingOptions(db, market, currency);
-  if (shippingOptions.length === 0) return { ok: false, reason: "no_shipping" };
-  const wanted = opts.shippingMethod ?? cart.shippingMethod;
-  const shipping = wanted ? shippingOptions.find((s) => s.method === wanted) : shippingOptions[0];
-  if (!shipping) {
-    if (opts.shippingMethod) return { ok: false, reason: "unknown_shipping_method" };
+  let shipping: ShippingOption | undefined;
+  if (point) {
+    // Collected: the point's fee instead of a delivery rate (taxed like delivery), never free over a total.
+    shipping = {
+      method: COLLECTION_METHOD,
+      amountMinor: point.feeMinor,
+      currency,
+      freeOverMinor: null,
+      minDays: null,
+      maxDays: null,
+    };
+  } else {
+    if (shippingOptions.length === 0) return { ok: false, reason: "no_shipping" };
+    const wanted = opts.shippingMethod ?? cart.shippingMethod;
+    shipping = wanted ? shippingOptions.find((s) => s.method === wanted) : shippingOptions[0];
+    if (!shipping && opts.shippingMethod) return { ok: false, reason: "unknown_shipping_method" };
   }
 
   let discountError: DiscountRejection | "unknown" | null = null;
@@ -323,14 +382,17 @@ export async function priceCart(
     }
   }
 
-  const destinationCountry = opts.destinationCountry ?? (cart.shippingAddress?.country || market);
+  // Tax follows where the goods are handed over: the delivery country, or the collection point's.
+  const destinationCountry = point
+    ? point.country
+    : (opts.destinationCountry ?? (cart.shippingAddress?.country || market));
   const { quote, discountRejected } = await buildQuote({
     market,
     currency,
     lines,
     shipping: shipping ?? shippingOptions[0]!,
     discount,
-    taxRegion: opts.taxRegion ?? cart.shippingAddress?.region ?? null,
+    taxRegion: point ? null : (opts.taxRegion ?? cart.shippingAddress?.region ?? null),
     destinationCountry,
     euSales: market === "EU" ? await euCrossBorderSales(db, now) : undefined,
     now,
@@ -341,6 +403,7 @@ export async function priceCart(
     shippingOptions,
     discountError: discountError ?? discountRejected,
     medicineReview: med.review,
+    collection: point,
   };
 }
 

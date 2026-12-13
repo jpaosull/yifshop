@@ -9,6 +9,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { carts, payments, type StoreDb } from "@/db";
 import type { CartRow } from "@/lib/cart/cart";
 import type { CheckoutDetails } from "@/lib/checkout/details";
+import type { FulfilmentChoice } from "@/lib/checkout/fulfilment-choice";
 import { hasRestricted, hasSubscription } from "@/lib/checkout/quote";
 import { type PrepareError, prepareCheckout } from "@/lib/checkout/start-payment";
 import { type ConfirmationState, loadAuthorisedOrder } from "@/lib/orders/confirmation";
@@ -43,6 +44,7 @@ export async function startRestrictedPayment(
     age?: AgeAnswer | null;
     /** Medicines' health-question fields (src/lib/medicines/questions.ts healthFieldsFromForm). */
     health?: Record<string, string> | null;
+    fulfilment?: FulfilmentChoice | null;
   },
 ): Promise<RestrictedStartResult> {
   const { db, provider } = deps;

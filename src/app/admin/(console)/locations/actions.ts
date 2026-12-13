@@ -12,6 +12,7 @@ import {
   updateLocationAction,
   updateLocationSpec,
 } from "@/lib/inventory/admin";
+import { saveCollectionPointAction, saveCollectionPointSpec } from "@/lib/scheduling/admin";
 import type { ActionState } from "@/lib/security/validation";
 
 type S = ActionState;
@@ -26,6 +27,11 @@ const defaultRun = adminAction(
   async () => "Default changed",
 );
 
+const collectionRun = adminAction(saveCollectionPointSpec, saveCollectionPointAction);
+
+export async function saveCollectionFormAction(prev: S, form: FormData): Promise<S> {
+  return collectionRun(prev, form);
+}
 export async function createLocationFormAction(prev: S, form: FormData): Promise<S> {
   return createRun(prev, form);
 }

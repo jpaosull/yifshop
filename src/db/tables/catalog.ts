@@ -137,6 +137,16 @@ export const products = pgTable(
     maxPerOrder: integer("max_per_order"),
     maxPerCustomer: integer("max_per_customer"),
     maxPerCustomerDays: integer("max_per_customer_days"),
+    /**
+     * Delivery and collection dates (src/lib/scheduling): the days' notice this product needs ("cakes need
+     * 3 days' notice"). The cart's longest notice wins over the market's own minimum. Null: no notice of its own.
+     */
+    noticeDays: integer("notice_days"),
+    /**
+     * Most units of this product (all variants, every market) due on one delivery or collection day ("20
+     * celebration cakes a day"). Full days disappear from the date picker. Null: no limit.
+     */
+    dailyLimit: integer("daily_limit"),
     /** Order on the home page, lowest first. */
     sortOrder: integer("sort_order").notNull().default(0),
     /**
@@ -154,6 +164,8 @@ export const products = pgTable(
     index("products_category_idx").on(t.category),
     check("products_min_age_range", sql`${t.minAge} IS NULL OR ${t.minAge} BETWEEN 1 AND 99`),
     check("products_max_per_order_positive", sql`${t.maxPerOrder} IS NULL OR ${t.maxPerOrder} > 0`),
+    check("products_notice_days_range", sql`${t.noticeDays} IS NULL OR ${t.noticeDays} BETWEEN 0 AND 365`),
+    check("products_daily_limit_positive", sql`${t.dailyLimit} IS NULL OR ${t.dailyLimit} > 0`),
     check(
       "products_max_per_customer_period",
       sql`(${t.maxPerCustomer} IS NULL AND ${t.maxPerCustomerDays} IS NULL) OR (${t.maxPerCustomer} > 0 AND ${t.maxPerCustomerDays} BETWEEN 1 AND 3650)`,

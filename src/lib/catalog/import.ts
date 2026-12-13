@@ -8,6 +8,7 @@
 // holds the database URL. Everything runs in one transaction: the product is saved whole or not at all.
 //
 // The file format is documented, with an example, in .claude/skills/add-product/SKILL.md.
+
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { productOptions, products, productVariants, type StoreDb, type StoreTx } from "@/db";
@@ -33,6 +34,11 @@ import {
   setVariantAlcoholSpec,
 } from "@/lib/restricted/admin";
 import { MIN_AGE_CEILING, MIN_AGE_FLOOR, RESTRICTED_CATEGORIES } from "@/lib/restricted/categories";
+import {
+  MAX_NOTICE_DAYS,
+  setProductSchedulingAction,
+  setProductSchedulingSpec,
+} from "@/lib/scheduling/admin";
 import { HttpError, validate } from "@/lib/security/validation";
 import {
   MAX_LIMIT_DAYS,
@@ -267,6 +273,12 @@ export const productFileSchema = z
     /** The SKU of the variant to show first. */
     defaultSku: z.string().trim().min(1).nullable().optional(),
     ...limitKeys,
+    /**
+     * Delivery and collection dates (docs/delivery-dates.md): the days' notice it needs, and the most units
+     * that can be due on one day. Left out: kept; null: none of its own.
+     */
+    noticeDays: z.number().int().min(0).max(MAX_NOTICE_DAYS).nullable().optional(),
+    dailyLimit: z.number().int().min(1).max(MAX_STOCK).nullable().optional(),
   })
   .refine((p) => new Set(p.variants.map((v) => v.sku.toUpperCase())).size === p.variants.length, {
     error: "Each variant needs its own SKU",
@@ -1026,6 +1038,22 @@ export async function importProduct(
             maxPerCustomerDays: str(keep(data.maxPerCustomerDays, row.maxPerCustomerDays)),
           },
           setProductLimitsAction,
+        );
+      }
+
+      if (data.noticeDays !== undefined || data.dailyLimit !== undefined) {
+        const keep = <T>(given: T | undefined, current: T) => (given === undefined ? current : given);
+        await apply(
+          tx,
+          actor,
+          "dates",
+          setProductSchedulingSpec,
+          {
+            productId,
+            noticeDays: str(keep(data.noticeDays, row.noticeDays)),
+            dailyLimit: str(keep(data.dailyLimit, row.dailyLimit)),
+          },
+          setProductSchedulingAction,
         );
       }
 

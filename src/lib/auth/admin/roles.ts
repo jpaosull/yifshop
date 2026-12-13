@@ -72,9 +72,12 @@ export const ADMIN_SECTIONS = [
   { slug: "newsletter", title: "Newsletter", permission: "newsletter:read" },
   { slug: "discounts", title: "Discounts", permission: "discounts:write" },
   { slug: "shipping", title: "Shipping", permission: "shipping:write" },
+  { slug: "delivery-dates", title: "Delivery dates", permission: "shipping:write" },
   { slug: "markets", title: "Markets", permission: "markets:write" },
   { slug: "exceptions", title: "Exceptions", permission: "exceptions:resolve" },
   { slug: "fulfilment", title: "Fulfilment", permission: "orders:read" },
+  // Orders by delivery or collection date, and what to make each day (src/lib/scheduling).
+  { slug: "due", title: "Orders due", permission: "orders:read" },
   { slug: "returns", title: "Returns", permission: "returns:read" },
   { slug: "subscriptions", title: "Subscriptions", permission: "subscriptions:read" },
   { slug: "inventory", title: "Inventory", permission: "inventory:read" },

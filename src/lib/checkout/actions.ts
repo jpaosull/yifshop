@@ -20,8 +20,9 @@ import { formToObject } from "@/lib/security/validation";
 import { shop } from "@/shop.config";
 import { checkoutAvailabilityForRequest } from "./availability";
 import { saveCartDetails, setCartDiscount } from "./cart-details";
-import { checkoutDetailsSchema } from "./details";
+import { detailsSchemaFor } from "./details";
 import { DISCOUNT_MESSAGES } from "./discounts";
+import { fulfilmentChoiceFromForm } from "./fulfilment-choice";
 import { allowRequest, requestIp } from "./limits";
 import { lineProblemMessage, priceCart } from "./pricing";
 import type { Quote } from "./quote";
@@ -37,6 +38,8 @@ const previewSchema = z.object({
   discountCode: z.string().trim().max(64).optional(),
   region: z.string().trim().max(80).optional(),
   country: z.string().trim().max(2).optional(),
+  /** Click and collect: the point chosen (its fee and country price the order). Empty: delivery. */
+  collectionPoint: z.string().trim().max(64).optional(),
 });
 
 /** Totals for the current cart with a chosen delivery option and code. Saves nothing. */
@@ -58,9 +61,11 @@ export async function previewQuoteAction(input: z.input<typeof previewSchema>): 
     taxRegion: parsed.data.region || null,
     // Only a country this market delivers to; anything else falls back to the saved address or an estimate.
     destinationCountry: country && avail.market.shipTo.includes(country) ? country : undefined,
+    collectionPointId: parsed.data.collectionPoint || null,
   });
   if (!r.ok) {
     if (r.reason === "lines") return { ok: false, message: lineProblemMessage(r.problems[0]!) };
+    if (r.reason === "collection_point") return { ok: false, message: "Choose where to collect your order" };
     return { ok: false, message: r.reason === "empty" ? "Your cart is empty" : "Choose a delivery option" };
   }
   if (r.quote.market === "GB" && !ukConsignmentAllowed(r.quote))
@@ -95,7 +100,8 @@ export async function startPaymentAction(form: FormData): Promise<PayState> {
   const bot = await verifyTurnstile(token, await requestIp());
   if (!bot.success) return { ok: false, message: "Please complete the check above the Pay button" };
 
-  const details = checkoutDetailsSchema(avail.market).safeParse(raw);
+  const fulfilment = fulfilmentChoiceFromForm(raw);
+  const details = detailsSchemaFor(avail.market, fulfilment.method).safeParse(raw);
   if (!details.success) {
     return {
       ok: false,
@@ -116,12 +122,13 @@ export async function startPaymentAction(form: FormData): Promise<PayState> {
       customer: customer && { id: customer.id, emailVerified: customer.emailVerified },
       age: ageAnswerFromForm(raw),
       health: healthFieldsFromForm(raw),
+      fulfilment,
     },
   );
   if (!r.ok) {
     if (r.error === "discount")
       return { ok: false, message: r.message, fieldErrors: { discountCode: [r.message] } };
-    if (r.error === "age" || r.error === "health")
+    if (r.error === "age" || r.error === "health" || r.error === "due_date")
       return { ok: false, message: r.message, fieldErrors: r.fieldErrors };
     return { ok: false, message: r.message };
   }
@@ -157,7 +164,8 @@ export async function placeOfflineOrderAction(form: FormData): Promise<OfflineOr
   const bot = await verifyTurnstile(token, await requestIp());
   if (!bot.success) return { ok: false, message: "Please complete the check above the button" };
 
-  const details = checkoutDetailsSchema(avail.market).safeParse(raw);
+  const fulfilment = fulfilmentChoiceFromForm(raw);
+  const details = detailsSchemaFor(avail.market, fulfilment.method).safeParse(raw);
   if (!details.success) {
     return {
       ok: false,
@@ -174,12 +182,18 @@ export async function placeOfflineOrderAction(form: FormData): Promise<OfflineOr
       db,
       actor: cart.customerId ? { type: "customer", id: cart.customerId } : { type: "system", id: "checkout" },
     },
-    { cart, details: details.data, age: ageAnswerFromForm(raw), health: healthFieldsFromForm(raw) },
+    {
+      cart,
+      details: details.data,
+      age: ageAnswerFromForm(raw),
+      health: healthFieldsFromForm(raw),
+      fulfilment,
+    },
   );
   if (!r.ok) {
     if (r.error === "discount")
       return { ok: false, message: r.message, fieldErrors: { discountCode: [r.message] } };
-    if (r.error === "age" || r.error === "health")
+    if (r.error === "age" || r.error === "health" || r.error === "due_date")
       return { ok: false, message: r.message, fieldErrors: r.fieldErrors };
     return { ok: false, message: r.message };
   }
@@ -213,7 +227,8 @@ export async function startRestrictedPaymentAction(form: FormData): Promise<Rest
   const bot = await verifyTurnstile(token, await requestIp());
   if (!bot.success) return { ok: false, message: "Please complete the check above the Pay button" };
 
-  const details = checkoutDetailsSchema(avail.market).safeParse(raw);
+  const fulfilment = fulfilmentChoiceFromForm(raw);
+  const details = detailsSchemaFor(avail.market, fulfilment.method).safeParse(raw);
   if (!details.success) {
     return {
       ok: false,
@@ -233,12 +248,13 @@ export async function startRestrictedPaymentAction(form: FormData): Promise<Rest
       customer: customer && { id: customer.id, emailVerified: customer.emailVerified },
       age: ageAnswerFromForm(raw),
       health: healthFieldsFromForm(raw),
+      fulfilment,
     },
   );
   if (!r.ok) {
     if (r.error === "discount")
       return { ok: false, message: r.message, fieldErrors: { discountCode: [r.message] } };
-    if (r.error === "age" || r.error === "health")
+    if (r.error === "age" || r.error === "health" || r.error === "due_date")
       return { ok: false, message: r.message, fieldErrors: r.fieldErrors };
     return { ok: false, message: r.message };
   }

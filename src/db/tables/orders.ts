@@ -31,7 +31,9 @@ import {
   restrictedCategory,
   type VariantOptionSnapshot,
 } from "./catalog";
+import { locations } from "./inventory";
 import type { HealthQuestion, StrengthUnit } from "./medicines";
+import { fulfilmentMethod, fulfilmentSlots } from "./scheduling";
 
 const tz = { withTimezone: true } as const;
 
@@ -248,6 +250,25 @@ export const orders = pgTable(
      * erased as soon as the check is decided (src/lib/orders/erasure.ts), then this is cleared.
      */
     erasureRequestedAt: timestamp("erasure_requested_at", tz),
+    /**
+     * How the order reaches the customer (src/lib/collection): sent to shipping_address, or collected from
+     * collection_location_id. A collection order has no shipping address; the name and phone to collect
+     * under are in collection_name and collection_phone.
+     */
+    fulfilmentMethod: fulfilmentMethod("fulfilment_method").notNull().default("delivery"),
+    collectionLocationId: uuid("collection_location_id").references(() => locations.id, {
+      onDelete: "restrict",
+    }),
+    collectionName: text("collection_name"),
+    collectionPhone: text("collection_phone"),
+    /**
+     * The delivery or collection date the customer chose (src/lib/scheduling), and its time slot as it was
+     * sold ("09:00" to "12:00"). Null: no date was chosen. Counted for capacity while the order stands.
+     */
+    dueDate: date("due_date", { mode: "string" }),
+    dueSlotId: uuid("due_slot_id").references(() => fulfilmentSlots.id, { onDelete: "set null" }),
+    dueSlotStart: text("due_slot_start"),
+    dueSlotEnd: text("due_slot_end"),
     /** Filled in when the order is marked shipped. */
     carrier: text("carrier"),
     trackingNumber: text("tracking_number"),
@@ -272,6 +293,15 @@ export const orders = pgTable(
       .where(sql`${t.medicineAddressKey} IS NOT NULL`),
     index("orders_buyer_email_key_idx").on(t.buyerEmailKey).where(sql`${t.buyerEmailKey} IS NOT NULL`),
     index("orders_buyer_address_key_idx").on(t.buyerAddressKey).where(sql`${t.buyerAddressKey} IS NOT NULL`),
+    index("orders_due_date_idx").on(t.dueDate).where(sql`${t.dueDate} IS NOT NULL`),
+    check(
+      "orders_collection_has_point",
+      sql`${t.fulfilmentMethod} <> 'collection' OR ${t.collectionLocationId} IS NOT NULL`,
+    ),
+    check(
+      "orders_slot_has_date",
+      sql`(${t.dueSlotStart} IS NULL AND ${t.dueSlotEnd} IS NULL) OR ${t.dueDate} IS NOT NULL`,
+    ),
     check(
       "orders_totals_nonnegative",
       sql`${t.subtotalMinor} >= 0 AND ${t.discountMinor} >= 0 AND ${t.shippingMinor} >= 0 AND ${t.taxMinor} >= 0 AND ${t.totalMinor} >= 0 AND ${t.eurTotalMinor} >= 0`,

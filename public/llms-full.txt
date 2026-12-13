@@ -176,6 +176,7 @@ Yifshop gives you a working shop, not legal or tax advice. The tax code assumes 
 
 - [Features in depth](docs/features.md): sales and the EU 30-day price rule, pre-orders, coming soon, subscriptions, tax.
 - [Running the shop](docs/operations.md): fulfilment, returns, stock, purchase orders, shipping labels, scheduled jobs.
+- [Delivery dates, click and collect, and capacity](docs/delivery-dates.md): collection points, delivery or collection days and time slots, daily limits and the orders due list, off by default.
 - [Age-restricted products](docs/restricted-products.md): alcohol, tobacco and vapes, off by default; the switches, age checks and payment providers.
 - [Medicines](docs/medicines.md): non-prescription medicines, off by default; ingredient and clash checks, health questions, limits, the pharmacist's review queue and the EU common logo.
 - [Deploy guide](docs/deploy.md) and [deploying with an agent](docs/deploy-with-an-agent.md).
@@ -612,9 +613,10 @@ Each tool needs a scope on the token **and** the permission in your role that th
 | `shop_overview` | Markets and currencies, whether checkout is open (and why not), card payments set up, stock locations, orders needing action, who the token acts as | `dashboard:view` |
 | `sales_summary` | Orders and takings for a date range: revenue per currency with tax, shipping and discounts, orders per status, refunds, best sellers | `orders:read` |
 | `search_orders` | Find orders by number or email, status, market, dates or pre-orders. Emails are masked | `orders:read` |
-| `get_order` | One order in full: lines, answers, status history, shipments and tracking, payments and refunds (amounts only), open exceptions, internal notes | `orders:read` |
+| `get_order` | One order in full: lines, answers, status history, shipments and tracking, payments and refunds (amounts only), open exceptions, internal notes, delivery or collection and the day it is due | `orders:read` |
+| `orders_due` | Orders by the day they are due (delivery or collection), with how many of each product to make per day | `orders:read` |
 | `list_products` | Products with status, availability, stock and price range | `catalogue:read` |
-| `get_product` | One product: variants, each variant's price per market (regular, sale, and what a customer pays right now), stock by location | `catalogue:read` |
+| `get_product` | One product: variants, each variant's price per market (regular, sale, and what a customer pays right now), stock by location, the days' notice it needs and its daily limit | `catalogue:read` |
 | `low_stock` | Variants at or below their reorder point; with purchasing access, grouped by supplier with a suggested order | `inventory:read` |
 | `find_customer` | One customer by exact email: account, name, join date, their orders (guest orders too) | `customers:read` |
 | `subscriptions_summary` | Subscriptions per status and the next renewals | `subscriptions:read` |
@@ -634,8 +636,8 @@ Each tool needs a scope on the token **and** the permission in your role that th
 | `inventory:write` | `set_held_back` | Keep units back from sale at a location (they stay on hand) | `inventory:manage` |
 | `discounts:write` | `create_discount` | A percentage, fixed amount or free-shipping code | `discounts:write` |
 | `discounts:write` | `disable_discount` | Switch a code off (it is kept, with its history) | `discounts:write` |
-| `orders:write` | `ship_order` | Mark an order shipped with carrier and tracking; the customer is emailed | `orders:update` |
-| `orders:write` | `mark_order_delivered` | Mark a sent order delivered (starts the return window) | `orders:update` |
+| `orders:write` | `ship_order` | Mark an order shipped with carrier and tracking; the customer is emailed. A collection order is made ready for collection instead (no tracking; the customer is emailed where and when to collect) | `orders:update` |
+| `orders:write` | `mark_order_delivered` | Mark a sent order delivered, or a collection order collected (starts the return window) | `orders:update` |
 | `orders:write` | `add_order_note` | An internal note on an order, for staff only (also on the order's page in the admin) | `orders:update` |
 
 **Preview, then confirm.** Every change except `add_order_note` runs as a preview first: the shop runs the same checks and the same code as the admin, then undoes it and returns what would have changed. Nothing is saved and no email is sent. Claude shows you the preview and calls again with `confirm: true` only once you agree. The confirming call must carry the `previewToken` the preview returned: it is signed for that tool, those exact arguments, that admin and that API token, and lasts 10 minutes, so a change can't be confirmed without its preview or with different arguments.
@@ -892,6 +894,81 @@ The index lists raw Markdown URLs. Fetch with WebFetch (or `curl -sL` in a shell
 - If the question is "how do I change X in my shop" and the user is in a Yifshop repository, follow the repository's skills rather than describing the steps.
 - If the docs don't cover it, say that. Don't invent features: Yifshop is a template, so the answer may be "that is a code change in `src/...`" (CLAUDE.md names the place).
 - Outside a repository and the user wants to build: point to the `start-yifshop` skill.
+
+---
+
+<!-- source: https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/delivery-dates.md -->
+
+# Delivery dates, click and collect, and capacity
+
+For shops that make things to order or hand them over in person: a bakery, a florist, a maker. Customers can collect from one of your locations, choose the day (and time) their order is delivered or collected, and you can limit how much is due on one day. Everything here is off until you switch it on, so a shop that doesn't use it behaves exactly as before.
+
+Code: `src/lib/collection` (collection points), `src/lib/scheduling` (dates, slots, capacity, the Orders due list), `src/lib/checkout/fulfilment-options.ts` (what checkout offers). Migration `0021_dates_and_collection`.
+
+## Click and collect
+
+Any stock location can be a collection point: in the admin, **Locations**, open a location, **Click and collect**.
+
+| Setting | What it does |
+| --- | --- |
+| Customers can collect here | Turns it on. The location must have **Sells online** ticked and a country. |
+| Opening hours | Free text, as customers read it ("Mon to Fri 9:00 to 17:00"). Shown at checkout, on the order page and in the ready email. |
+| Collection instructions | What to do on arrival ("Ring the bell at the side door"). |
+| Ready in (hours) | Roughly how long an order takes to prepare. A collection time slot today must start after it. |
+| Collection fee | Per market, in that market's minor units (0 is free). Blank: collection isn't offered in that market. The point's country must also be one the market delivers to. |
+
+At checkout the customer picks **Delivery** or **Collect** (and which point, when there are several). A point is only offered when it has every item in the cart available (on hand, less committed and held back). When collecting:
+
+- No delivery address or delivery charge: the collection fee is the shipping line ("Collection" in the totals), and only a name and an optional phone are asked.
+- The stock is reserved at that point only, under the inventory core's usual rules (`allocateOrder`), and the shipment is made from there.
+- Tax is worked out for the point's country, the place of supply for goods collected (the same calculators as delivery, with that country as the destination and no state or region).
+- Age-restricted items, medicines and subscriptions can't be collected (their checks and renewals assume a delivery address); the cart says so and the customer chooses delivery.
+
+After payment a collection order goes through the ordinary fulfilment flow, with collection words:
+
+1. **Ready for collection** (the order page's Collection card, or `ship_order` in the MCP tools): everything is put in one shipment at the point, with no carrier or tracking. The order moves to `shipped` through `moveOrder` (shown as "Ready for collection" to staff, "Ready to collect" to the customer) and the customer is emailed the point's address, opening hours, instructions and their collection day.
+2. **Collected** (or `mark_order_delivered`): the order moves to `delivered` ("Collected") and the return window starts.
+
+Packing slips say **Collection** with the customer's name and phone instead of an address. No shipping label is made for a collection.
+
+## Delivery and collection dates
+
+Set in the admin under **Delivery dates**, per market and per method (delivery, and collection when a point takes orders in that market):
+
+| Setting | What it does |
+| --- | --- |
+| Date at checkout | Not offered (the default), optional ("As soon as possible" is the default choice) or required. |
+| Days | The days of the week you deliver or are open for collection. |
+| Days' notice | 0 offers today, 1 tomorrow, and so on. A product can need more (its own **Days' notice**, on its page under "Dates and capacity"); the longest in the cart wins. |
+| Cut-off time | After this time the earliest day moves one later: "order by 14:00 for tomorrow". |
+| Book up to | How many days ahead a customer can choose. |
+| Closed dates | Holidays, one per line as YYYY-MM-DD. |
+| Most orders a day | Optional. A full day disappears from the picker. |
+| Time slots | Optional, e.g. 09:00 to 12:00 and 13:00 to 17:00, each with its own most orders. With slots, choosing a day means choosing a time. Switch a slot off rather than deleting it. |
+
+All times are in the shop's time zone, `timeZone` in `src/shop.config.ts`. Checkout shows only the days and times that are actually available for this cart; the server checks the choice again when Pay is pressed. The chosen day and time are stored on the order (`due_date`, `due_slot_*`) and shown in the confirmation email, the ready email, the customer's order page, the admin order page and the packing slip.
+
+**When dates aren't offered**, even if the setting is "required":
+
+- **Subscriptions**: renewals are made automatically by Stripe Billing and can't pick a day, so a cart with a subscription isn't offered dates and its orders (first and renewals) have none. A shop that needs dated subscription deliveries should agree them with the customer.
+- **Pre-orders and backorders**: the goods aren't in stock yet, so no day can be promised. The order is sent when it is ready.
+
+## Capacity
+
+- **Most orders a day** and **most orders per slot**: per market and method, on the Delivery dates screen.
+- **Most a day per product** ("20 celebration cakes a day"): on the product's page, or `dailyLimit` with `pnpm product add`. Counted in units of the product (all its options) due that day, in every market and method together.
+
+Orders count against a day unless they are cancelled or refunded (an order awaiting a bank transfer counts). A full day or slot disappears from the picker. Capacity is checked again inside order creation, with the day locked (`pg_advisory_xact_lock`) so two orders for the last place are counted one after the other. The customer has already paid by then, so an order that went over is kept and an `over_capacity` exception asks a person to make room, agree another day with the customer, or cancel and refund it, the same approach as `over_limit` for purchase limits.
+
+## Orders due
+
+**Orders due** in the admin lists orders with a date, by the day they are due, with a filter for delivery or collection and the collection point. Each day starts with the production list: how many of each product to make (or pick) for that day, less anything cancelled. **Print** gives a clean sheet for the kitchen or workshop. The MCP tool `orders_due` returns the same.
+
+## For developers
+
+- Rules are pure (`src/lib/scheduling/rules.ts`) and run in three places: the checkout page (`dueOptions`), Pay (`checkDueChoice` in `prepareCheckout`) and order creation (`planCapacity` in `insertOrderFromSnapshot`).
+- The checkout form posts `fulfilment` (`delivery` or `collection`), `collectionPoint`, `dueDate` and `dueSlot`; `fulfilmentChoiceFromForm` reads them and the server decides.
+- Admin changes are `MutationSpec`s in `src/lib/scheduling/admin.ts` (`schedule.save`, `schedule.slot`, `product.scheduling`, `location.collection`), audited like every other admin change.
 
 ---
 
@@ -1213,6 +1290,10 @@ Every setting here is optional and per variant (or per stock location); left bla
 The limits are checked when adding to the cart, on the cart and checkout pages, when Pay is pressed, and again inside the order's transaction under a lock (the variant row for a limited run, each buyer key for limits per customer), so two checkouts at once can't both slip through unseen. The customer has already paid by then, so an order that went over is written and an `over_limit` exception asks a person to cancel and refund it, or send it anyway.
 
 Subscriptions: a subscription line counts every delivery that can fall in a per-customer window (weekly with "2 per 30 days" is refused at checkout). Renewals are never blocked by purchase limits (the customer agreed when subscribing), but they do count towards a limited run, and a renewal that goes over one is flagged like any other order. A signed-in customer's guest cart is checked against their account's orders too.
+
+## Delivery dates, click and collect, and capacity
+
+Customers can collect from one of your stock locations, choose the day (and time) their order is delivered or collected, and you can limit how many orders, or how many of a product, are due on one day. A printable **Orders due** list adds up what to make each day. All off until switched on: see `docs/delivery-dates.md`.
 
 ## Subscriptions
 
@@ -1550,7 +1631,11 @@ tracking, timestamps), `fulfilment_lines` (order line, quantity).
    and raise `order_lines.quantity_cancelled`; refund through the existing refund path.
 5. **Mark delivered** per fulfilment; when every non-cancelled shipment is delivered and the order is
    `shipped`, move it to `delivered` with `deliveredAt`.
-6. The logic lives in `src/lib/fulfilment/core.ts` (`shipEverything`, `deliverEverything`, `stopFulfilment`, ...);
+6. **Collection orders** (click and collect, `docs/delivery-dates.md`) use the same steps: every shipment is
+   made at the order's collection point (`orders.collection_location_id`; allocation and `createShipment` keep
+   to it), "shipped" means ready for collection (no carrier or tracking; the ready email replaces the shipped
+   one) and "delivered" means collected. No shipping label is made for them.
+7. The logic lives in `src/lib/fulfilment/core.ts` (`shipEverything`, `deliverEverything`, `stopFulfilment`, ...);
    `orderActionsFor` offers `ship` for `processing` and `partially_shipped`. `startFulfilment` in `create-from-payment.ts` remains the supplier hand-off point.
 
 ### Shipping labels
@@ -2303,6 +2388,8 @@ Each variant:
 
 The product itself also takes `maxPerOrder`, `maxPerCustomer` and `maxPerCustomerDays`, over all its variants together. Left out, each of these keeps its current value.
 
+For shops that let customers choose a delivery or collection day (`docs/delivery-dates.md`), the product also takes `noticeDays` (integer 0 to 365 or null: the days' notice it needs, e.g. `3` for "cakes need 3 days' notice"; the longest in a cart wins) and `dailyLimit` (integer or null: the most units of it, all variants and markets together, due on one day, e.g. `20`). Left out, each keeps its current value; `null` clears it.
+
 What a left-out key does on an existing product:
 
 - Product keys left out keep their current value. On a new product they take the defaults.
@@ -2451,6 +2538,8 @@ After any code change, run `pnpm check`. For anything visible, also run `pnpm de
 | A new page (about, FAQ) | `src/app/[market]/<name>/page.tsx` | A server component that reads text from `shop` where it can. Add it to `footerLinks`. | code | `/ie/<name>` |
 | Email wording | `src/lib/email/` (orders, shipping, returns, back-in-stock), `src/lib/auth/email.ts` (sign-in links), `src/lib/subscriptions/emails.ts`, `src/lib/newsletter/email.ts` | Edit the text. Keep `escapeHtml` on anything a customer typed. | code | With no `RESEND_API_KEY`, emails print in the `pnpm dev` terminal |
 | Newsletter | `src/lib/newsletter/text.ts` (consent wording); `src/components/layout/NewsletterSignup.tsx` (the footer form); `/admin/newsletter` (subscribers) | Change the wording in `text.ts` only: each consent stores the text shown. | code and admin | The footer form; `/admin/newsletter` |
+| Click and collect | `/admin/locations`, open a location: "Click and collect" | Tick "Customers can collect here", give opening hours, instructions, how long orders take to get ready and a fee per market (0 free, blank not offered). The location needs "Sells online" and a country. `docs/delivery-dates.md`. | admin | Checkout shows "Delivery or collection" |
+| Delivery or collection days, time slots, cut-off, closed dates, daily capacity | `/admin/delivery-dates`; a product's notice and daily limit on its page ("Dates and capacity") or `noticeDays` / `dailyLimit` with `pnpm product add` | Per market and per method; "Not offered" by default. Times use `timeZone` in `src/shop.config.ts`. `docs/delivery-dates.md`. | admin | Checkout shows "When to deliver"; `/admin/due` lists orders by day |
 | Discount codes | `/admin/discounts` | Percent, fixed amount or free delivery, with markets, dates and limits. | admin | Apply the code in the cart |
 | A sale | The product's page in `/admin/catalogue` ("Put on sale") | Rules in `README.md`, "Sales". | admin | Product card shows the sale badge |
 | Stock | `/admin/inventory` | Counts, adjustments, transfers. Changes go through the stock ledger; never update levels in SQL. Flows: `docs/operations.md`. | admin | `/admin/inventory/<variant>` |
@@ -2657,6 +2746,7 @@ We appreciate responsible disclosure. If you report a valid vulnerability, we ar
 
 ## Unreleased
 
+- Delivery and collection dates, click and collect, and capacity (`docs/delivery-dates.md`), all off by default. A stock location can be a collection point (opening hours, instructions, preparation time, a fee per market): checkout offers Delivery or Collect, a collection order needs no address, takes its stock from the point, is taxed in the point's country, and goes through fulfilment as "Ready for collection" (with its own email) then "Collected". Per market and method, customers can choose a day and time slot (open days, closed dates, cut-off time, notice with a per-product override, how far ahead), with optional capacity per day, per slot and per product ("20 cakes a day"), checked again under a lock when the order is made (an `over_capacity` exception if a day filled while paying). Dates aren't offered for subscriptions, pre-orders or backorders. New admin screens Delivery dates and Orders due (with a printable production list); the MCP tool `orders_due`, the due day in `get_order`, and `noticeDays` / `dailyLimit` in `pnpm product add`. Migration `0021_dates_and_collection`.
 - Choose how much of your stock is offered for sale (`docs/features.md`, "How much is offered for sale"): hold back units per location, a "Sells online" switch per location, limited runs ("only sell 50", with "38 of 50 sold" in the admin), purchase limits per order and per customer over a period, keep selling when out of stock (backorder, marked on the order line), and the "Only N left" figure (`lowStockShown` in `src/shop.config.ts`, or per variant). Checked at add to cart, cart, checkout and again inside order creation under a lock. Admin variant, product, stock, bulk editor and location screens, `pnpm product add` and the MCP tools (`set_held_back`, `set_selling_limits`) set them. Migration `0020_inventory_controls`. The buyer-matching code moved from `src/lib/medicines/identity.ts` to `src/lib/buyers/identity.ts`.
 
 - Tools for developers and AI agents (`docs/ai-tools.md`): `pnpm yifshop` as one front door to the scripts, `npx create-yifshop` (in `create-yifshop/`, not yet published), a Claude Code plugin and marketplace (`.claude-plugin/`, `plugins/yifshop/`), and `public/llms.txt` with `llms-full.txt`.

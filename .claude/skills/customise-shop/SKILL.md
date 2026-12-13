@@ -1,6 +1,6 @@
 ---
 name: customise-shop
-description: Change something about this Yifshop shop: its name or details, colours, font, logo, home page, markets and prices, delivery rates, tax, emails, footer links and pages, newsletter, discounts, stock, payment options, age-restricted products (alcohol, tobacco, vapes), medicines, or opening checkout. Use for "change the colours", "change the name", "change delivery prices", "edit the home page", "change this text", and similar.
+description: Change something about this Yifshop shop: its name or details, colours, font, logo, home page, markets and prices, delivery rates, delivery or collection days and click and collect, tax, emails, footer links and pages, newsletter, discounts, stock, payment options, age-restricted products (alcohol, tobacco, vapes), medicines, or opening checkout. Use for "change the colours", "change the name", "change delivery prices", "edit the home page", "change this text", and similar.
 ---
 
 # Change something about the shop
@@ -46,6 +46,8 @@ After any code change, run `pnpm check`. For anything visible, also run `pnpm de
 | A new page (about, FAQ) | `src/app/[market]/<name>/page.tsx` | A server component that reads text from `shop` where it can. Add it to `footerLinks`. | code | `/ie/<name>` |
 | Email wording | `src/lib/email/` (orders, shipping, returns, back-in-stock), `src/lib/auth/email.ts` (sign-in links), `src/lib/subscriptions/emails.ts`, `src/lib/newsletter/email.ts` | Edit the text. Keep `escapeHtml` on anything a customer typed. | code | With no `RESEND_API_KEY`, emails print in the `pnpm dev` terminal |
 | Newsletter | `src/lib/newsletter/text.ts` (consent wording); `src/components/layout/NewsletterSignup.tsx` (the footer form); `/admin/newsletter` (subscribers) | Change the wording in `text.ts` only: each consent stores the text shown. | code and admin | The footer form; `/admin/newsletter` |
+| Click and collect | `/admin/locations`, open a location: "Click and collect" | Tick "Customers can collect here", give opening hours, instructions, how long orders take to get ready and a fee per market (0 free, blank not offered). The location needs "Sells online" and a country. `docs/delivery-dates.md`. | admin | Checkout shows "Delivery or collection" |
+| Delivery or collection days, time slots, cut-off, closed dates, daily capacity | `/admin/delivery-dates`; a product's notice and daily limit on its page ("Dates and capacity") or `noticeDays` / `dailyLimit` with `pnpm product add` | Per market and per method; "Not offered" by default. Times use `timeZone` in `src/shop.config.ts`. `docs/delivery-dates.md`. | admin | Checkout shows "When to deliver"; `/admin/due` lists orders by day |
 | Discount codes | `/admin/discounts` | Percent, fixed amount or free delivery, with markets, dates and limits. | admin | Apply the code in the cart |
 | A sale | The product's page in `/admin/catalogue` ("Put on sale") | Rules in `README.md`, "Sales". | admin | Product card shows the sale badge |
 | Stock | `/admin/inventory` | Counts, adjustments, transfers. Changes go through the stock ledger; never update levels in SQL. Flows: `docs/operations.md`. | admin | `/admin/inventory/<variant>` |

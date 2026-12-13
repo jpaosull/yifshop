@@ -17,6 +17,8 @@ export type TotalsProps = {
   /** Tax shown is an estimate (delivery country not known yet). */
   taxEstimate?: boolean;
   sellerVatNumber?: string | null;
+  /** What the shipping line is called: "Delivery" (default) or "Collection". */
+  shippingLabel?: string;
 };
 
 export function Totals(p: TotalsProps) {
@@ -31,7 +33,7 @@ export function Totals(p: TotalsProps) {
           <dd className="text-right">−{fmt(p.discountMinor)}</dd>
         </>
       ) : null}
-      <dt>Delivery</dt>
+      <dt>{p.shippingLabel ?? "Delivery"}</dt>
       <dd className="text-right">
         {p.shippingMinor === null
           ? "Calculated at checkout"

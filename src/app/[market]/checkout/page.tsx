@@ -18,6 +18,7 @@ import { checkoutAvailabilityForRequest } from "@/lib/checkout/availability";
 import { latestOrderAddress } from "@/lib/checkout/cart-details";
 import { HOLD_MINUTES } from "@/lib/checkout/config";
 import { DISCOUNT_MESSAGES } from "@/lib/checkout/discounts";
+import { checkoutFulfilmentOptions } from "@/lib/checkout/fulfilment-options";
 import { priceCart } from "@/lib/checkout/pricing";
 import { hasPreorder, hasRestricted, hasSubscription, orderMinimumAge } from "@/lib/checkout/quote";
 import { UK_OVER_LIMIT_MESSAGE, ukConsignmentAllowed, ukVatNumber } from "@/lib/checkout/uk";
@@ -118,6 +119,13 @@ export default async function CheckoutPage({ params }: PageProps<"/[market]/chec
     ).values(),
   ];
 
+  // Delivery dates and click and collect: what this cart may choose (docs/delivery-dates.md).
+  const fulfilment = await checkoutFulfilmentOptions(db, {
+    market: m,
+    cart,
+    lines: q.lines,
+    customerId: signedIn?.id ?? null,
+  });
   const count = q.lines.reduce((n, l) => n + l.quantity, 0);
   const subscriber = hasSubscription(q) ? Boolean((await getCurrentCustomer())?.emailVerified) : false;
   const summary = (
@@ -274,6 +282,7 @@ export default async function CheckoutPage({ params }: PageProps<"/[market]/chec
             ageCheck={minimumAge === null ? null : { minimumAge }}
             healthQuestions={healthQuestions}
             restrictedPayment={restricted ? { provider: getRestrictedPaymentProvider() !== null } : null}
+            fulfilment={fulfilment}
           />
         </div>
         <aside aria-labelledby="checkout-summary" className="hidden lg:sticky lg:top-6 lg:block">

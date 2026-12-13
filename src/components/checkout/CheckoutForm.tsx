@@ -43,11 +43,13 @@ import {
 } from "@/lib/checkout/actions";
 import { checkField, type RuleField } from "@/lib/checkout/field-rules";
 import { describeDiscount } from "@/lib/checkout/free-delivery";
+import type { FulfilmentView } from "@/lib/checkout/fulfilment-options";
 import type { ProductQuestions } from "@/lib/medicines/questions";
 import { formatMoney, money } from "@/lib/money";
 import { NEWSLETTER_CONSENT_TEXT } from "@/lib/newsletter/text";
 import { TurnstileWidget } from "@/lib/security/turnstile-widget";
 import { cn } from "@/lib/utils";
+import { DueDateFields } from "./DueDateFields";
 import { HealthQuestions } from "./HealthQuestions";
 import { RestrictedItemsStep } from "./RestrictedItemsStep";
 import { Totals, type TotalsProps } from "./Totals";
@@ -93,6 +95,11 @@ export type CheckoutFormProps = {
    * `provider`: the restricted-goods provider takes the payment. Null when nothing restricted is in the cart.
    */
   restrictedPayment?: { provider: boolean } | null;
+  /**
+   * Delivery dates and click and collect (src/lib/checkout/fulfilment-options.ts): the delivery dates, and
+   * the collection points that can take this cart with their own dates. Absent: delivery only, no dates.
+   */
+  fulfilment?: FulfilmentView | null;
 };
 
 /** Storefront controls are taller and larger than the shadcn default. */
@@ -116,6 +123,8 @@ const RULE_FIELDS: readonly RuleField[] = [
   "postalCode",
   "country",
 ];
+/** The address fields: not asked when the order is collected. */
+const ADDRESS_FIELDS: readonly RuleField[] = ["line1", "line2", "city", "region", "postalCode", "country"];
 /** Fields kept on the cart while typing (the discount code is saved by Apply and Remove). */
 const SAVED_FIELDS = [...RULE_FIELDS, "shippingMethod"] as const;
 const isRuleField = (n: string): n is RuleField => (RULE_FIELDS as readonly string[]).includes(n);
@@ -132,6 +141,8 @@ const SUMMARY_LABELS: Record<string, string> = {
   postalCode: "Postcode",
   country: "Country",
   shippingMethod: "Delivery",
+  collectionPoint: "Collection point",
+  dueDate: "Day",
   discountCode: "Discount code",
   birthDate: "Date of birth",
   ageDeclaration: "Age",
@@ -181,6 +192,15 @@ export function CheckoutForm(props: CheckoutFormProps) {
   );
   const shippingRef = useRef(shipping);
   shippingRef.current = shipping;
+  // Delivery or click and collect, and which point. Refs for the same reason as the delivery option.
+  const points = props.fulfilment?.points ?? [];
+  const [how, setHow] = useState<"delivery" | "collection">("delivery");
+  const [pointId, setPointId] = useState(points[0]?.id ?? "");
+  const collectRef = useRef("");
+  collectRef.current = how === "collection" ? pointId : "";
+  const collecting = how === "collection";
+  const point = collecting ? (points.find((p) => p.id === pointId) ?? null) : null;
+  const due = point ? point.due : (props.fulfilment?.delivery ?? null);
 
   // Stripe.js is fetched only here, on the checkout page, when this component mounts.
   useEffect(() => {
@@ -227,6 +247,7 @@ export function CheckoutForm(props: CheckoutFormProps) {
         keepMessage?: boolean;
         keepNote?: boolean;
         shippingMethod?: string;
+        collectionPoint?: string;
       } = {},
     ) => {
       const f = formRef.current;
@@ -239,6 +260,7 @@ export function CheckoutForm(props: CheckoutFormProps) {
           discountCode: override.discountCode ?? appliedRef.current,
           region: String(fd.get("region") ?? ""),
           country: String(fd.get("country") ?? ""),
+          collectionPoint: override.collectionPoint ?? collectRef.current,
         });
         if (!r.ok) {
           setMessage(r.message);
@@ -320,8 +342,14 @@ export function CheckoutForm(props: CheckoutFormProps) {
         if (!f || busyRef.current) return;
         const fd = new FormData(f);
         const body: { market: string } & Record<string, string> = { market: props.market };
-        for (const k of SAVED_FIELDS) body[k] = String(fd.get(k) ?? "");
-        body.shippingMethod = shippingMethod ?? shippingRef.current;
+        // Collecting: the address isn't on the form, so only the contact details are kept.
+        const collectingNow = collectRef.current !== "";
+        for (const k of SAVED_FIELDS) {
+          if (collectingNow && (k === "shippingMethod" || (ADDRESS_FIELDS as readonly string[]).includes(k)))
+            continue;
+          body[k] = String(fd.get(k) ?? "");
+        }
+        if (!collectingNow) body.shippingMethod = shippingMethod ?? shippingRef.current;
         saveCheckoutDetailsAction(body).catch(() => {});
       };
       if (now) run();
@@ -350,6 +378,7 @@ export function CheckoutForm(props: CheckoutFormProps) {
     const fd = new FormData(form);
     const found: Record<string, string[] | undefined> = {};
     for (const name of RULE_FIELDS) {
+      if (collectRef.current && ADDRESS_FIELDS.includes(name)) continue;
       const problem = checkField(props.marketKey, name, String(fd.get(name) ?? ""));
       if (problem) found[name] = [problem];
     }
@@ -549,11 +578,13 @@ export function CheckoutForm(props: CheckoutFormProps) {
       target:
         key === "shippingMethod"
           ? `${id}-ship`
-          : key === "discountCode"
-            ? `${id}-discount`
-            : key === "birthDate"
-              ? `${id}-${props.dateOrder === "mdy" ? "birthMonth" : "birthDay"}`
-              : `${id}-${key}`,
+          : key === "collectionPoint"
+            ? `${id}-how`
+            : key === "discountCode"
+              ? `${id}-discount`
+              : key === "birthDate"
+                ? `${id}-${props.dateOrder === "mdy" ? "birthMonth" : "birthDay"}`
+                : `${id}-${key}`,
     }));
   const rank = (key: string) => {
     // Health questions sit after the age step and before delivery.
@@ -643,7 +674,11 @@ export function CheckoutForm(props: CheckoutFormProps) {
         </FieldLegend>
         <FieldGroup className="gap-4">
           {field("email", "Email", { autoComplete: "email", type: "email" })}
-          {field("phone", "Phone, for the courier", { optional: true, autoComplete: "tel", type: "tel" })}
+          {field("phone", collecting ? "Phone" : "Phone, for the courier", {
+            optional: true,
+            autoComplete: "tel",
+            type: "tel",
+          })}
           {/* Never pre-ticked, never required: consent must be a free, separate choice. */}
           <Field orientation="horizontal" className="items-start">
             <Checkbox id={`${id}-newsletter`} name="newsletter" value="on" className="mt-1 size-5" />
@@ -656,64 +691,171 @@ export function CheckoutForm(props: CheckoutFormProps) {
         </FieldGroup>
       </FieldSet>
 
+      {points.length > 0 ? (
+        <FieldSet>
+          <FieldLegend
+            id={`${id}-how-legend`}
+            className="mb-2 font-display font-normal data-[variant=legend]:text-2xl"
+          >
+            Delivery or collection
+          </FieldLegend>
+          {errorText("collectionPoint")}
+          {/* The groups have no name: the hidden inputs carry the values in a native form post. */}
+          <input type="hidden" name="fulfilment" value={how} />
+          {collecting ? <input type="hidden" name="collectionPoint" value={pointId} /> : null}
+          <RadioGroup
+            id={`${id}-how`}
+            aria-labelledby={`${id}-how-legend`}
+            value={how}
+            onValueChange={(v) => {
+              const next = v === "collection" ? "collection" : "delivery";
+              setHow(next);
+              collectRef.current = next === "collection" ? pointId : "";
+              setFieldErrors((prev) => ({ ...prev, dueDate: undefined, collectionPoint: undefined }));
+              refreshTotals({ collectionPoint: collectRef.current });
+              if (next === "delivery") scheduleSave(true);
+            }}
+          >
+            {(
+              [
+                ["delivery", "Delivery", "We send it to your address"],
+                [
+                  "collection",
+                  "Collect",
+                  points.length === 1 && points[0]
+                    ? `Collect it from ${points[0].name}`
+                    : "Collect it from one of our locations",
+                ],
+              ] as const
+            ).map(([value, title, note]) => (
+              <FieldLabel key={value} htmlFor={`${id}-how-${value}`} className="bg-background text-base">
+                <Field orientation="horizontal" className="items-center px-4! py-3.5!">
+                  <RadioGroupItem value={value} id={`${id}-how-${value}`} className="size-5" />
+                  <FieldContent>
+                    <FieldTitle className="text-base font-normal">{title}</FieldTitle>
+                    <FieldDescription>{note}</FieldDescription>
+                  </FieldContent>
+                </Field>
+              </FieldLabel>
+            ))}
+          </RadioGroup>
+          {collecting && points.length > 1 ? (
+            <RadioGroup
+              aria-label="Where to collect"
+              value={pointId}
+              onValueChange={(v) => {
+                const next = String(v);
+                setPointId(next);
+                collectRef.current = next;
+                setFieldErrors((prev) => ({ ...prev, dueDate: undefined }));
+                refreshTotals({ collectionPoint: next });
+              }}
+              className="mt-2"
+            >
+              {points.map((p) => (
+                <FieldLabel key={p.id} htmlFor={`${id}-point-${p.id}`} className="bg-background text-base">
+                  <Field orientation="horizontal" className="items-center px-4! py-3.5!">
+                    <RadioGroupItem value={p.id} id={`${id}-point-${p.id}`} className="size-5" />
+                    <FieldContent>
+                      <FieldTitle className="text-base font-normal">{p.name}</FieldTitle>
+                      <FieldDescription>{p.addressLines.join(", ")}</FieldDescription>
+                    </FieldContent>
+                    <span className="font-bold">{p.feeMinor === 0 ? "Free" : fmt(p.feeMinor)}</span>
+                  </Field>
+                </FieldLabel>
+              ))}
+            </RadioGroup>
+          ) : null}
+          {point ? (
+            <Card className="mt-2 rounded-xl bg-muted shadow-none ring-0">
+              <CardContent className="flex flex-col gap-2 text-base">
+                <address className="not-italic">
+                  <strong>{point.name}</strong>
+                  {point.addressLines.map((l) => (
+                    <span key={l} className="block">
+                      {l}
+                    </span>
+                  ))}
+                </address>
+                {point.hours ? (
+                  <p className="whitespace-pre-line text-muted-foreground">{point.hours}</p>
+                ) : null}
+                {point.instructions ? <p className="whitespace-pre-line">{point.instructions}</p> : null}
+                <p className="text-muted-foreground">
+                  {point.readyHours > 0
+                    ? `Usually ready within ${point.readyHours} ${point.readyHours === 1 ? "hour" : "hours"}. `
+                    : ""}
+                  We email you when it&apos;s ready to collect.{" "}
+                  {points.length === 1 ? (point.feeMinor === 0 ? "Free." : `${fmt(point.feeMinor)}.`) : null}
+                </p>
+              </CardContent>
+            </Card>
+          ) : null}
+        </FieldSet>
+      ) : null}
+
       <FieldSet>
         <FieldLegend
           id={`${id}-ship-legend`}
           className="mb-2 font-display font-normal data-[variant=legend]:text-2xl"
         >
-          Delivery address
+          {collecting ? "Who is collecting" : "Delivery address"}
         </FieldLegend>
         <FieldGroup className="gap-4">
           {field("name", "Full name", { autoComplete: "name" })}
-          {field("line1", "Address", { autoComplete: "address-line1" })}
-          {field("line2", "Address line 2", { optional: true, autoComplete: "address-line2" })}
-          {field("city", "Town or city", { autoComplete: "address-level2" })}
-          {field("region", isUS ? "State (two letters)" : "County or region", {
-            optional: !isUS,
-            autoComplete: "address-level1",
-          })}
-          {field("postalCode", isUS ? "ZIP code" : props.marketKey === "IE" ? "Eircode" : "Postcode", {
-            optional: props.marketKey === "IE",
-            autoComplete: "postal-code",
-          })}
-          {props.countries.length === 1 && props.countries[0] ? (
-            <p className="text-base">
-              <input type="hidden" name="country" value={props.countries[0][0]} />
-              Country: <strong>{props.countries[0][1]}</strong>
-            </p>
-          ) : (
-            <Field data-invalid={err("country") ? true : undefined}>
-              <FieldLabel htmlFor={`${id}-country`} className="text-base font-bold">
-                Country
-              </FieldLabel>
-              {/* A native select: Base UI's Select injects inline styles the strict CSP refuses. */}
-              <select
-                id={`${id}-country`}
-                name="country"
-                defaultValue={props.initial.country}
-                onChange={(e) => {
-                  checkOne("country", e.currentTarget.value);
-                  refreshTotals();
-                  scheduleSave(true);
-                }}
-                onBlur={(e) => checkOne("country", e.currentTarget.value)}
-                autoComplete="country"
-                required
-                className={cn(
-                  controlClass,
-                  "w-full rounded-lg border border-input outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20",
-                )}
-                {...aria("country")}
-              >
-                <option value="">Choose a country</option>
-                {props.countries.map(([code, name]) => (
-                  <option key={code} value={code}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-              {errorText("country")}
-            </Field>
+          {collecting ? null : (
+            <>
+              {field("line1", "Address", { autoComplete: "address-line1" })}
+              {field("line2", "Address line 2", { optional: true, autoComplete: "address-line2" })}
+              {field("city", "Town or city", { autoComplete: "address-level2" })}
+              {field("region", isUS ? "State (two letters)" : "County or region", {
+                optional: !isUS,
+                autoComplete: "address-level1",
+              })}
+              {field("postalCode", isUS ? "ZIP code" : props.marketKey === "IE" ? "Eircode" : "Postcode", {
+                optional: props.marketKey === "IE",
+                autoComplete: "postal-code",
+              })}
+              {props.countries.length === 1 && props.countries[0] ? (
+                <p className="text-base">
+                  <input type="hidden" name="country" value={props.countries[0][0]} />
+                  Country: <strong>{props.countries[0][1]}</strong>
+                </p>
+              ) : (
+                <Field data-invalid={err("country") ? true : undefined}>
+                  <FieldLabel htmlFor={`${id}-country`} className="text-base font-bold">
+                    Country
+                  </FieldLabel>
+                  {/* A native select: Base UI's Select injects inline styles the strict CSP refuses. */}
+                  <select
+                    id={`${id}-country`}
+                    name="country"
+                    defaultValue={props.initial.country}
+                    onChange={(e) => {
+                      checkOne("country", e.currentTarget.value);
+                      refreshTotals();
+                      scheduleSave(true);
+                    }}
+                    onBlur={(e) => checkOne("country", e.currentTarget.value)}
+                    autoComplete="country"
+                    required
+                    className={cn(
+                      controlClass,
+                      "w-full rounded-lg border border-input outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20",
+                    )}
+                    {...aria("country")}
+                  >
+                    <option value="">Choose a country</option>
+                    {props.countries.map(([code, name]) => (
+                      <option key={code} value={code}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                  {errorText("country")}
+                </Field>
+              )}
+            </>
           )}
         </FieldGroup>
       </FieldSet>
@@ -737,45 +879,63 @@ export function CheckoutForm(props: CheckoutFormProps) {
         </RestrictedItemsStep>
       ) : null}
 
-      <FieldSet>
-        <FieldLegend className="mb-2 font-display font-normal data-[variant=legend]:text-2xl">
-          Delivery
-        </FieldLegend>
-        {errorText("shippingMethod")}
-        {/* The group has no name: the hidden input below carries the value in a native form post. */}
-        <input type="hidden" name="shippingMethod" value={shipping} />
-        <RadioGroup
-          id={`${id}-ship`}
-          aria-labelledby={`${id}-ship-legend`}
-          aria-invalid={err("shippingMethod") ? true : undefined}
-          aria-describedby={err("shippingMethod") ? `${id}-shippingMethod-err` : undefined}
-          value={shipping}
-          onValueChange={(v) => {
-            const next = String(v);
-            setShipping(next);
-            shippingRef.current = next;
-            refreshTotals({ shippingMethod: next });
-            scheduleSave(true, next);
-          }}
-        >
-          {props.shippingOptions.map((s, i) => (
-            <FieldLabel key={s.method} htmlFor={`${id}-ship-${i}`} className="bg-background text-base">
-              <Field orientation="horizontal" className="items-center px-4! py-3.5!">
-                <RadioGroupItem value={s.method} id={`${id}-ship-${i}`} className="size-5" />
-                <FieldContent>
-                  <FieldTitle className="text-base font-normal capitalize">{s.method}</FieldTitle>
-                  {s.minDays && s.maxDays ? (
-                    <FieldDescription>
-                      {s.minDays} to {s.maxDays} working days
-                    </FieldDescription>
-                  ) : null}
-                </FieldContent>
-                <span className="font-bold">{fmt(s.amountMinor)}</span>
-              </Field>
-            </FieldLabel>
-          ))}
-        </RadioGroup>
-      </FieldSet>
+      {collecting ? null : (
+        <FieldSet>
+          <FieldLegend className="mb-2 font-display font-normal data-[variant=legend]:text-2xl">
+            Delivery
+          </FieldLegend>
+          {errorText("shippingMethod")}
+          {/* The group has no name: the hidden input below carries the value in a native form post. */}
+          <input type="hidden" name="shippingMethod" value={shipping} />
+          <RadioGroup
+            id={`${id}-ship`}
+            aria-labelledby={`${id}-ship-legend`}
+            aria-invalid={err("shippingMethod") ? true : undefined}
+            aria-describedby={err("shippingMethod") ? `${id}-shippingMethod-err` : undefined}
+            value={shipping}
+            onValueChange={(v) => {
+              const next = String(v);
+              setShipping(next);
+              shippingRef.current = next;
+              refreshTotals({ shippingMethod: next });
+              scheduleSave(true, next);
+            }}
+          >
+            {props.shippingOptions.map((s, i) => (
+              <FieldLabel key={s.method} htmlFor={`${id}-ship-${i}`} className="bg-background text-base">
+                <Field orientation="horizontal" className="items-center px-4! py-3.5!">
+                  <RadioGroupItem value={s.method} id={`${id}-ship-${i}`} className="size-5" />
+                  <FieldContent>
+                    <FieldTitle className="text-base font-normal capitalize">{s.method}</FieldTitle>
+                    {s.minDays && s.maxDays ? (
+                      <FieldDescription>
+                        {s.minDays} to {s.maxDays} working days
+                      </FieldDescription>
+                    ) : null}
+                  </FieldContent>
+                  <span className="font-bold">{fmt(s.amountMinor)}</span>
+                </Field>
+              </FieldLabel>
+            ))}
+          </RadioGroup>
+        </FieldSet>
+      )}
+
+      {due && (due.choice !== "off" || due.reason) ? (
+        <FieldSet>
+          <FieldLegend className="mb-2 font-display font-normal data-[variant=legend]:text-2xl">
+            {collecting ? "When to collect" : "When to deliver"}
+          </FieldLegend>
+          <DueDateFields
+            key={`${how}-${point?.id ?? ""}`}
+            idPrefix={id}
+            due={due}
+            collecting={collecting}
+            error={err("dueDate")}
+            controlClass={controlClass}
+          />
+        </FieldSet>
+      ) : null}
 
       <Field data-invalid={discountIsError ? true : undefined}>
         <FieldLabel htmlFor={`${id}-discount`} className="text-base font-bold">
@@ -851,7 +1011,12 @@ export function CheckoutForm(props: CheckoutFormProps) {
         )}
       >
         <CardContent>
-          <Totals currency={props.currency} locale={props.locale} {...totals} />
+          <Totals
+            currency={props.currency}
+            locale={props.locale}
+            {...totals}
+            shippingLabel={collecting ? "Collection" : "Delivery"}
+          />
         </CardContent>
       </Card>
 

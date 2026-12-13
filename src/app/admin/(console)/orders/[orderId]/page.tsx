@@ -12,13 +12,15 @@ import { requireAdmin } from "@/lib/auth/admin/session";
 import { describeAnswers } from "@/lib/cart/personalisation";
 import { backorderLabel, preorderLabel } from "@/lib/catalog/availability";
 import { displayBp, displayMinor } from "@/lib/catalog/pricing";
+import { collectionPointDetails } from "@/lib/collection/points";
 import { getDb } from "@/lib/db";
 import { orderFulfilment } from "@/lib/fulfilment/queries";
 import { DEFAULT_MARKET, MARKETS, marketForKey } from "@/lib/markets";
 import { CHECK_LABELS, CHECK_STATUS_LABELS } from "@/lib/orders/checks";
 import { releaseDueOrders } from "@/lib/orders/release";
-import { ORDER_STATUS_LABELS, type OrderStatus } from "@/lib/orders/status";
+import { ORDER_STATUSES, type OrderStatus, orderStatusLabel } from "@/lib/orders/status";
 import { RESTRICTED_LABELS } from "@/lib/restricted/categories";
+import { dueLabel } from "@/lib/scheduling/time";
 import { orderLabelPanel } from "@/lib/shipping-labels/core";
 import { getLabelProvider } from "@/lib/shipping-labels/registry";
 import { subscriptionForOrder } from "@/lib/subscriptions/admin";
@@ -47,12 +49,16 @@ import {
   resumeOrderAction,
   retryRefundAction,
 } from "../actions";
+import { CollectionCard } from "./collection-card";
 import { CancelRemainingCard, ShipmentsCard, ToSendCard } from "./fulfilment-card";
 import { MedicineCard } from "./medicine-card";
 
 export const instant = false;
 
-const label = (status: string) => ORDER_STATUS_LABELS[status as OrderStatus] ?? status.replaceAll("_", " ");
+const label = (status: string, method?: "delivery" | "collection") =>
+  ORDER_STATUSES.includes(status as OrderStatus)
+    ? orderStatusLabel(status as OrderStatus, method)
+    : status.replaceAll("_", " ");
 
 export default async function OrderPage({ params }: PageProps<"/admin/orders/[orderId]">) {
   const { admin } = await requireAdmin("orders:read");
@@ -83,6 +89,12 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[or
       ].filter(Boolean)
     : [];
   const hidden = <input type="hidden" name="orderId" value={order.id} />;
+  // Click and collect: the point it is collected from, and the date chosen (if any).
+  const collecting = order.fulfilmentMethod === "collection";
+  const point = order.collectionLocationId
+    ? await collectionPointDetails(db, order.collectionLocationId)
+    : null;
+  const due = dueLabel({ date: order.dueDate, slotStart: order.dueSlotStart, slotEnd: order.dueSlotEnd });
   const subscriptionLinks = can(admin.role, "subscriptions:read")
     ? await subscriptionForOrder(db, order.id)
     : [];
@@ -100,7 +112,9 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[or
       back={{ href: "/admin/orders", label: "Orders" }}
       badges={
         <>
-          <StatusBadge status={order.status} label={label(order.status)} />
+          <StatusBadge status={order.status} label={label(order.status, order.fulfilmentMethod)} />
+          {collecting ? <Badge tone="info">Collection</Badge> : null}
+          {due ? <Badge tone="info">Due {due}</Badge> : null}
           {subscriptionLinks.length > 0 ? (
             <Badge tone="info">{renewal ? "Subscription renewal" : "Started a subscription"}</Badge>
           ) : null}
@@ -260,17 +274,19 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[or
               </Section>
             ) : null}
 
-            <Section title="Ship to">
-              {address.length > 0 ? (
-                <address className="flex flex-col text-sm not-italic">
-                  {address.map((line) => (
-                    <span key={line}>{line}</span>
-                  ))}
-                </address>
-              ) : (
-                <p className="text-sm text-muted-foreground">No address.</p>
-              )}
-            </Section>
+            {collecting ? null : (
+              <Section title="Ship to">
+                {address.length > 0 ? (
+                  <address className="flex flex-col text-sm not-italic">
+                    {address.map((line) => (
+                      <span key={line}>{line}</span>
+                    ))}
+                  </address>
+                ) : (
+                  <p className="text-sm text-muted-foreground">No address.</p>
+                )}
+              </Section>
+            )}
 
             {exceptions.length > 0 ? (
               <Section
@@ -460,13 +476,24 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[or
           </Section>
         ) : null}
 
-        {showToSend ? (
+        {collecting ? (
+          <CollectionCard
+            orderId={order.id}
+            point={point}
+            name={order.collectionName}
+            phone={order.collectionPhone}
+            due={due}
+            unsent={showToSend ? fulfilment.lines.reduce((n, l) => n + l.unsent, 0) : 0}
+            canReady={canUpdate && allowed.ship}
+            canCollect={canUpdate && allowed.deliver}
+          />
+        ) : showToSend ? (
           <ToSendCard orderId={order.id} data={fulfilment} canUpdate={canUpdate} canShip={allowed.ship} />
         ) : null}
 
         <ShipmentsCard orderId={order.id} data={fulfilment} canUpdate={canUpdate} labels={labels} />
 
-        {canUpdate && allowed.deliver ? (
+        {canUpdate && allowed.deliver && !collecting ? (
           <Section title="Delivery">
             <ActionForm action={markDeliveredAction} submit="Mark as delivered">
               {hidden}

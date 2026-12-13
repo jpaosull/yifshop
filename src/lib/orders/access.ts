@@ -11,6 +11,7 @@ import {
   type StoreExecutor,
 } from "@/db";
 import { writeAudit } from "@/lib/audit";
+import { collectionPointDetails } from "@/lib/collection/points";
 import { env } from "@/lib/security/env";
 import { hmacHex, randomToken, safeEqual } from "@/lib/security/tokens";
 import { lineInterval, type SubscriptionIntervalOption } from "@/lib/subscriptions/plan";
@@ -36,6 +37,14 @@ export type OrderDetail = OrderSummary & {
   carrier: string | null;
   trackingNumber: string | null;
   trackingUrl: string | null;
+  /** Delivered, or collected (click and collect) from `collection`. */
+  fulfilmentMethod: "delivery" | "collection";
+  /** The delivery or collection date chosen, and its time slot, if any. */
+  dueDate: string | null;
+  dueSlotStart: string | null;
+  dueSlotEnd: string | null;
+  /** Where a collection order is collected: the point's name, address, hours and instructions. */
+  collection: { name: string; addressLines: string[]; hours: string; instructions: string } | null;
   lines: {
     id: string;
     title: string;
@@ -111,12 +120,20 @@ const detailCols = {
   carrier: orders.carrier,
   trackingNumber: orders.trackingNumber,
   trackingUrl: orders.trackingUrl,
+  fulfilmentMethod: orders.fulfilmentMethod,
+  dueDate: orders.dueDate,
+  dueSlotStart: orders.dueSlotStart,
+  dueSlotEnd: orders.dueSlotEnd,
+  collectionLocationId: orders.collectionLocationId,
 };
 
 /** Loads lines and history for an order row that the caller has ALREADY authorised. Keep private. */
 async function withLines(
   db: StoreExecutor,
-  row: OrderSummary & Omit<OrderDetail, keyof OrderSummary | "lines" | "history">,
+  row: OrderSummary &
+    Omit<OrderDetail, keyof OrderSummary | "lines" | "history" | "collection"> & {
+      collectionLocationId: string | null;
+    },
 ): Promise<OrderDetail> {
   const lines = await db
     .select({
@@ -151,7 +168,17 @@ async function withLines(
     .from(orderStatusLog)
     .where(eq(orderStatusLog.orderId, row.id))
     .orderBy(asc(orderStatusLog.id));
-  return { ...row, lines, history };
+  const { collectionLocationId, ...rest } = row;
+  const point = collectionLocationId ? await collectionPointDetails(db, collectionLocationId) : null;
+  const collection = point
+    ? {
+        name: point.name,
+        addressLines: point.addressLines,
+        hours: point.hours,
+        instructions: point.instructions,
+      }
+    : null;
+  return { ...rest, collection, lines, history };
 }
 
 /**

@@ -8,7 +8,8 @@ import { movementReferences } from "@/lib/inventory/queries-admin";
 import { ActionForm } from "../../_components/action-form";
 import { Badge, dateTime, IndexTable, Page, PageColumns, Section } from "../../_components/ui";
 import { reasonLabel, reasonTone } from "../../inventory/reasons";
-import { setDefaultLocationFormAction, updateLocationFormAction } from "../actions";
+import { saveCollectionFormAction, setDefaultLocationFormAction, updateLocationFormAction } from "../actions";
+import { CollectionForm } from "../collection-form";
 import { LocationForm } from "../location-form";
 
 // Per-request render (session + nonce CSP); see the segment layout.
@@ -37,6 +38,7 @@ export default async function LocationPage({ params }: PageProps<"/admin/locatio
       badges={
         <>
           {location.isDefault ? <Badge tone="info">Default</Badge> : null}
+          {location.collectionPoint ? <Badge tone="info">Collection point</Badge> : null}
           <Badge tone={location.active ? "success" : "neutral"}>
             {location.active ? "Active" : "Inactive"}
           </Badge>
@@ -61,9 +63,14 @@ export default async function LocationPage({ params }: PageProps<"/admin/locatio
     >
       <PageColumns
         aside={
-          <Section title="Details">
-            <LocationForm action={updateLocationFormAction} submit="Save location" location={location} />
-          </Section>
+          <>
+            <Section title="Details">
+              <LocationForm action={updateLocationFormAction} submit="Save location" location={location} />
+            </Section>
+            <Section title="Click and collect">
+              <CollectionForm action={saveCollectionFormAction} location={location} />
+            </Section>
+          </>
         }
       >
         <Section

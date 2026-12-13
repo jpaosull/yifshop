@@ -22,6 +22,7 @@ import { formatMoney, money } from "@/lib/money";
 import { formatTimestamp } from "@/lib/orders/format";
 import { getSelfServiceOrder } from "@/lib/orders/self-service";
 import { customerReturnsView } from "@/lib/returns/customer";
+import { dueLabel } from "@/lib/scheduling/time";
 import { RATE_LIMITS, rateLimit } from "@/lib/security/rate-limit";
 import { clientIp } from "@/lib/security/request";
 import { shop } from "@/shop.config";
@@ -77,13 +78,17 @@ export default async function GuestOrderPage({
     order.status === "awaiting_payment" && shop.offlinePayment.enabled ? shop.offlinePayment : null;
   const editableLines = order.lines.filter((l) => l.fields.length > 0);
   const returns = await customerReturnsView(db, order);
+  const due = dueLabel(
+    { date: order.dueDate, slotStart: order.dueSlotStart, slotEnd: order.dueSlotEnd },
+    om.locale,
+  );
   return (
     <main id="main" className="mx-auto w-full max-w-[1200px] px-4 py-10 sm:px-6 sm:py-14">
       <div className="mx-auto flex max-w-[760px] flex-col gap-8">
         <header className="flex flex-col gap-3">
           <h1 className="text-[clamp(30px,4vw,48px)] leading-none">Order {order.number}</h1>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-muted-foreground">
-            <OrderStatus status={order.status} />
+            <OrderStatus status={order.status} method={order.fulfilmentMethod} />
             <span>Placed {formatTimestamp(order.placedAt, om.locale)}</span>
           </div>
         </header>
@@ -108,6 +113,48 @@ export default async function GuestOrderPage({
               <p className="mt-3 text-muted-foreground">
                 We send your order when your payment arrives. Keep this page&apos;s link to check on it.
               </p>
+            </CardContent>
+          </Card>
+        ) : null}
+
+        {order.collection || due ? (
+          <Card role="region" aria-labelledby="arrival" className={`${PANEL} bg-muted ring-0`}>
+            <CardHeader>
+              <CardTitle id="arrival" className={PANEL_TITLE}>
+                {order.collection ? "Collection" : "Delivery"}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3 text-lg leading-snug">
+              {due ? (
+                <p>
+                  {order.collection ? "Collection day" : "Delivery day"}: <strong>{due}</strong>
+                </p>
+              ) : null}
+              {order.collection ? (
+                <>
+                  <address className="not-italic">
+                    <strong>{order.collection.name}</strong>
+                    {order.collection.addressLines.map((l) => (
+                      <span key={l} className="block">
+                        {l}
+                      </span>
+                    ))}
+                  </address>
+                  {order.collection.hours ? (
+                    <p className="whitespace-pre-line text-muted-foreground">{order.collection.hours}</p>
+                  ) : null}
+                  {order.collection.instructions ? (
+                    <p className="whitespace-pre-line">{order.collection.instructions}</p>
+                  ) : null}
+                  <p className="text-muted-foreground">
+                    {order.status === "shipped"
+                      ? "Your order is ready to collect. Bring your order number."
+                      : order.status === "delivered"
+                        ? "Collected. Thank you."
+                        : "We'll email you when it's ready to collect."}
+                  </p>
+                </>
+              ) : null}
             </CardContent>
           </Card>
         ) : null}

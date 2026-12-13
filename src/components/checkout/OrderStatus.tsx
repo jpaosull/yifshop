@@ -23,14 +23,25 @@ const VARIANTS: Record<string, "default" | "secondary" | "outline"> = {
   delivered: "default",
 };
 
-export function orderStatusLabel(status: string): string {
-  return LABELS[status] ?? status.replaceAll("_", " ");
+/** A collection order's words for the same states (click and collect). */
+const COLLECTION_LABELS: Record<string, string> = {
+  partially_shipped: "Partly ready",
+  shipped: "Ready to collect",
+  delivered: "Collected",
+};
+
+export function orderStatusLabel(status: string, method?: "delivery" | "collection"): string {
+  return (
+    (method === "collection" ? COLLECTION_LABELS[status] : undefined) ??
+    LABELS[status] ??
+    status.replaceAll("_", " ")
+  );
 }
 
-export function OrderStatus({ status }: { status: string }) {
+export function OrderStatus({ status, method }: { status: string; method?: "delivery" | "collection" }) {
   return (
     <Badge variant={VARIANTS[status] ?? "secondary"} className="h-7 px-3 text-sm font-semibold">
-      {orderStatusLabel(status)}
+      {orderStatusLabel(status, method)}
     </Badge>
   );
 }

@@ -18,6 +18,8 @@ import {
 import { writeAudit } from "@/lib/audit";
 import { type EmailSender, type OutboundEmail, sendEmail } from "@/lib/auth/email";
 import { describeAnswers } from "@/lib/cart/personalisation";
+import { collectionPointDetails } from "@/lib/collection/points";
+import { dueLabel } from "@/lib/scheduling/time";
 import { shop } from "@/shop.config";
 import { escapeHtml, marketForOrder } from "./order-confirmation";
 
@@ -76,6 +78,68 @@ ${opts.trackingUrl ? `<p><a href="${escapeHtml(opts.trackingUrl)}" style="displa
   return { to: opts.to, subject, text, html };
 }
 
+/**
+ * Click and collect: the order is ready at its collection point. Where, when it is open, what to do on
+ * arrival and the date chosen; what the customer typed is escaped.
+ */
+export function readyForCollectionEmail(opts: {
+  to: string;
+  number: string;
+  link: string;
+  name: string | null;
+  point: { name: string; addressLines: string[]; hours: string; instructions: string };
+  due: string | null;
+  items: ShipmentEmailItem[];
+  moreToCome: boolean;
+}): OutboundEmail {
+  const firstName = opts.name?.split(" ")[0] ?? "";
+  const subject = `Your ${shop.name} order ${opts.number} is ready to collect`;
+  const lines = (t: string) =>
+    t
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
+  const where = [opts.point.name, ...opts.point.addressLines];
+  const text = [
+    `Good news${firstName ? `, ${firstName}` : ""}: ${opts.moreToCome ? "part of " : ""}your order ${opts.number} is ready to collect.`,
+    "",
+    "Collect from:",
+    ...where,
+    ...(opts.due ? ["", `Your collection day: ${opts.due}`] : []),
+    ...(opts.point.hours ? ["", "Opening hours:", ...lines(opts.point.hours)] : []),
+    ...(opts.point.instructions ? ["", ...lines(opts.point.instructions)] : []),
+    "",
+    "Ready for you:",
+    ...opts.items.flatMap((i) => [`${i.quantity} x ${i.title}`, ...i.details.map((d) => `  ${d}`)]),
+    ...(opts.moreToCome ? ["", "We'll let you know when the rest is ready."] : []),
+    "",
+    "Bring your order number. Your order:",
+    opts.link,
+  ].join("\n");
+  const cell = "padding:8px 0;border-bottom:1px solid #eee;vertical-align:top";
+  const br = (t: string) => lines(t).map(escapeHtml).join("<br>");
+  const html = `<!doctype html><html><body style="font-family:Arial,Helvetica,sans-serif;color:#1d1d1f;max-width:560px;margin:0 auto;padding:24px">
+<h1 style="font-size:24px">Your order is ready to collect</h1>
+<p>Good news${firstName ? `, ${escapeHtml(firstName)}` : ""}: ${opts.moreToCome ? "part of " : ""}order <strong>${escapeHtml(opts.number)}</strong> is ready for you.</p>
+<p><strong>Collect from</strong><br>${where.map(escapeHtml).join("<br>")}</p>
+${opts.due ? `<p><strong>Your collection day</strong><br>${escapeHtml(opts.due)}</p>` : ""}
+${opts.point.hours ? `<p><strong>Opening hours</strong><br>${br(opts.point.hours)}</p>` : ""}
+${opts.point.instructions ? `<p>${br(opts.point.instructions)}</p>` : ""}
+<table style="width:100%;border-collapse:collapse">
+${opts.items
+  .map(
+    (i) =>
+      `<tr><td style="${cell}">${escapeHtml(i.title)}${i.details.map((d) => `<br><span style="color:#666;font-size:14px;white-space:pre-line">${escapeHtml(d)}</span>`).join("")}</td><td style="${cell};text-align:right">${i.quantity}</td></tr>`,
+  )
+  .join("\n")}
+</table>
+${opts.moreToCome ? "<p>We'll let you know when the rest is ready.</p>" : ""}
+<p>Bring your order number. <a href="${escapeHtml(opts.link)}">View your order</a></p>
+<p style="color:#666;font-size:13px;border-top:1px solid #eee;padding-top:16px;margin-top:32px">${escapeHtml(shop.name)} · ${escapeHtml(shop.seller.legalName)}<br>Questions? Write to ${escapeHtml(shop.supportEmail)}.</p>
+</body></html>`;
+  return { to: opts.to, subject, text, html };
+}
+
 export type ShipmentEmailResult = "sent" | "already_sent" | "in_progress" | "failed" | "not_shipped";
 
 /** Audit actions for one shipment's email: a claim before the send, then its result. */
@@ -120,6 +184,11 @@ export async function sendShipmentEmail(
         email: orders.email,
         market: orders.market,
         address: orders.shippingAddress,
+        collectionLocationId: orders.collectionLocationId,
+        collectionName: orders.collectionName,
+        dueDate: orders.dueDate,
+        dueSlotStart: orders.dueSlotStart,
+        dueSlotEnd: orders.dueSlotEnd,
       })
       .from(orders)
       .where(eq(orders.id, owner.orderId))
@@ -186,17 +255,30 @@ export async function sendShipmentEmail(
       target: { type: "fulfilment", id: f.id },
       after: { orderId: o.id },
     });
-    const email = shipmentShippedEmail({
-      to: o.email,
-      number: o.number,
-      link: url,
-      address: o.address,
-      carrier: f.carrier,
-      trackingNumber: f.trackingNumber,
-      trackingUrl: f.trackingUrl,
-      items,
-      moreToCome: Number(left?.n ?? 0) > 0,
-    });
+    const point = o.collectionLocationId ? await collectionPointDetails(tx, o.collectionLocationId) : null;
+    const moreToCome = Number(left?.n ?? 0) > 0;
+    const email = point
+      ? readyForCollectionEmail({
+          to: o.email,
+          number: o.number,
+          link: url,
+          name: o.collectionName,
+          point,
+          due: dueLabel({ date: o.dueDate, slotStart: o.dueSlotStart, slotEnd: o.dueSlotEnd }, market.locale),
+          items,
+          moreToCome,
+        })
+      : shipmentShippedEmail({
+          to: o.email,
+          number: o.number,
+          link: url,
+          address: o.address,
+          carrier: f.carrier,
+          trackingNumber: f.trackingNumber,
+          trackingUrl: f.trackingUrl,
+          items,
+          moreToCome,
+        });
     return { outcome: "claimed" as const, email, orderId: o.id, number: o.number, items: items.length };
   });
   if (claim.outcome !== "claimed") return claim.outcome;

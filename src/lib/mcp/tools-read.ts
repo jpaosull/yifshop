@@ -15,19 +15,22 @@ import { listMarkets } from "@/lib/catalog/markets";
 import { getEffectivePrices } from "@/lib/catalog/pricing";
 import { shopLocalToUtc, utcToShopLocal } from "@/lib/catalog/sale-time";
 import { checkoutAvailability, checkoutEnabled } from "@/lib/checkout/config";
+import { collectionPointDetails } from "@/lib/collection/points";
 import { orderFulfilment } from "@/lib/fulfilment/queries";
 import { lowStock, variantLevels } from "@/lib/inventory";
 import { listLocations } from "@/lib/inventory/locations";
 import { MARKETS, SHOP_MARKET_KEYS } from "@/lib/markets";
-import { ORDER_STATUS_LABELS, ORDER_STATUSES } from "@/lib/orders/status";
+import { ORDER_STATUS_LABELS, ORDER_STATUSES, type OrderStatus, orderStatusLabel } from "@/lib/orders/status";
 import { paymentsConfigured } from "@/lib/payments";
 import { reorderSuggestions } from "@/lib/purchasing/reorder";
+import { ordersDue, productionList } from "@/lib/scheduling/due";
+import { nowIn, slotLabel } from "@/lib/scheduling/time";
 import { RATE_LIMITS, rateLimit } from "@/lib/security/rate-limit";
 import { sellLimits } from "@/lib/selling/data";
 import { subscriptionStatusCounts } from "@/lib/subscriptions/admin";
 import { shop } from "@/shop.config";
 import { addressLines, customerProvided, maskEmail, safeAnswers } from "./privacy";
-import { amount, defineTool, findOrder, findProduct } from "./tool";
+import { amount, defineTool, findLocation, findOrder, findProduct } from "./tool";
 
 const zDay = z
   .string()
@@ -274,10 +277,11 @@ const getOrder = defineTool({
     if (!d) return { error: "Order not found" };
     const o = d.order;
     const cur = o.currency;
+    const point = o.collectionLocationId ? await collectionPointDetails(db, o.collectionLocationId) : null;
     return {
       number: o.number,
       status: o.status,
-      statusLabel: ORDER_STATUS_LABELS[o.status],
+      statusLabel: orderStatusLabel(o.status as OrderStatus, o.fulfilmentMethod),
       market: o.market,
       placedAt: o.placedAt,
       guest: o.customerId === null,
@@ -291,6 +295,13 @@ const getOrder = defineTool({
       },
       discountCode: o.discountCode,
       shippingMethod: o.shippingMethod,
+      // Delivery or click and collect, and the day (and time) it is due, if one was chosen.
+      fulfilment: {
+        method: o.fulfilmentMethod,
+        collectionPoint: point?.name ?? null,
+        dueDate: o.dueDate,
+        dueTime: o.dueSlotStart && o.dueSlotEnd ? slotLabel(o.dueSlotStart, o.dueSlotEnd) : null,
+      },
       ageRestricted: o.minimumAge ? { minimumAge: o.minimumAge, declared: o.ageDeclaredAt !== null } : null,
       checks: o.checks.map((c) => ({ kind: c.kind, status: c.status, provider: c.provider })),
       lines: d.lines.map((l) => ({
@@ -313,6 +324,8 @@ const getOrder = defineTool({
       ...customerProvided({
         email: o.email,
         shippingAddress: addressLines(o.shippingAddress),
+        collectedBy:
+          o.fulfilmentMethod === "collection" ? { name: o.collectionName, phone: o.collectionPhone } : null,
         personalisation: d.lines
           .filter((l) => Object.keys(l.personalisation ?? {}).length > 0)
           .map((l) => ({ lineId: l.id, sku: l.sku, answers: safeAnswers(l.personalisation, l.fields) })),
@@ -434,6 +447,8 @@ const getProduct = defineTool({
         maxPerCustomer: p.maxPerCustomer,
         maxPerCustomerDays: p.maxPerCustomerDays,
       },
+      // Delivery and collection dates: the days' notice it needs and the most due on one day.
+      dates: { noticeDays: p.noticeDays, dailyLimit: p.dailyLimit },
       photos: p.photos.length,
       variants: d.variants.map((v, i) => ({
         sku: v.sku,
@@ -708,11 +723,55 @@ const listDiscountsTool = defineTool({
   },
 });
 
+const ordersDueTool = defineTool({
+  name: "orders_due",
+  title: "Orders due by day",
+  description:
+    "Orders with a delivery or collection date, by the day they are due (shop time zone), and the production list: how many of each product to make for each day. Cancelled and refunded orders are left out. Filter by method (delivery or collection) and collection point (location code). The same as Orders due in the admin. Customer names are inside `customer_provided`.",
+  scope: "read",
+  permission: "orders:read",
+  input: z.object({
+    from: zDay.optional().describe("First day (YYYY-MM-DD); today when left out"),
+    days: z.number().int().min(1).max(31).default(7),
+    method: z.enum(["delivery", "collection"]).optional(),
+    point: z.string().trim().min(1).max(100).optional().describe("Collection point: location code or id"),
+  }),
+  readOnly: true,
+  run: async ({ db }, input) => {
+    const from = input.from ?? nowIn(shop.timeZone).date;
+    const to = addDays(from, input.days - 1);
+    const point = input.point ? await findLocation(db, input.point) : null;
+    const filter = {
+      from,
+      to,
+      method: point ? ("collection" as const) : input.method,
+      locationId: point?.id,
+    };
+    const [due, make] = await Promise.all([ordersDue(db, filter, 500), productionList(db, filter)]);
+    return {
+      from,
+      to,
+      production: make.map((p) => ({ day: p.dueDate, title: p.title, sku: p.sku, quantity: p.quantity })),
+      orders: due.map((o) => ({
+        number: o.number,
+        status: o.status,
+        day: o.dueDate,
+        time: o.slotStart && o.slotEnd ? slotLabel(o.slotStart, o.slotEnd) : null,
+        method: o.method,
+        collectionPoint: o.pointName,
+        items: o.items.map((i) => ({ title: i.title, quantity: i.quantity })),
+      })),
+      ...customerProvided({ names: due.map((o) => ({ number: o.number, name: o.name })) }),
+    };
+  },
+});
+
 export const READ_TOOLS = [
   shopOverview,
   salesSummaryTool,
   searchOrders,
   getOrder,
+  ordersDueTool,
   listProductsTool,
   getProduct,
   lowStockTool,

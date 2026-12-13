@@ -168,6 +168,7 @@ Yifshop gives you a working shop, not legal or tax advice. The tax code assumes 
 
 - [Features in depth](docs/features.md): sales and the EU 30-day price rule, pre-orders, coming soon, subscriptions, tax.
 - [Running the shop](docs/operations.md): fulfilment, returns, stock, purchase orders, shipping labels, scheduled jobs.
+- [Delivery dates, click and collect, and capacity](docs/delivery-dates.md): collection points, delivery or collection days and time slots, daily limits and the orders due list, off by default.
 - [Age-restricted products](docs/restricted-products.md): alcohol, tobacco and vapes, off by default; the switches, age checks and payment providers.
 - [Medicines](docs/medicines.md): non-prescription medicines, off by default; ingredient and clash checks, health questions, limits, the pharmacist's review queue and the EU common logo.
 - [Deploy guide](docs/deploy.md) and [deploying with an agent](docs/deploy-with-an-agent.md).

@@ -41,6 +41,7 @@ import {
 import type { IntentInfo, PaymentGateway } from "@/lib/payments/gateway";
 import type { RestrictedPaymentProvider } from "@/lib/payments/restricted/types";
 import { dropSnapshotBirthDate } from "@/lib/restricted/erase";
+import { planCapacity, raiseOverCapacity } from "@/lib/scheduling/order";
 import { planSellingOrder, raiseOverLimit } from "@/lib/selling/order";
 import { recordSubscriptionsForOrder, type SubscribedLine } from "@/lib/subscriptions/core";
 import { issueGuestAccessToken } from "./access";
@@ -214,6 +215,10 @@ export async function insertOrderFromSnapshot(
   const med = await planMedicineOrder(tx, snap, opts.now);
   // Limited runs and purchase limits, re-checked under a lock (src/lib/selling/order.ts).
   const selling = await planSellingOrder(tx, snap, opts.now, { renewal: opts.recordSubscriptions === false });
+  // The delivery or collection day's capacity, re-checked under the day's lock (src/lib/scheduling/order.ts).
+  const overCapacity = await planCapacity(tx, snap);
+  const f = snap.fulfilment;
+  const collection = f?.method === "collection" && f.locationId ? f : null;
   const number = await nextOrderNumber(tx);
   const books = eurBooks(q.totalMinor, q.currency);
 
@@ -238,10 +243,20 @@ export async function insertOrderFromSnapshot(
       discountId: q.discount?.id ?? null,
       discountCode: q.discount?.code ?? null,
       shippingMethod: q.shipping?.method ?? null,
-      shippingAddress: snap.shippingAddress,
-      // Tax follows the delivery country (for the EU market: the member state delivered to).
+      // A collection order has no address to send to: who collects is kept beside it.
+      shippingAddress: collection ? null : snap.shippingAddress,
+      fulfilmentMethod: collection ? "collection" : "delivery",
+      collectionLocationId: collection?.locationId ?? null,
+      collectionName: collection ? snap.shippingAddress.name : null,
+      collectionPhone: collection ? (snap.shippingAddress.phone ?? null) : null,
+      dueDate: f?.dueDate ?? null,
+      dueSlotId: f?.dueDate ? f.slotId : null,
+      dueSlotStart: f?.dueDate ? f.slotStart : null,
+      dueSlotEnd: f?.dueDate ? f.slotEnd : null,
+      // Tax follows where the goods are handed over: the delivery country (for the EU market, the member
+      // state delivered to), or the collection point's country.
       taxCountry: q.destinationCountry,
-      taxRegion: snap.shippingAddress.region ?? null,
+      taxRegion: collection ? null : (snap.shippingAddress.region ?? null),
       sellerVatNumber: q.market === "GB" ? ukVatNumber() : null,
       taxScheme: q.taxScheme ?? null,
       // Age-restricted items: what the customer declared, and the checks the order must pass.
@@ -331,6 +346,9 @@ export async function insertOrderFromSnapshot(
   // (the customer has paid, so the order stands).
   await allocateOrder(tx, orderId, opts.actor);
   if (selling.over.length > 0) await raiseOverLimit(tx, { id: orderId, number }, selling.over);
+  if (f?.dueDate && overCapacity.length > 0) {
+    await raiseOverCapacity(tx, { id: orderId, number, dueDate: f.dueDate }, overCapacity);
+  }
   // Subscribe & save lines: a pending subscription each, started in Stripe after the commit.
   if (subscribed.length > 0) {
     await recordSubscriptionsForOrder(tx, { orderId, snapshot: snap, lines: subscribed, now: opts.now });

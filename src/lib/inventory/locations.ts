@@ -30,6 +30,11 @@ export async function listLocations(db: StoreExecutor) {
       priority: locations.priority,
       isDefault: locations.isDefault,
       notes: locations.notes,
+      collectionPoint: locations.collectionPoint,
+      collectionHours: locations.collectionHours,
+      collectionInstructions: locations.collectionInstructions,
+      collectionReadyHours: locations.collectionReadyHours,
+      collectionFees: locations.collectionFees,
       onHand: sql<number>`(SELECT coalesce(sum(on_hand), 0)::int FROM ${inventoryLevels} WHERE location_id = ${locations.id})`,
       committed: sql<number>`(SELECT coalesce(sum(committed), 0)::int FROM ${inventoryLevels} WHERE location_id = ${locations.id})`,
       heldBack: sql<number>`(SELECT coalesce(sum(held_back), 0)::int FROM ${inventoryLevels} WHERE location_id = ${locations.id})`,
@@ -88,6 +93,11 @@ export async function updateLocation(
     );
   }
   requireSendsIfSells(input);
+  if (before.collectionPoint && (!input.sellsOnline || !input.country)) {
+    throw new InventoryError(
+      "This location is a collection point, which must sell online and have a country. Stop collection here first.",
+    );
+  }
   const losing = (before.active && !input.active) || (before.fulfilsOrders && !input.fulfilsOrders);
   if (losing) {
     const [c] = await tx

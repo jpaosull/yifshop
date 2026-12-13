@@ -19,6 +19,7 @@ import {
   check,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgSequence,
   pgTable,
@@ -63,10 +64,32 @@ export const locations = pgTable(
     priority: integer("priority").notNull().default(100),
     isDefault: boolean("is_default").notNull().default(false),
     notes: text("notes").notNull().default(""),
+    /**
+     * Click and collect (src/lib/collection): customers may choose to collect their order here. Only a
+     * location that sells online and has a country can be one (the country is where a collected sale is
+     * taxed). Collection orders take their stock from here.
+     */
+    collectionPoint: boolean("collection_point").notNull().default(false),
+    /** Opening hours for collection, as customers read them, one line per row ("Mon to Fri 9:00 to 17:00"). */
+    collectionHours: text("collection_hours").notNull().default(""),
+    /** What to do on arrival ("Ring the bell at the side door"), shown at checkout and in the ready email. */
+    collectionInstructions: text("collection_instructions").notNull().default(""),
+    /** Roughly how many hours an order takes to prepare here; a same-day collection slot starts after it. */
+    collectionReadyHours: integer("collection_ready_hours").notNull().default(2),
+    /**
+     * The collection fee per market key, in that market's minor units ({ "IE": 0, "GB": 150 }). A market with
+     * no entry isn't offered collection here.
+     */
+    collectionFees: jsonb("collection_fees").$type<Record<string, number>>().notNull().default({}),
     createdAt: timestamp("created_at", tz).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", tz).notNull().defaultNow(),
   },
   (t) => [
+    check(
+      "locations_collection_point_sells",
+      sql`NOT ${t.collectionPoint} OR (${t.sellsOnline} AND ${t.country} IS NOT NULL)`,
+    ),
+    check("locations_collection_ready_hours", sql`${t.collectionReadyHours} BETWEEN 0 AND 720`),
     uniqueIndex("locations_one_default_uq").on(t.isDefault).where(sql`${t.isDefault}`),
     check(
       "locations_default_is_live",

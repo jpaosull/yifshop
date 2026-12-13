@@ -28,6 +28,7 @@ import { ActionForm } from "../../_components/action-form";
 import { Badge, DescriptionList, Page, PageColumns, Section, StatusBadge } from "../../_components/ui";
 import { notifyWaitlistAction, updateProductAction } from "../actions";
 import { OptionSelect } from "../option-select";
+import { DatesSection } from "./dates-section";
 import type { Combination } from "./generate-dialog";
 import { MedicineSection } from "./medicine-section";
 import { OptionsEditor } from "./options-editor";
@@ -255,6 +256,12 @@ export default async function ProductPage({ params }: PageProps<"/admin/catalogu
           maxPerCustomer: product.maxPerCustomer,
           maxPerCustomerDays: product.maxPerCustomerDays,
         }}
+        canWrite={canWrite}
+      />
+      <DatesSection
+        productId={product.id}
+        noticeDays={product.noticeDays}
+        dailyLimit={product.dailyLimit}
         canWrite={canWrite}
       />
       {restrictionCard}

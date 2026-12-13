@@ -5,6 +5,7 @@
 //
 // Idempotent per cart: the cart row is locked, a converted cart returns its existing order, and the payment
 // row's idempotency key is derived from the cart id, so a double press can never make two orders.
+
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { carts, orders, payments, type StoreDb } from "@/db";
 import type { AuditActor } from "@/lib/audit";
@@ -12,8 +13,10 @@ import { writeAudit } from "@/lib/audit";
 import type { OutboundEmail } from "@/lib/auth/email";
 import type { CartRow } from "@/lib/cart/cart";
 import type { CheckoutDetails } from "@/lib/checkout/details";
+import type { FulfilmentChoice } from "@/lib/checkout/fulfilment-choice";
 import { hasSubscription } from "@/lib/checkout/quote";
 import { type PrepareError, prepareCheckout } from "@/lib/checkout/start-payment";
+import { collectionPointDetails } from "@/lib/collection/points";
 import { orderConfirmationEmail, orderLink } from "@/lib/email/order-confirmation";
 import { sendOrderEmail } from "@/lib/email/send";
 import { type NewsletterConfirmation, sendNewsletterConfirmation } from "@/lib/newsletter";
@@ -43,6 +46,7 @@ export async function placeOfflineOrder(
     age?: AgeAnswer | null;
     /** Medicines' health-question fields (src/lib/medicines/questions.ts healthFieldsFromForm). */
     health?: Record<string, string> | null;
+    fulfilment?: FulfilmentChoice | null;
   },
 ): Promise<OfflineOrderResult> {
   const now = deps.now ?? new Date();
@@ -114,6 +118,8 @@ export async function placeOfflineOrder(
   });
 
   if (placed.created) {
+    const pointId = snap.fulfilment?.locationId;
+    const collectionPoint = pointId ? await collectionPointDetails(deps.db, pointId) : null;
     await sendOrderEmail(
       deps.db,
       { orderId: placed.orderId, number: placed.number, kind: "order_confirmation" },
@@ -124,6 +130,7 @@ export async function placeOfflineOrder(
           link: orderLink(snap.quote.market, placed.number, placed.guestToken, deps.baseUrl),
           holdMinutes: 0,
           offlinePayment: shop.offlinePayment,
+          collectionPoint,
         }),
       deps.sendEmail,
     );
