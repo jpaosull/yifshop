@@ -1,12 +1,17 @@
 // Admin roles and what each may do. Checked on the server for every admin page and action.
 
-export type AdminRole = "owner" | "staff" | "support";
+/**
+ * owner, staff and support run the shop. pharmacist reviews medicine orders and keeps the medicine
+ * catalogue (ingredients, clash rules, health questions); it reads orders and products but changes nothing
+ * else (docs/medicines.md).
+ */
+export type AdminRole = "owner" | "staff" | "support" | "pharmacist";
 
 export const PERMISSIONS = {
-  "dashboard:view": ["owner", "staff", "support"],
-  "catalogue:read": ["owner", "staff", "support"],
+  "dashboard:view": ["owner", "staff", "support", "pharmacist"],
+  "catalogue:read": ["owner", "staff", "support", "pharmacist"],
   "catalogue:write": ["owner", "staff"],
-  "orders:read": ["owner", "staff", "support"],
+  "orders:read": ["owner", "staff", "support", "pharmacist"],
   "orders:update": ["owner", "staff", "support"],
   "orders:refund": ["owner", "staff"],
   "customers:read": ["owner", "staff", "support"],
@@ -39,6 +44,18 @@ export const PERMISSIONS = {
   "purchasing:manage": ["owner", "staff"],
   "admins:manage": ["owner"],
   "audit:read": ["owner"],
+  /**
+   * Make API tokens for the shop's MCP server (/api/mcp), see every token and revoke any. A token only works
+   * while the admin who made it still has this permission; anyone may revoke their own.
+   */
+  "api_tokens:manage": ["owner"],
+  /**
+   * Medicines (docs/medicines.md). Review: the Pharmacy queue, approve or reject an order waiting for a
+   * pharmacist, and read customers' health answers (special-category data: support never sees them).
+   * Manage: ingredients, clash rules and each medicine's details, questions and limits.
+   */
+  "medicines:review": ["owner", "staff", "pharmacist"],
+  "medicines:manage": ["owner", "staff", "pharmacist"],
 } as const satisfies Record<string, readonly AdminRole[]>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -64,4 +81,7 @@ export const ADMIN_SECTIONS = [
   { slug: "purchase-orders", title: "Purchase orders", permission: "purchasing:read" },
   { slug: "suppliers", title: "Suppliers", permission: "purchasing:read" },
   { slug: "locations", title: "Locations", permission: "inventory:manage" },
+  { slug: "api-tokens", title: "API tokens", permission: "api_tokens:manage" },
+  // Medicine orders waiting for a pharmacist, and the ingredients and clash rules (/admin/pharmacy/ingredients).
+  { slug: "pharmacy", title: "Pharmacy", permission: "medicines:review" },
 ] as const satisfies readonly { slug: string; title: string; permission: Permission }[];

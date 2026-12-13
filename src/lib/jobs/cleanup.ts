@@ -2,12 +2,17 @@
 // the abandoned checkout, scrubs) at most `batchSize` rows at a time with FOR UPDATE SKIP LOCKED, so a second
 // run, or a request using one of the rows, never waits and never double-deletes. Only rows past their own
 // expiry (plus a grace period) go. Never touched: orders and their lines, payments, refunds, the audit log,
-// the status log, the stock ledger and the newsletter consent log.
+// the status log, the stock ledger and the newsletter consent log. Uploaded photos that nothing uses go too,
+// a week after upload (src/lib/media/cleanup.ts), file first and then their row. Orders keep their rows, but
+// a date of birth or health answers whose erasure waited for a check are erased once the order is closed.
 //
 // The retention periods are here, in one place.
 import { sql } from "drizzle-orm";
 import type { StoreDb } from "@/db";
+import { MEDIA_GRACE_DAYS, purgeUnusedMedia } from "@/lib/media/cleanup";
+import { getMediaStorage, type MediaStorage } from "@/lib/media/storage";
 import { purgeExpiredPending } from "@/lib/newsletter";
+import { eraseIfRequested, flaggedOrdersReady } from "@/lib/orders/erasure";
 import { purgeExpiredRateLimits } from "@/lib/security/rate-limit";
 import type { JobContext, JobDefinition, JobOutcome } from "./types";
 
@@ -26,6 +31,8 @@ export const RETENTION = {
   abandonedCheckoutDays: 60,
   /** Processed and ignored Stripe events. Failed ones stay for a person to look at. */
   webhookEventDays: 90,
+  /** Uploaded photos no product, variant or option value uses, this long after they were uploaded. */
+  unusedMediaDays: MEDIA_GRACE_DAYS,
 } as const;
 
 const iso = (d: Date) => d.toISOString();
@@ -33,8 +40,14 @@ const daysBefore = (now: Date, days: number) => new Date(now.getTime() - days * 
 
 type Step = {
   key: string;
-  /** Delete or scrub up to `limit` rows; return how many. A result equal to `limit` means there may be more. */
-  run(db: StoreDb, ctx: { now: Date; limit: number }): Promise<number>;
+  /**
+   * Delete or scrub up to `limit` rows; return how many (and how many failed, kept for the next run). A count
+   * equal to `limit` means there may be more.
+   */
+  run(
+    db: StoreDb,
+    ctx: { now: Date; limit: number; media: MediaStorage | null },
+  ): Promise<number | { count: number; errors: number }>;
 };
 
 const STEPS: Step[] = [
@@ -133,6 +146,18 @@ const STEPS: Step[] = [
     },
   },
   {
+    // Erasure asked while an order was being checked, and the order was since cancelled or refunded (a
+    // decided check erases at once, in decideCheckIn): its date of birth and health answers go now.
+    key: "erasure_after_checks",
+    async run(db, { limit }) {
+      let n = 0;
+      for (const id of await flaggedOrdersReady(db, limit)) {
+        if (await db.transaction((tx) => eraseIfRequested(tx, id))) n += 1;
+      }
+      return n;
+    },
+  },
+  {
     key: "webhook_events",
     async run(db, { now, limit }) {
       const cutoff = iso(daysBefore(now, RETENTION.webhookEventDays));
@@ -151,18 +176,26 @@ const STEPS: Step[] = [
     run: (db, { now, limit }) =>
       purgeExpiredPending(db, { now, limit, graceDays: RETENTION.newsletterPendingDays }),
   },
+  {
+    key: "media_assets",
+    async run(db, { now, limit, media }) {
+      const r = await purgeUnusedMedia(db, media, { now, limit, graceDays: RETENTION.unusedMediaDays });
+      return { count: r.deleted, errors: r.failed };
+    },
+  },
 ];
 
 export const cleanupJob: JobDefinition = {
   name: "cleanup",
   summary:
-    "Deletes expired rate limits, sign-in tokens and sessions, old carts, abandoned checkout data, old Stripe events and unconfirmed newsletter sign-ups.",
+    "Deletes expired rate limits, sign-in tokens and sessions, old carts, abandoned checkout data, old Stripe events, unconfirmed newsletter sign-ups and uploaded photos nothing uses.",
   async run(ctx: JobContext) {
     const out: JobOutcome = {
       counts: Object.fromEntries(STEPS.map((s) => [s.key, 0])),
       errors: 0,
       more: false,
     };
+    const media = ctx.media === undefined ? await getMediaStorage() : ctx.media;
     for (const step of STEPS) {
       try {
         for (;;) {
@@ -170,7 +203,9 @@ export const cleanupJob: JobDefinition = {
             out.more = true;
             return out;
           }
-          const n = await step.run(ctx.db, { now: ctx.now, limit: ctx.batchSize });
+          const r = await step.run(ctx.db, { now: ctx.now, limit: ctx.batchSize, media });
+          const n = typeof r === "number" ? r : r.count;
+          if (typeof r !== "number") out.errors += r.errors;
           out.counts[step.key] = (out.counts[step.key] ?? 0) + n;
           if (n < ctx.batchSize) break;
         }

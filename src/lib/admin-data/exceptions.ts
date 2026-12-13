@@ -181,6 +181,7 @@ export async function listAudit(db: StoreExecutor, f: AuditFilters = {}) {
       targetId: auditLog.targetId,
       before: auditLog.before,
       after: auditLog.after,
+      via: auditLog.via,
     })
     .from(auditLog)
     .leftJoin(

@@ -19,6 +19,7 @@ import {
   type StoreTx,
   taxLines,
 } from "@/db";
+import type { AgeVerificationProvider } from "@/lib/age-verification/types";
 import type { AuditActor } from "@/lib/audit";
 import { writeAudit } from "@/lib/audit";
 import type { EmailSender } from "@/lib/auth/email";
@@ -29,6 +30,8 @@ import { type CheckoutSnapshot, snapshotSchema } from "@/lib/checkout/start-paym
 import { ukVatNumber } from "@/lib/checkout/uk";
 import { stopFulfilment } from "@/lib/fulfilment/core";
 import { allocateOrder } from "@/lib/inventory";
+import { dropSnapshotAnswers } from "@/lib/medicines/erase";
+import { medicineLineValues, planMedicineOrder } from "@/lib/medicines/order";
 import {
   NEWSLETTER_CONSENT_TEXT,
   type NewsletterConfirmation,
@@ -36,8 +39,11 @@ import {
   sendNewsletterConfirmation,
 } from "@/lib/newsletter";
 import type { IntentInfo, PaymentGateway } from "@/lib/payments/gateway";
+import type { RestrictedPaymentProvider } from "@/lib/payments/restricted/types";
+import { dropSnapshotBirthDate } from "@/lib/restricted/erase";
 import { recordSubscriptionsForOrder, type SubscribedLine } from "@/lib/subscriptions/core";
 import { issueGuestAccessToken } from "./access";
+import { holdForChecks, initialChecks } from "./checks";
 import { moveOrder, nextOrderNumber } from "./status";
 
 export type FulfilOutcome =
@@ -58,6 +64,10 @@ export type FulfilDeps = {
   baseUrl?: string;
   /** Stripe, to start the order's subscriptions once it exists. */
   gateway?: PaymentGateway | null;
+  /** The restricted-goods payment provider, for refunds after a failed check. Left out: the configured one. */
+  restricted?: RestrictedPaymentProvider | null;
+  /** The age-verification provider. Left out: the configured one (src/lib/age-verification). */
+  ageVerification?: AgeVerificationProvider | null;
 };
 
 type IntentForOrder = Pick<
@@ -165,6 +175,8 @@ export async function startFulfilment(
   now: Date,
   opts: { hold?: boolean; reason?: string } = {},
 ) {
+  // Checks still to pass (an age verification): the order waits for them in awaiting_checks.
+  if (await holdForChecks(tx, orderId, actor)) return;
   // Subscription renewals skip the hold: nobody placed them just now, so there is nothing to fix in a hurry.
   if (HOLD_MINUTES > 0 && opts.hold !== false) {
     await moveOrder(tx, orderId, "paid", "held", actor, `Hold for ${HOLD_MINUTES} minutes for changes`, {
@@ -197,6 +209,8 @@ export async function insertOrderFromSnapshot(
   },
 ): Promise<{ orderId: string; number: string; newsletterConfirmation: NewsletterConfirmation | null }> {
   const q = snap.quote;
+  // Medicines: the buyer's keys for limits over time, re-checked under a lock (src/lib/medicines/order.ts).
+  const med = await planMedicineOrder(tx, snap, opts.now);
   const number = await nextOrderNumber(tx);
   const books = eurBooks(q.totalMinor, q.currency);
 
@@ -227,6 +241,16 @@ export async function insertOrderFromSnapshot(
       taxRegion: snap.shippingAddress.region ?? null,
       sellerVatNumber: q.market === "GB" ? ukVatNumber() : null,
       taxScheme: q.taxScheme ?? null,
+      // Age-restricted items: what the customer declared, and the checks the order must pass.
+      birthDate: snap.age?.birthDate ?? null,
+      ageDeclaredAt: snap.age ? new Date(snap.age.declaredAt) : null,
+      minimumAge: snap.age?.minimumAge ?? null,
+      checks: initialChecks(
+        med ? { ...snap, medicine: { answers: snap.medicine?.answers ?? {}, review: med.review } } : snap,
+        opts.now,
+      ),
+      medicineEmailKey: med?.emailKey ?? null,
+      medicineAddressKey: med?.addressKey ?? null,
       placedAt: opts.now,
     })
     .returning({ id: orders.id });
@@ -264,6 +288,9 @@ export async function insertOrderFromSnapshot(
         variantOptions: l.variantOptions,
         preorder: l.preorder,
         expected: l.expected,
+        restricted: l.restricted,
+        minAge: l.minimumAge,
+        ...medicineLineValues(l, snap),
         subscriptionIntervalUnit: l.subscription?.unit ?? null,
         subscriptionIntervalCount: l.subscription?.count ?? null,
       })
@@ -330,6 +357,10 @@ export async function insertOrderFromSnapshot(
   }
 
   await tx.update(payments).set({ orderId, updatedAt: opts.now }).where(eq(payments.id, opts.paymentId));
+  // Medicines: the health answers now live on the order lines only (one copy, erasable there).
+  if (med) await dropSnapshotAnswers(tx, opts.paymentId);
+  // Likewise the date of birth: the order holds it now (erased with the account there).
+  if (snap.age) await dropSnapshotBirthDate(tx, opts.paymentId);
   // A subscription renewal has no cart (cartId "").
   if (snap.cartId) {
     await tx

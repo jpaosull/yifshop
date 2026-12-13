@@ -5,6 +5,7 @@ import {
   boolean,
   char,
   check,
+  date,
   index,
   integer,
   jsonb,
@@ -23,11 +24,14 @@ import { customers } from "./auth";
 import {
   discounts,
   markets,
+  type medicineCategory,
   type ProductField,
   products,
   productVariants,
+  restrictedCategory,
   type VariantOptionSnapshot,
 } from "./catalog";
+import type { HealthQuestion, StrengthUnit } from "./medicines";
 
 const tz = { withTimezone: true } as const;
 
@@ -46,6 +50,42 @@ export type PostalAddress = {
   postalCode: string;
   country: string;
   phone?: string;
+};
+
+/**
+ * A check an order must pass before it is prepared (src/lib/orders/checks.ts). One entry per kind; the order
+ * waits in `awaiting_checks` while any is pending and is cancelled when any fails.
+ */
+export type OrderCheck = {
+  /**
+   * "age": the buyer's age (src/lib/age-verification). "pharmacist_review": a pharmacist reviews a medicine
+   * order (src/lib/medicines/review.ts). New kinds are added here.
+   */
+  kind: "age" | "pharmacist_review";
+  status: "pending" | "passed" | "failed";
+  /** Who checks: a provider's name, or "declaration" (the checkout date of birth and declaration only). */
+  provider: string;
+  /** The provider's id for the check, once started. */
+  reference: string | null;
+  startedAt: string | null;
+  decidedAt: string | null;
+  /** A provider's name, "staff:<admin id>", or "declaration". */
+  decidedBy: string | null;
+  /** The provider's reason or the staff member's note. */
+  note: string | null;
+  /**
+   * Why the check was opened, for staff (pharmacist review: "Pharmacy medicine", "Clash: ..."). Never holds
+   * a customer's health answers.
+   */
+  reasons?: string[];
+};
+
+/** A medicine as it was sold (src/lib/medicines): kept on the order line so later edits don't rewrite it. */
+export type MedicineLineSnapshot = {
+  category: (typeof medicineCategory.enumValues)[number];
+  unitsPerPack: number;
+  doseForm: string;
+  ingredients: { ingredientId: string; name: string; strength: number; unit: StrengthUnit }[];
 };
 
 // ---------- Carts ----------
@@ -115,6 +155,7 @@ export const cartLines = pgTable(
  *   awaiting_payment  placed with an offline payment (bank transfer or cheque); nothing is sent until staff
  *                     mark the money received
  *   paid              money received
+ *   awaiting_checks   paid, waiting for a check to pass (an age verification) before it is prepared
  *   held              the short window after payment in which the customer may fix details or cancel
  *   processing        being prepared, packed or made
  *   partially_shipped some units have left in a shipment (fulfilments), the rest are still to be sent
@@ -125,6 +166,7 @@ export const cartLines = pgTable(
 export const orderStatus = pgEnum("order_status", [
   "awaiting_payment",
   "paid",
+  "awaiting_checks",
   "held",
   "processing",
   "partially_shipped",
@@ -178,6 +220,28 @@ export const orders = pgTable(
     sellerVatNumber: text("seller_vat_number"),
     /** VAT rules used: domestic, oss_origin, oss_destination, uk_vat, us_sales_tax. */
     taxScheme: text("tax_scheme"),
+    /**
+     * Age-restricted items: the date of birth the customer gave at checkout (personal data: in their export,
+     * cleared when their account is erased), when they ticked the declaration, and the age it was checked
+     * against. Null when nothing in the order has an age.
+     */
+    birthDate: date("birth_date", { mode: "string" }),
+    ageDeclaredAt: timestamp("age_declared_at", tz),
+    minimumAge: smallint("minimum_age"),
+    /** Checks the order must pass before it is prepared (OrderCheck). Empty for most orders. */
+    checks: jsonb("checks").$type<OrderCheck[]>().notNull().default([]),
+    /**
+     * Medicines (src/lib/medicines): who bought, for quantity limits over time. Hashes of the normalised
+     * email and delivery address, so a guest can't dodge a limit by checking out twice. Null when the order
+     * has no medicine.
+     */
+    medicineEmailKey: text("medicine_email_key"),
+    medicineAddressKey: text("medicine_address_key"),
+    /**
+     * Right to erasure asked while a check still needed the date of birth or health answers: they are
+     * erased as soon as the check is decided (src/lib/orders/erasure.ts), then this is cleared.
+     */
+    erasureRequestedAt: timestamp("erasure_requested_at", tz),
     /** Filled in when the order is marked shipped. */
     carrier: text("carrier"),
     trackingNumber: text("tracking_number"),
@@ -194,6 +258,12 @@ export const orders = pgTable(
     index("orders_customer_id_idx").on(t.customerId),
     index("orders_email_idx").on(sql`lower(${t.email})`),
     index("orders_status_idx").on(t.status),
+    index("orders_medicine_email_key_idx")
+      .on(t.medicineEmailKey)
+      .where(sql`${t.medicineEmailKey} IS NOT NULL`),
+    index("orders_medicine_address_key_idx")
+      .on(t.medicineAddressKey)
+      .where(sql`${t.medicineAddressKey} IS NOT NULL`),
     check(
       "orders_totals_nonnegative",
       sql`${t.subtotalMinor} >= 0 AND ${t.discountMinor} >= 0 AND ${t.shippingMinor} >= 0 AND ${t.taxMinor} >= 0 AND ${t.totalMinor} >= 0 AND ${t.eurTotalMinor} >= 0`,
@@ -264,6 +334,19 @@ export const orderLines = pgTable(
     preorder: boolean("preorder").notNull().default(false),
     /** What the customer was told about when a pre-order is expected ("March 2027"), if anything. */
     expected: text("expected"),
+    /** Snapshot of the product's restricted category when bought (labels, packing slips, the queue). */
+    restricted: restrictedCategory("restricted"),
+    /** The minimum age that applied to this line when bought, if any. */
+    minAge: smallint("min_age"),
+    /** A medicine: its category, pack and ingredients as sold. Null for anything else. */
+    medicine: jsonb("medicine").$type<MedicineLineSnapshot>(),
+    /** The medicine's health questions as they were asked, so the answers keep their wording. */
+    healthQuestions: jsonb("health_questions").$type<HealthQuestion[]>().notNull().default([]),
+    /**
+     * The customer's answers, keyed by question key. Special-category personal data: shown only to staff
+     * who may review medicines, in the customer's data export, erased with their account, never logged.
+     */
+    healthAnswers: jsonb("health_answers").$type<Record<string, string>>().notNull().default({}),
     /**
      * Bought as a subscription (subscribe & save): delivered every `subscription_interval_count`
      * `subscription_interval_unit`s (week | month). Null for a one-off purchase. See tables/subscriptions.ts.

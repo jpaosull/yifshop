@@ -1,14 +1,20 @@
 "use server";
 // Checkout Server Actions: a live price preview, and Pay (which creates or updates the PaymentIntent).
 import { refresh } from "next/cache";
+import { headers } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { getCurrentCustomer } from "@/lib/auth/customer";
 import { currentCart } from "@/lib/cart/session";
 import { getDb } from "@/lib/db";
+import { healthFieldsFromForm } from "@/lib/medicines/questions";
 import { formatMoney, money } from "@/lib/money";
 import { placeOfflineOrder } from "@/lib/orders/offline";
 import { getPaymentGateway, paymentsConfigured } from "@/lib/payments";
+import { startRestrictedPayment } from "@/lib/payments/restricted/checkout";
+import { getRestrictedPaymentProvider } from "@/lib/payments/restricted/registry";
+import { ageAnswerFromForm } from "@/lib/restricted/checkout";
+import { env } from "@/lib/security/env";
 import { verifyTurnstile } from "@/lib/security/turnstile";
 import { formToObject } from "@/lib/security/validation";
 import { shop } from "@/shop.config";
@@ -17,7 +23,7 @@ import { saveCartDetails, setCartDiscount } from "./cart-details";
 import { checkoutDetailsSchema } from "./details";
 import { DISCOUNT_MESSAGES } from "./discounts";
 import { allowRequest, requestIp } from "./limits";
-import { LINE_PROBLEM_MESSAGES, priceCart } from "./pricing";
+import { lineProblemMessage, priceCart } from "./pricing";
 import type { Quote } from "./quote";
 import { startPayment } from "./start-payment";
 import { UK_OVER_LIMIT_MESSAGE, ukConsignmentAllowed } from "./uk";
@@ -54,7 +60,7 @@ export async function previewQuoteAction(input: z.input<typeof previewSchema>): 
     destinationCountry: country && avail.market.shipTo.includes(country) ? country : undefined,
   });
   if (!r.ok) {
-    if (r.reason === "lines") return { ok: false, message: LINE_PROBLEM_MESSAGES[r.problems[0]!.reason] };
+    if (r.reason === "lines") return { ok: false, message: lineProblemMessage(r.problems[0]!) };
     return { ok: false, message: r.reason === "empty" ? "Your cart is empty" : "Choose a delivery option" };
   }
   if (r.quote.market === "GB" && !ukConsignmentAllowed(r.quote))
@@ -108,11 +114,15 @@ export async function startPaymentAction(form: FormData): Promise<PayState> {
       cart,
       details: details.data,
       customer: customer && { id: customer.id, emailVerified: customer.emailVerified },
+      age: ageAnswerFromForm(raw),
+      health: healthFieldsFromForm(raw),
     },
   );
   if (!r.ok) {
     if (r.error === "discount")
       return { ok: false, message: r.message, fieldErrors: { discountCode: [r.message] } };
+    if (r.error === "age" || r.error === "health")
+      return { ok: false, message: r.message, fieldErrors: r.fieldErrors };
     return { ok: false, message: r.message };
   }
   return {
@@ -164,17 +174,86 @@ export async function placeOfflineOrderAction(form: FormData): Promise<OfflineOr
       db,
       actor: cart.customerId ? { type: "customer", id: cart.customerId } : { type: "system", id: "checkout" },
     },
-    { cart, details: details.data },
+    { cart, details: details.data, age: ageAnswerFromForm(raw), health: healthFieldsFromForm(raw) },
   );
   if (!r.ok) {
     if (r.error === "discount")
       return { ok: false, message: r.message, fieldErrors: { discountCode: [r.message] } };
+    if (r.error === "age" || r.error === "health")
+      return { ok: false, message: r.message, fieldErrors: r.fieldErrors };
     return { ok: false, message: r.message };
   }
   return {
     ok: true,
     url: `/${avail.market.code}/order/${encodeURIComponent(r.number)}?t=${encodeURIComponent(r.guestToken)}`,
   };
+}
+
+export type RestrictedPayState =
+  | { ok: true; url: string }
+  | { ok: false; message: string; fieldErrors?: Record<string, string[] | undefined> };
+
+/**
+ * Pay for a cart with age-restricted items (alcohol, tobacco, nicotine) through the restricted-goods
+ * provider: the same checks as Pay (switches, rate limit, Turnstile, details, date of birth and declaration),
+ * then a payment at the provider. Returns the provider's payment page to send the customer to.
+ */
+export async function startRestrictedPaymentAction(form: FormData): Promise<RestrictedPayState> {
+  const provider = getRestrictedPaymentProvider();
+  if (!provider) return { ok: false, message: "These items can't be paid for online yet" };
+  const db = getDb();
+  const raw = formToObject(form);
+  const market = typeof raw.market === "string" ? raw.market : "";
+  const avail = await checkoutAvailabilityForRequest(db, market);
+  if (!avail.open) return { ok: false, message: "We're not taking orders here yet" };
+  if (!(await allowRequest(db, "payPerIp")))
+    return { ok: false, message: "Too many attempts. Please wait a few minutes" };
+
+  const token = typeof raw.turnstileToken === "string" ? raw.turnstileToken : null;
+  const bot = await verifyTurnstile(token, await requestIp());
+  if (!bot.success) return { ok: false, message: "Please complete the check above the Pay button" };
+
+  const details = checkoutDetailsSchema(avail.market).safeParse(raw);
+  if (!details.success) {
+    return {
+      ok: false,
+      message: "Please check the highlighted fields",
+      fieldErrors: z.flattenError(details.error).fieldErrors,
+    };
+  }
+  const cart = await currentCart(db, avail.market);
+  if (!cart) return { ok: false, message: "Your cart is empty" };
+  const customer = await getCurrentCustomer();
+  const r = await startRestrictedPayment(
+    { db, provider, baseUrl: await returnOrigin() },
+    {
+      cart,
+      details: details.data,
+      marketCode: avail.market.code,
+      customer: customer && { id: customer.id, emailVerified: customer.emailVerified },
+      age: ageAnswerFromForm(raw),
+      health: healthFieldsFromForm(raw),
+    },
+  );
+  if (!r.ok) {
+    if (r.error === "discount")
+      return { ok: false, message: r.message, fieldErrors: { discountCode: [r.message] } };
+    if (r.error === "age" || r.error === "health")
+      return { ok: false, message: r.message, fieldErrors: r.fieldErrors };
+    return { ok: false, message: r.message };
+  }
+  return { ok: true, url: r.redirectUrl };
+}
+
+/**
+ * Where the provider sends the customer back: the shop's public address (BETTER_AUTH_URL) in production;
+ * locally the address the page was opened on, so a dev server on any port works.
+ */
+async function returnOrigin(): Promise<string> {
+  if (env.isProd()) return env.baseUrl();
+  const h = await headers();
+  const host = h.get("host");
+  return host && /^[\w.-]+(:\d+)?$/.test(host) ? `http://${host}` : env.baseUrl();
 }
 
 export type DiscountState =

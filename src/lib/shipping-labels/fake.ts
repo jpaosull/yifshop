@@ -50,6 +50,8 @@ export class FakeLabelProvider implements LabelProvider {
   readonly voided = new Set<string>();
   /** Every call to buy, including retries and failures. */
   buyCalls = 0;
+  /** The shipments bought for, in order (tests read the age-check flag here). */
+  readonly boughtShipments: LabelShipment[] = [];
   private failures: Failure[] = [];
 
   /**
@@ -90,6 +92,7 @@ export class FakeLabelProvider implements LabelProvider {
     }
     const rate = (await this.quote(args.shipment)).find((r) => r.service === args.service);
     if (!rate) throw new LabelProviderError(`Unknown service: ${args.service}`);
+    this.boughtShipments.push(args.shipment);
     const h = hash(args.idempotencyKey);
     const tracking = `FK${h.slice(0, 10).toUpperCase()}`;
     const label: BoughtLabel = {
@@ -106,6 +109,7 @@ export class FakeLabelProvider implements LabelProvider {
           `${rate.carrier} ${rate.serviceName}`,
           `Tracking ${tracking}`,
           `Ref ${args.shipment.reference}`,
+          ...(args.shipment.ageCheck ? ["ADULT SIGNATURE / CHECK ID ON DELIVERY"] : []),
           `To ${args.shipment.to.name}, ${args.shipment.to.postalCode} ${args.shipment.to.country}`,
         ]),
       },

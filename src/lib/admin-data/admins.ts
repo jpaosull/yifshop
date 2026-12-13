@@ -14,7 +14,7 @@ import { isUniqueViolation, UserError, zText, zUuid } from "./form";
 
 type Ctx<S extends z.ZodType> = { tx: StoreTx; admin: AdminIdentity; input: z.output<S> };
 
-const zRole = z.enum(["owner", "staff", "support"]);
+const zRole = z.enum(["owner", "staff", "support", "pharmacist"]);
 
 export async function listAdmins(db: StoreExecutor) {
   return db

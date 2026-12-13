@@ -25,7 +25,7 @@ import { checkoutAvailabilityForRequest } from "@/lib/checkout/availability";
 import { HOLD_MINUTES } from "@/lib/checkout/config";
 import { DISCOUNT_MESSAGES } from "@/lib/checkout/discounts";
 import { describeDiscount, freeDeliveryProgress } from "@/lib/checkout/free-delivery";
-import { LINE_PROBLEM_MESSAGES, priceCart } from "@/lib/checkout/pricing";
+import { lineProblemMessage, priceCart } from "@/lib/checkout/pricing";
 import { hasPreorder, hasSubscription } from "@/lib/checkout/quote";
 import { getDb } from "@/lib/db";
 import { getMarket, marketPath } from "@/lib/markets";
@@ -83,7 +83,7 @@ export default async function CartPage({ params }: PageProps<"/[market]/cart">) 
 
   const [priced, customer] = await Promise.all([priceCart(db, cart), getCurrentCustomer()]);
   const problems = new Map(
-    !priced.ok && priced.reason === "lines" ? priced.problems.map((p) => [p.lineId, p.reason]) : [],
+    !priced.ok && priced.reason === "lines" ? priced.problems.map((p) => [p.lineId, p]) : [],
   );
   const quoteLines = new Map(priced.ok ? priced.quote.lines.map((l) => [l.id, l]) : []);
   const fmt = (minor: number) => formatMoney(money(minor, m.currency), m.locale);
@@ -174,7 +174,7 @@ export default async function CartPage({ params }: PageProps<"/[market]/cart">) 
                       {problem ? (
                         <Alert variant="destructive" className="border-destructive/40 bg-destructive/5">
                           <AlertDescription className="font-semibold">
-                            {LINE_PROBLEM_MESSAGES[problem]}
+                            {lineProblemMessage(problem)}
                           </AlertDescription>
                         </Alert>
                       ) : null}

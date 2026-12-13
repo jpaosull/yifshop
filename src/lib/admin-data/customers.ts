@@ -14,7 +14,9 @@ import {
   waitlist,
 } from "@/db";
 import type { MutationOutcome, MutationSpec } from "@/lib/auth/admin/mutations";
+import { healthAnswersForExport } from "@/lib/medicines/erase";
 import { newsletterDataForEmail } from "@/lib/newsletter/service";
+import { type ErasureCounts, eraseOrderPersonalData } from "@/lib/orders/erasure";
 import { likeTerm, UserError } from "./form";
 
 const PAGE_SIZE = 50;
@@ -96,6 +98,8 @@ export async function exportCustomer({ tx, input }: Ctx<typeof exportCustomerSpe
       totalMinor: orders.totalMinor,
       shippingAddress: orders.shippingAddress,
       placedAt: orders.placedAt,
+      birthDate: orders.birthDate,
+      ageDeclaredAt: orders.ageDeclaredAt,
     })
     .from(orders)
     .where(eq(orders.customerId, input.customerId));
@@ -111,6 +115,8 @@ export async function exportCustomer({ tx, input }: Ctx<typeof exportCustomerSpe
     orders: customerOrders,
     newsletter: await newsletterDataForEmail(tx, profile.email),
     waitlist: await waitlistDataForEmail(tx, profile.email),
+    // Medicines: health questions and answers (special-category data; in the export, never in the audit row).
+    healthAnswers: await healthAnswersForExport(tx, input.customerId),
   };
   return {
     target: { type: "customer", id: input.customerId },
@@ -179,10 +185,46 @@ export async function deleteCustomer({
     .delete(waitlist)
     .where(eq(sql`lower(${waitlist.email})`, c.email.toLowerCase()))
     .returning({ id: waitlist.id });
+  const erased = await eraseOrderPersonalData(tx, { customerId: input.customerId });
   await tx.delete(customers).where(eq(customers.id, input.customerId));
   return {
     target: { type: "customer", id: input.customerId },
-    before: { ordersDetached: orderCount, waitlistDeleted: waitlistDeleted.length },
+    before: {
+      ordersDetached: orderCount,
+      waitlistDeleted: waitlistDeleted.length,
+      ...(erased.birthDates > 0 ? { birthDatesErased: erased.birthDates } : {}),
+      ...(erased.healthAnswers > 0 ? { healthAnswersErased: erased.healthAnswers } : {}),
+      ...(erased.deferred > 0 ? { erasureAfterChecks: erased.deferred } : {}),
+    },
     result: undefined,
   };
+}
+
+export const eraseGuestDataSpec = {
+  action: "customer.erase_guest",
+  permission: "customers:delete",
+  input: z.object({
+    email: z.email("Enter the guest's email").max(254),
+    confirm: z.literal("ERASE", { error: "Type ERASE to confirm" }),
+  }),
+} satisfies MutationSpec<z.ZodType>;
+
+/**
+ * Right to erasure for a guest (no account): the dates of birth and health answers on orders placed without
+ * an account with this email, and their "tell me when" sign-ups. An order still being checked keeps them
+ * until it is decided (src/lib/orders/erasure.ts). The orders themselves stay, for tax records.
+ */
+export async function eraseGuestData({
+  tx,
+  input,
+}: Ctx<typeof eraseGuestDataSpec.input>): Promise<MutationOutcome<ErasureCounts & { waitlist: number }>> {
+  const email = input.email.trim();
+  const waitlistDeleted = await tx
+    .delete(waitlist)
+    .where(eq(sql`lower(${waitlist.email})`, email.toLowerCase()))
+    .returning({ id: waitlist.id });
+  const erased = await eraseOrderPersonalData(tx, { guestEmail: email });
+  const result = { ...erased, waitlist: waitlistDeleted.length };
+  // The email itself isn't written to the audit log: only that a guest's data was erased, and how much.
+  return { target: { type: "customer", id: "guest" }, after: result, result };
 }

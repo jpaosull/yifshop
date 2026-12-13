@@ -14,8 +14,24 @@ import { productOptions, products, productVariants, type StoreDb, type StoreTx }
 import { MAX_MINOR, UserError } from "@/lib/admin-data/form";
 import { type AuditActor, writeAudit } from "@/lib/audit";
 import type { MutationOutcome, MutationSpec } from "@/lib/auth/admin/mutations";
+import { type AdminRole, can, type Permission } from "@/lib/auth/admin/roles";
 import { InventoryError, MAX_STOCK } from "@/lib/inventory";
 import { DEFAULT_MARKET, MARKET_KEYS, MARKETS, type MarketKey, SHOP_MARKET_KEYS } from "@/lib/markets";
+import {
+  ingredientIdForName,
+  medicineLimitsSchema,
+  saveProductMedicine,
+  saveProductMedicineSpec,
+} from "@/lib/medicines/admin";
+import { STRENGTH_UNITS } from "@/lib/medicines/categories";
+import { healthQuestionsSchema } from "@/lib/medicines/questions";
+import {
+  setProductRestriction,
+  setProductRestrictionSpec,
+  setVariantAlcohol,
+  setVariantAlcoholSpec,
+} from "@/lib/restricted/admin";
+import { MIN_AGE_CEILING, MIN_AGE_FLOOR, RESTRICTED_CATEGORIES } from "@/lib/restricted/categories";
 import { HttpError, validate } from "@/lib/security/validation";
 import { intervalKey } from "@/lib/subscriptions/plan";
 import {
@@ -76,6 +92,17 @@ export const PRODUCT_CLI_ACTOR: AuditActor = { type: "cli", id: "product-import"
 
 /** A problem with the file or with what it asks for. Nothing has been saved when this is thrown. */
 export class ProductFileError extends Error {}
+
+/** An admin importing (through the MCP server) carries their role, so every step is checked against it. */
+type ImportActor = AuditActor & { role?: AdminRole };
+
+/** An admin may only make the changes their role allows, as on the admin screens. The CLI is the owner. */
+function refuseUnlessAllowed(actor: ImportActor, permission: Permission, what: string) {
+  if (actor.type !== "admin") return;
+  if (!actor.role || !can(actor.role, permission)) {
+    throw new ProductFileError(`${what}: your role isn't allowed ${permission}`);
+  }
+}
 
 const minor = z.number().int().min(0).max(MAX_MINOR);
 
@@ -138,6 +165,32 @@ const variantSchema = z.strictObject({
   stock: z.number().int().min(0).max(MAX_STOCK).nullable().optional(),
   weightGrams: z.number().int().min(1).max(1_000_000).nullable().optional(),
   active: z.boolean().optional(),
+  /** Alcohol: one unit's volume in ml and its strength in % ABV (src/lib/restricted). */
+  volumeMl: z.number().int().min(1).max(100_000).nullable().optional(),
+  abv: z.number().min(0).max(100).nullable().optional(),
+});
+
+/**
+ * A non-prescription medicine (docs/medicines.md). Ingredients are named; a name the shop doesn't have yet is
+ * added to its ingredient list. The category is checked by the admin spec, which refuses prescription-only.
+ */
+const medicineSchema = z.strictObject({
+  category: z.string().trim().min(1),
+  ingredients: z
+    .array(
+      z.strictObject({
+        name: z.string().trim().min(1),
+        strength: z.number().positive(),
+        unit: z.enum(STRENGTH_UNITS),
+      }),
+    )
+    .min(1),
+  unitsPerPack: z.number().int().min(1).optional(),
+  doseForm: z.string().optional(),
+  leafletUrl: z.string().nullable().optional(),
+  warnings: z.string().optional(),
+  questions: healthQuestionsSchema.optional(),
+  limits: medicineLimitsSchema.optional(),
 });
 
 const subscribeSchema = z.strictObject({
@@ -163,6 +216,12 @@ export const productFileSchema = z
     searchText: z.string().optional(),
     sortOrder: z.number().int().min(0).max(9999).optional(),
     subscribe: subscribeSchema.nullable().optional(),
+    /** Age-restricted: "alcohol", "tobacco" or "nicotine" (src/lib/restricted); null for an ordinary product. */
+    restricted: z.enum(RESTRICTED_CATEGORIES).nullable().optional(),
+    /** The product's own minimum age (it can only raise the market's age). */
+    minimumAge: z.number().int().min(MIN_AGE_FLOOR).max(MIN_AGE_CEILING).nullable().optional(),
+    /** A non-prescription medicine (src/lib/medicines); null makes it an ordinary product again. */
+    medicine: medicineSchema.nullable().optional(),
     /** Size, Colour: at most 3. Left out: the product keeps the options it has (or has none). */
     options: z.array(optionSchema).max(MAX_OPTIONS).optional(),
     variants: z.array(variantSchema).max(MAX_VARIANTS_PER_PRODUCT).default([]),
@@ -558,6 +617,7 @@ async function apply<S extends z.ZodType, R>(
   raw: Record<string, string | string[] | undefined>,
   fn: (ctx: { tx: StoreTx; input: z.output<S> }) => Promise<MutationOutcome<R>>,
 ): Promise<R> {
+  refuseUnlessAllowed(actor, spec.permission, what);
   let input: z.output<S>;
   try {
     input = validate(spec.input, raw);
@@ -620,10 +680,15 @@ function priceForm(v: z.output<typeof variantSchema>, variantId: string) {
 export async function importProduct(
   db: StoreDb,
   raw: unknown,
-  opts: { dryRun?: boolean; actor?: AuditActor } = {},
+  opts: { dryRun?: boolean; actor?: AuditActor; role?: AdminRole } = {},
 ): Promise<ProductImportReport> {
   const data = parseProductFile(raw);
-  const actor = opts.actor ?? PRODUCT_CLI_ACTOR;
+  const actor: ImportActor = opts.actor ? { ...opts.actor, role: opts.role } : PRODUCT_CLI_ACTOR;
+  // Stock figures go through the stock ledger and a medicine through the pharmacy's rules: an admin needs
+  // those permissions too, not only catalogue:write.
+  if (data.variants.some((v) => v.stock !== undefined))
+    refuseUnlessAllowed(actor, "inventory:manage", "stock");
+  if (data.medicine !== undefined) refuseUnlessAllowed(actor, "medicines:manage", "medicine");
   const slug = data.slug.trim().toLowerCase();
   try {
     return await db.transaction(async (tx) => {
@@ -681,6 +746,7 @@ export async function importProduct(
         ? await syncOptions(tx, actor, productId, data.options, data.variants, sameSku)
         : await placeholderValues(tx, actor, productId, data.variants, sameSku);
       const variants: ProductImportReport["variants"] = [];
+      const savedIds: string[] = [];
       for (const [position, v] of data.variants.entries()) {
         const sku = v.sku.trim().toUpperCase();
         const before = sameSku.find((r) => r.sku === sku);
@@ -712,6 +778,24 @@ export async function importProduct(
           },
           saveVariant,
         );
+        // Alcohol content before the prices: minimum unit pricing checks the prices against it, and a live
+        // alcohol product needs it where a minimum applies.
+        if (v.volumeMl !== undefined || v.abv !== undefined) {
+          const abvBp =
+            v.abv === undefined ? (before?.abvBp ?? null) : v.abv === null ? null : Math.round(v.abv * 100);
+          await apply(
+            tx,
+            actor,
+            `alcohol of ${sku}`,
+            setVariantAlcoholSpec,
+            {
+              variantId,
+              volumeMl: str(v.volumeMl === undefined ? before?.volumeMl : v.volumeMl),
+              abv: abvBp === null ? "" : String(abvBp / 100),
+            },
+            setVariantAlcohol,
+          );
+        }
         await apply(
           tx,
           actor,
@@ -721,6 +805,7 @@ export async function importProduct(
           setVariantPrices,
         );
         variants.push({ sku, created: !before });
+        savedIds.push(variantId);
       }
       try {
         await checkOptionRules(tx);
@@ -789,6 +874,62 @@ export async function importProduct(
             saveSubscriptionSettings,
           );
         }
+      }
+
+      // After subscribe & save, which must be off for a restricted product.
+      if (data.restricted !== undefined || data.minimumAge !== undefined) {
+        await apply(
+          tx,
+          actor,
+          "restricted",
+          setProductRestrictionSpec,
+          {
+            productId,
+            restricted: (data.restricted === undefined ? row.restricted : data.restricted) ?? "",
+            minAge: str(data.minimumAge === undefined ? row.minAge : data.minimumAge),
+          },
+          setProductRestriction,
+        );
+      }
+      // After subscribe & save and the restriction, which a medicine can't have.
+      if (data.medicine !== undefined) {
+        const m = data.medicine;
+        const ingredients = [];
+        for (const ing of m?.ingredients ?? []) {
+          const { id, created } = await ingredientIdForName(tx, ing.name).catch((err: unknown) => {
+            if (err instanceof UserError) throw new ProductFileError(`medicine: ${err.message}`);
+            throw err;
+          });
+          if (created) {
+            await writeAudit(tx, {
+              actor,
+              action: "medicine.ingredient_save",
+              target: { type: "medicine_ingredient", id },
+              after: { name: ing.name },
+            });
+          }
+          ingredients.push({ ingredientId: id, strength: ing.strength, unit: ing.unit });
+        }
+        await apply(
+          tx,
+          actor,
+          "medicine",
+          saveProductMedicineSpec,
+          m === null
+            ? { productId, category: "" }
+            : {
+                productId,
+                category: m.category,
+                unitsPerPack: str(m.unitsPerPack),
+                doseForm: m.doseForm ?? "",
+                leafletUrl: m.leafletUrl ?? "",
+                warnings: m.warnings ?? "",
+                ingredients: JSON.stringify(ingredients),
+                questions: JSON.stringify(m.questions ?? []),
+                limits: JSON.stringify(m.limits ?? []),
+              },
+          saveProductMedicine,
+        );
       }
 
       const all = await tx

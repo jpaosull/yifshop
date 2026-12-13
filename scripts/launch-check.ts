@@ -9,10 +9,14 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { config } from "dotenv";
+import { createStoreDb } from "../src/db";
 import { FIXED_FX_RATES, FX_RATE_SOURCE } from "../src/lib/checkout/fx";
 import { CRON_SECRET_MIN_LENGTH } from "../src/lib/jobs/auth";
 import { MARKETS } from "../src/lib/markets";
+import { medicineLaunchFindings } from "../src/lib/medicines/launch";
+import { alcoholDetailsLaunchFindings, restrictedLaunchFindings } from "../src/lib/restricted/launch";
 import { env } from "../src/lib/security/env";
+import { turnstileTestKeyProblem } from "../src/lib/security/turnstile";
 import { shop } from "../src/shop.config";
 import { requiredFromEnvExample } from "./lib";
 import { stripeKeyMode } from "./stripe-events";
@@ -121,6 +125,15 @@ if (isSet("CRON_SECRET") && (env.cronSecret() ?? "").length < CRON_SECRET_MIN_LE
     "Make a new one with: openssl rand -base64 32, and set it in the host's secret store.",
   );
 }
+// Cloudflare's published test keys: fine for previews, never for the live shop.
+const turnstileTest = turnstileTestKeyProblem(env.turnstileSiteKey(), env.turnstileSecret());
+if (turnstileTest) {
+  add(
+    "fail",
+    turnstileTest,
+    "Create a Turnstile widget for your domain in the Cloudflare dashboard and set its keys (docs/deploy.md, Bot protection).",
+  );
+}
 if (isSet("BETTER_AUTH_URL") && !/^https:\/\/(?!localhost)/.test(env.baseUrl())) {
   add("fail", `BETTER_AUTH_URL is ${env.baseUrl()}.`, "It must be the public https address of the shop.");
 }
@@ -192,6 +205,31 @@ if (!isSet("EMAIL_FROM") || /localhost/.test(env.emailFrom())) {
   );
 }
 
+// --- Photo uploads ---------------------------------------------------------------------------------------
+if (!env.r2()) {
+  const problems = env.r2Problems();
+  add(
+    "warn",
+    problems.length > 0
+      ? `Photo storage (R2) is not usable: ${problems.join("; ")}.`
+      : "Photo storage (R2) is not set up, so the admin can't upload photos (only add them by URL).",
+    "Create a Cloudflare R2 bucket and set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET and R2_PUBLIC_URL (docs/deploy.md, Photo storage).",
+  );
+}
+
+// --- Age-restricted products (docs/restricted-products.md) ------------------------------------------------
+for (const f of restrictedLaunchFindings({
+  paymentProvider: env.restrictedPaymentProvider(),
+  ageVerificationProvider: env.ageVerificationProvider(),
+})) {
+  add(f.level, f.what, f.fix);
+}
+
+// --- Medicines (docs/medicines.md) --------------------------------------------------------------------------
+for (const f of medicineLaunchFindings({ interactionsProvider: env.medicineInteractionsProvider() })) {
+  add(f.level, f.what, f.fix);
+}
+
 // --- Opening the shop ------------------------------------------------------------------------------------
 if (process.env.CHECKOUT_ENABLED !== "true") {
   add(
@@ -201,16 +239,39 @@ if (process.env.CHECKOUT_ENABLED !== "true") {
   );
 }
 
+// --- The catalogue (needs the database) ------------------------------------------------------------------
+async function catalogueChecks() {
+  const db = createStoreDb(env.databaseUrl(), { max: 1 });
+  try {
+    for (const f of await alcoholDetailsLaunchFindings(db)) add(f.level, f.what, f.fix);
+  } catch (err) {
+    add(
+      "warn",
+      `The catalogue could not be checked: the database didn't answer (${err instanceof Error ? err.message : "error"}).`,
+      "Run it again with DATABASE_URL set to the shop's database.",
+    );
+  } finally {
+    await db.$client.end();
+  }
+}
+
 // --- Report ----------------------------------------------------------------------------------------------
-const fails = findings.filter((f) => f.level === "fail");
-const warns = findings.filter((f) => f.level === "warn");
-console.log(`Launch check for ${shop.name}${values["env-file"] ? ` (${values["env-file"]})` : ""}\n`);
-for (const f of [...fails, ...warns]) {
-  console.log(`${f.level === "fail" ? "FAIL" : "WARN"}  ${f.what}\n      Fix: ${f.fix}\n`);
+function report() {
+  const fails = findings.filter((f) => f.level === "fail");
+  const warns = findings.filter((f) => f.level === "warn");
+  console.log(`Launch check for ${shop.name}${values["env-file"] ? ` (${values["env-file"]})` : ""}\n`);
+  for (const f of [...fails, ...warns]) {
+    console.log(`${f.level === "fail" ? "FAIL" : "WARN"}  ${f.what}\n      Fix: ${f.fix}\n`);
+  }
+  if (fails.length === 0) {
+    console.log(warns.length ? "No failures. Look over the warnings above." : "All clear.");
+  } else {
+    console.log(`${fails.length} failure(s), ${warns.length} warning(s). Not ready to launch.`);
+    process.exitCode = 1;
+  }
 }
-if (fails.length === 0) {
-  console.log(warns.length ? "No failures. Look over the warnings above." : "All clear.");
-} else {
-  console.log(`${fails.length} failure(s), ${warns.length} warning(s). Not ready to launch.`);
+
+catalogueChecks().then(report, (err) => {
+  console.error(err);
   process.exitCode = 1;
-}
+});

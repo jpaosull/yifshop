@@ -71,6 +71,8 @@ describe("launch:check required settings", () => {
         "ADMIN_ENCRYPTION_KEY",
         "NEWSLETTER_SECRET",
         "CRON_SECRET",
+        "NEXT_PUBLIC_TURNSTILE_SITE_KEY",
+        "TURNSTILE_SECRET_KEY",
       ]),
     );
     expect(names).not.toContain("CHECKOUT_ENABLED");

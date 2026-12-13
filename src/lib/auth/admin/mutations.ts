@@ -52,3 +52,37 @@ export async function runAdminMutation<S extends z.ZodType, R>(
     return out.result;
   });
 }
+
+/** Thrown inside a preview's transaction to roll it back, carrying what the mutation reported. */
+class PreviewRollback extends Error {
+  constructor(readonly outcome: MutationOutcome<unknown>) {
+    super("preview rolled back");
+  }
+}
+
+/**
+ * Run a mutation and roll it back: the same role check, validation and function as runAdminMutation, so
+ * every rule it enforces is checked, but nothing is saved and no audit row is written. Returns what the
+ * mutation reported (its target, before, after and result), to show as a preview before the real run.
+ * Only for changes that touch nothing outside the database inside `fn` (emails and payments run after
+ * the commit, in the caller, and so never in a preview).
+ */
+export async function previewAdminMutation<S extends z.ZodType, R>(
+  db: StoreDb,
+  admin: AdminIdentity,
+  spec: MutationSpec<S>,
+  rawInput: unknown,
+  fn: (ctx: { tx: StoreTx; admin: AdminIdentity; input: z.output<S> }) => Promise<MutationOutcome<R>>,
+): Promise<MutationOutcome<R>> {
+  if (!can(admin.role, spec.permission)) throw new ForbiddenError(spec.permission);
+  const input = validate(spec.input, rawInput);
+  try {
+    await db.transaction(async (tx) => {
+      throw new PreviewRollback(await fn({ tx, admin, input }));
+    });
+  } catch (err) {
+    if (err instanceof PreviewRollback) return err.outcome as MutationOutcome<R>;
+    throw err;
+  }
+  throw new Error("unreachable: a preview always rolls back");
+}

@@ -1,7 +1,7 @@
 import { Alert, AlertDescription } from "@/components/ui/alert";
 
 /** Statuses in which a pre-order is still waiting to be sent. */
-const WAITING = ["awaiting_payment", "paid", "held", "processing"];
+const WAITING = ["awaiting_payment", "paid", "awaiting_checks", "held", "processing"];
 
 /**
  * Shown on an order that has a pre-order in it and hasn't been sent yet: tells the customer nothing is

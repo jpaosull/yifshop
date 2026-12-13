@@ -1,7 +1,7 @@
 // Admin bootstrap CLI. Run from the project folder:
 //
 //   pnpm admin create-owner --email you@example.com --name "Your Name"
-//   pnpm admin create --email staff@example.com --name "Name" --role staff|support
+//   pnpm admin create --email staff@example.com --name "Name" --role staff|support|pharmacist
 //   pnpm admin reset-totp --email someone@example.com
 //   pnpm admin sign-in-link --email you@example.com [--base https://your-shop.example]
 //   pnpm admin dev-login --email you@example.com [--name "Your Name"]   (local development only)
@@ -42,7 +42,9 @@ async function main() {
     const email = z.email().parse(values.email?.trim().toLowerCase());
     if (command === "create-owner" || command === "create") {
       const role =
-        command === "create-owner" ? "owner" : z.enum(["owner", "staff", "support"]).parse(values.role);
+        command === "create-owner"
+          ? "owner"
+          : z.enum(["owner", "staff", "support", "pharmacist"]).parse(values.role);
       const name = z.string().min(1).parse(values.name);
       if (command === "create-owner") {
         const [{ n } = { n: 0 }] = await db

@@ -116,8 +116,17 @@ export async function saveSubscriptionSettings({
   tx: StoreTx;
   input: z.output<typeof saveSubscriptionSettingsSpec.input>;
 }): Promise<MutationOutcome<void>> {
-  const [p] = await tx.select({ id: products.id }).from(products).where(eq(products.id, input.productId));
+  const [p] = await tx
+    .select({ id: products.id, restricted: products.restricted, medicine: products.medicine })
+    .from(products)
+    .where(eq(products.id, input.productId));
   if (!p) throw new UserError("Product not found");
+  // Renewals run on Stripe Billing, which doesn't take alcohol, tobacco or nicotine (src/lib/restricted).
+  if (input.enabled && p.restricted) {
+    throw new UserError("Age-restricted products can't be sold by subscription");
+  }
+  // Medicines are bought one order at a time: each order is checked (limits, a pharmacist) on its own.
+  if (input.enabled && p.medicine) throw new UserError("Medicines can't be sold by subscription");
   const before = await getSubscriptionSettings(tx, input.productId);
   const intervals = INTERVAL_CHOICES.filter((o) => input.interval.includes(intervalKey(o)));
   const after = settingsSchema.parse({

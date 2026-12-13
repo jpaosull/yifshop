@@ -17,7 +17,7 @@ import { safeNextPath } from "@/lib/orders/format";
 import { buildCsp, cspModeFor, makeNonce } from "@/lib/security/csp";
 import { env } from "@/lib/security/env";
 import { clientIp } from "@/lib/security/request";
-import { verifyTurnstile } from "@/lib/security/turnstile";
+import { turnstileTestKeyProblem, verifyTurnstile } from "@/lib/security/turnstile";
 import { HttpError, parseForm, parseJson, zCheckbox, zIsoDate } from "@/lib/security/validation";
 import { verifyHmacHex, verifyStandardWebhook, verifyStripeSignature } from "@/lib/security/webhooks";
 
@@ -374,5 +374,23 @@ describe("Turnstile", () => {
     expect((await verifyTurnstile("tok", null, { secret: "s", fetchImpl: no })).success).toBe(false);
     expect((await verifyTurnstile("tok", null, { secret: "s", fetchImpl: boom })).success).toBe(false);
     expect((await verifyTurnstile("", null, { secret: "s", fetchImpl: ok })).success).toBe(false);
+  });
+});
+
+describe("launch:check on Turnstile test keys", () => {
+  it("names what each of Cloudflare's test keys does", () => {
+    expect(turnstileTestKeyProblem("real-site-key", "real-secret")).toBeNull();
+    expect(turnstileTestKeyProblem(null, null)).toBeNull();
+    expect(
+      turnstileTestKeyProblem("1x00000000000000000000AA", "1x0000000000000000000000000000000AA"),
+    ).toContain("lets every bot through");
+    const blocks = turnstileTestKeyProblem("2x00000000000000000000AB", null)!;
+    expect(blocks).toContain("always blocks");
+    expect(blocks).toContain("real visitors are blocked");
+    expect(blocks).not.toContain("lets every bot through");
+    expect(turnstileTestKeyProblem("3x00000000000000000000FF", null)).toContain("interactive challenge");
+    expect(turnstileTestKeyProblem(null, "3x0000000000000000000000000000000AA")).toContain(
+      "token already spent",
+    );
   });
 });

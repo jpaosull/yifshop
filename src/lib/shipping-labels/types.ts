@@ -23,6 +23,12 @@ export type LabelShipment = {
   to: LabelAddress;
   parcels: Parcel[];
   reference: string;
+  /**
+   * Age-restricted items inside (alcohol, tobacco, nicotine): buy the carrier's adult-signature / ID-check
+   * service, and refuse (throw) when the carrier or service can't do it. `minimumAge` is the recipient's
+   * minimum age (18 or 21), when known. Absent for ordinary parcels.
+   */
+  ageCheck?: { minimumAge: number | null };
 };
 
 export type LabelRate = {

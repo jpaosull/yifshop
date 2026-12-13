@@ -130,7 +130,7 @@ export async function handleStripeEvent(
  * and moves a live order to `refunded` (the caller then cancels that subscription in Stripe). A partial
  * refund changes only the payment. Returns the order refunded in full, if any.
  */
-async function applyRefund(
+export async function applyRefund(
   db: StoreDb,
   paymentIntentId: string,
   refundedMinor: number,

@@ -11,6 +11,7 @@ import {
   GlobeIcon,
   HouseIcon,
   InboxIcon,
+  KeyRoundIcon,
   type LucideIcon,
   MailIcon,
   MenuIcon,
@@ -64,7 +65,7 @@ const MAIN_ORDER = [
   "newsletter",
   "exceptions",
 ];
-const SETTINGS_ORDER = ["markets", "shipping", "locations", "admins", "audit"];
+const SETTINGS_ORDER = ["markets", "shipping", "locations", "admins", "api-tokens", "audit"];
 const ICONS: Record<string, LucideIcon> = {
   orders: InboxIcon,
   catalogue: TagIcon,
@@ -83,6 +84,7 @@ const ICONS: Record<string, LucideIcon> = {
   shipping: TruckIcon,
   admins: ShieldIcon,
   audit: ScrollTextIcon,
+  "api-tokens": KeyRoundIcon,
 };
 
 const rank = (order: string[], slug: string) => {

@@ -282,6 +282,7 @@ export function statusTone(status: string): BadgeTone {
     case "requires_payment":
     case "held":
     case "paid":
+    case "awaiting_checks":
     case "open":
     case "in_progress":
       return "warning";

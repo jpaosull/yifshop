@@ -29,6 +29,8 @@ const ACTOR = { type: "webhook", id: "stripe" } as const;
 
 export type RenewalOutcome =
   | { outcome: "created"; orderId: string; number: string }
+  /** The product has become a medicine: no order, the subscription is stopped and staff refund by hand. */
+  | { outcome: "refused" }
   | { outcome: "exists"; orderId: string }
   | { outcome: "not_found" };
 
@@ -62,6 +64,27 @@ export async function createRenewalOrder(
       .from(subscriptionOrders)
       .where(eq(subscriptionOrders.stripeInvoiceId, inv.id));
     if (dup) return { outcome: "exists", orderId: dup.orderId } as const;
+
+    // Medicines are never sent on a subscription (they skip the pharmacy's checks and limits). The admin
+    // refuses making a subscribed product a medicine; this catches one that became one anyway.
+    const [prod] = await tx
+      .select({ medicine: products.medicine, title: products.title })
+      .from(products)
+      .where(eq(products.id, s.productId));
+    if (prod?.medicine) {
+      await tx
+        .update(subscriptions)
+        .set({ status: "canceled", canceledAt: now, nextRenewalAt: null, updatedAt: now })
+        .where(eq(subscriptions.id, s.id));
+      await raiseSubscriptionException(tx, {
+        orderId: null,
+        kind: "renewal_refused_medicine",
+        dedupeKey: `renewal_refused_medicine:${inv.id}`,
+        message: `A renewal of ${s.quantity} × ${prod.title} was paid in Stripe (invoice ${inv.id}), but the product is now a medicine, which can't be sent on a subscription. No order was made and the subscription was cancelled in the shop: refund the invoice and cancel the subscription in the Stripe dashboard.`,
+        details: { subscriptionId: s.id, invoiceId: inv.id, stripeSubscriptionId: s.stripeSubscriptionId },
+      });
+      return { outcome: "refused" } as const;
+    }
 
     const quote = await quoteRenewal(
       tx,

@@ -6,8 +6,12 @@ import { type StoreExecutor, shippingRates } from "@/db";
 import { type CartRow, listLines } from "@/lib/cart/cart";
 import { personalisationStillValid } from "@/lib/cart/personalisation";
 import { getEffectivePrices } from "@/lib/catalog";
-import type { MarketKey } from "@/lib/markets";
+import { type MarketKey, marketForKey } from "@/lib/markets";
+import { evaluateMedicines, loadMedicines } from "@/lib/medicines/data";
+import { buyerIdentity } from "@/lib/medicines/identity";
+import { medicineSaleCheck } from "@/lib/medicines/rules";
 import { isCurrency } from "@/lib/money";
+import { alcoholDetailsMissing, alcoholMinimumPriceMinor, restrictedSaleCheck } from "@/lib/restricted/rules";
 import { offers, subscribePriceMinor } from "@/lib/subscriptions/plan";
 import { getSubscribeOffers } from "@/lib/subscriptions/settings";
 import { euCrossBorderSales } from "@/lib/tax/eu-oss";
@@ -22,8 +26,21 @@ export type LineProblem = {
     | "not_sold_here"
     | "out_of_stock"
     | "personalisation_invalid"
-    | "subscription_unavailable";
+    | "subscription_unavailable"
+    | "restricted_here"
+    | "restricted_subscription"
+    | "below_minimum_price"
+    | "medicine_here"
+    | "medicine_subscription"
+    | "medicine_rules";
+  /** A message for this line in particular (the medicine rules name the ingredient or limit). */
+  message?: string;
 };
+
+/** What to tell the customer about a line problem. */
+export function lineProblemMessage(p: LineProblem): string {
+  return p.message ?? LINE_PROBLEM_MESSAGES[p.reason];
+}
 
 export const LINE_PROBLEM_MESSAGES: Record<LineProblem["reason"], string> = {
   unavailable: "No longer available. Please remove it",
@@ -32,6 +49,14 @@ export const LINE_PROBLEM_MESSAGES: Record<LineProblem["reason"], string> = {
   out_of_stock: "We don't have that many in stock. Please lower the quantity or remove it",
   personalisation_invalid: "The details need changing. Please remove it and add it again",
   subscription_unavailable: "This subscription is no longer offered. Please remove it and choose again",
+  restricted_here: "We can't sell this in this country. Please remove it",
+  restricted_subscription:
+    "Age-restricted items can't be bought with a subscription. Please remove one of them",
+  below_minimum_price: "This can't be sold at this price here. Please remove it",
+  medicine_here: "We can't sell this medicine in this country. Please remove it",
+  medicine_subscription:
+    "Medicines can't be bought with a subscription. Please remove the subscription or order them separately",
+  medicine_rules: "This medicine can't be ordered like this. Please remove it",
 };
 
 export type PriceCartOptions = {
@@ -51,6 +76,8 @@ export type PriceCartResult =
       quote: Quote;
       shippingOptions: ShippingOption[];
       discountError: DiscountRejection | "unknown" | null;
+      /** Why a pharmacist must review this order (src/lib/medicines). Empty for most orders. */
+      medicineReview: string[];
     }
   | { ok: false; reason: "empty" }
   | { ok: false; reason: "lines"; problems: LineProblem[] }
@@ -89,6 +116,8 @@ export async function priceCart(
 ): Promise<PriceCartResult> {
   const now = opts.now ?? new Date();
   const market = cart.market as MarketKey;
+  const marketInfo = marketForKey(market);
+  if (!marketInfo) throw new Error(`Unknown market ${market}`);
   if (!isCurrency(cart.currency)) throw new Error(`Cart currency ${cart.currency} unsupported`);
   const currency = cart.currency;
 
@@ -113,6 +142,14 @@ export async function priceCart(
   const wantedByVariant = new Map<string, number>();
   for (const r of rows)
     wantedByVariant.set(r.variantId, (wantedByVariant.get(r.variantId) ?? 0) + r.quantity);
+  // Restricted goods are paid through another provider, and subscriptions renew on Stripe Billing: never both.
+  const mixesRestricted = rows.some((r) => r.restricted) && rows.some((r) => r.subscription);
+  // Medicines: never with a subscription (a pharmacist may turn the order down after it is paid).
+  const mixesMedicine = rows.some((r) => r.medicine) && rows.some((r) => r.subscription);
+  const medicines = await loadMedicines(
+    db,
+    rows.filter((r) => r.medicine).map((r) => r.productId),
+  );
   for (const r of rows) {
     // Switched off or on an archived option value: not sold any more (src/lib/catalog/sellable.ts).
     if (r.productStatus !== "live" || !r.sellable) {
@@ -123,9 +160,39 @@ export async function priceCart(
       problems.push({ lineId: r.id, reason: "not_on_sale_yet" });
       continue;
     }
+    // Age-restricted: re-checked here on every pricing, whatever the cart page showed.
+    const sale = restrictedSaleCheck(marketInfo, r);
+    if (!sale.ok) {
+      problems.push({ lineId: r.id, reason: "restricted_here" });
+      continue;
+    }
+    if (r.restricted && mixesRestricted) {
+      problems.push({ lineId: r.id, reason: "restricted_subscription" });
+      continue;
+    }
+    // Medicines: re-checked here too, whatever the product page showed.
+    if (!medicineSaleCheck(marketInfo, r)) {
+      problems.push({ lineId: r.id, reason: "medicine_here" });
+      continue;
+    }
+    if (r.medicine && mixesMedicine) {
+      problems.push({ lineId: r.id, reason: "medicine_subscription" });
+      continue;
+    }
     const price = priceOf.get(r.variantId);
     if (!price) {
       problems.push({ lineId: r.id, reason: "not_sold_here" });
+      continue;
+    }
+    // Minimum unit pricing (Ireland): without a volume and strength there is no floor to check against, so
+    // the variant isn't sold there. The admin refuses such prices, and this catches any that got through.
+    if (alcoholDetailsMissing(market, r)) {
+      problems.push({ lineId: r.id, reason: "restricted_here" });
+      continue;
+    }
+    const floor = alcoholMinimumPriceMinor(market, r);
+    if (floor !== null && price.amountMinor < floor) {
+      problems.push({ lineId: r.id, reason: "below_minimum_price" });
       continue;
     }
     if (r.stock !== null && (wantedByVariant.get(r.variantId) ?? 0) > r.stock) {
@@ -150,6 +217,8 @@ export async function priceCart(
       variantTitle: r.variantTitle,
       variantOptions: r.variantOptions,
       productCategory: r.productCategory,
+      restricted: r.restricted,
+      minimumAge: sale.minimumAge,
       quantity: r.quantity,
       // A subscriber's first delivery is the effective price (sale included) less the subscribe & save %;
       // renewals are the regular price less that % (a sale applies to the first delivery only).
@@ -169,8 +238,22 @@ export async function priceCart(
       fields: r.fields,
       preorder: r.availability === "preorder",
       expected: r.availability === "preorder" ? r.expected : null,
+      medicine: medicineOf(medicines.get(r.productId)),
     });
   }
+  // Medicines: the same active ingredient twice, the shop's clash rules and the quantity limits (per order,
+  // and over time once the buyer is known: account, email or delivery address).
+  const med = await evaluateMedicines(db, {
+    lines: lines.map((l) => ({ lineId: l.id, productId: l.productId, title: l.title, quantity: l.quantity })),
+    who: buyerIdentity({
+      customerId: cart.customerId,
+      email: opts.email ?? cart.email,
+      address: cart.shippingAddress,
+    }),
+    now,
+    medicines,
+  });
+  problems.push(...med.problems);
   if (problems.length > 0) return { ok: false, reason: "lines", problems };
 
   const shippingOptions = await listShippingOptions(db, market, currency);
@@ -205,5 +288,25 @@ export async function priceCart(
     euSales: market === "EU" ? await euCrossBorderSales(db, now) : undefined,
     now,
   });
-  return { ok: true, quote, shippingOptions, discountError: discountError ?? discountRejected };
+  return {
+    ok: true,
+    quote,
+    shippingOptions,
+    discountError: discountError ?? discountRejected,
+    medicineReview: med.review,
+  };
+}
+
+/** A medicine's details as a quote line keeps them, or null for anything else. */
+function medicineOf(
+  m: Awaited<ReturnType<typeof loadMedicines>> extends Map<string, infer V> ? V | undefined : never,
+) {
+  if (!m) return null;
+  return {
+    category: m.category,
+    unitsPerPack: m.unitsPerPack,
+    doseForm: m.doseForm,
+    ingredients: m.ingredients,
+    questions: m.questions,
+  };
 }

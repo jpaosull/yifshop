@@ -5,6 +5,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { adminCookieNameFor, CUSTOMER_SESSION_COOKIES } from "@/lib/auth/cookies";
 import { buildCsp, cspModeFor, makeNonce, splitOrigins } from "@/lib/security/csp";
+import { env } from "@/lib/security/env";
 
 const isDev = process.env.NODE_ENV === "development";
 const isProd = process.env.NODE_ENV === "production";
@@ -41,8 +42,9 @@ export function proxy(request: NextRequest) {
     mode,
     nonce,
     isDev,
-    imgOrigins: splitOrigins(process.env.CSP_IMG_ORIGINS),
-    connectOrigins: splitOrigins(process.env.CSP_CONNECT_ORIGINS),
+    // CSP_IMG_ORIGINS plus the R2 public origin (uploaded product photos), when set.
+    imgOrigins: splitOrigins(env.cspImgOrigins()),
+    connectOrigins: splitOrigins(env.cspConnectOrigins()),
   });
 
   const requestHeaders = new Headers(request.headers);

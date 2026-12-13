@@ -2,7 +2,12 @@
 import { isIP } from "node:net";
 import { env } from "./env";
 
-/** Client IP. On Vercel the first x-forwarded-for entry is set by the platform. */
+/**
+ * Client IP. On Vercel the platform overwrites x-forwarded-for with the address it saw, so the first entry
+ * is the client's own and can't be forged. Behind another proxy that appends to a header the client sent,
+ * the leftmost entry is whatever the client wrote: there, read the address your proxy adds instead (its
+ * rightmost trusted entry) before relying on per-IP limits.
+ */
 export function clientIp(headers: Headers): string | null {
   const first = headers.get("x-forwarded-for")?.split(",")[0]?.trim();
   const candidate = first || headers.get("x-real-ip")?.trim();

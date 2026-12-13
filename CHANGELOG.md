@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Tools for developers and AI agents (`docs/ai-tools.md`): `pnpm yifshop` as one front door to the scripts, `npx create-yifshop` (in `create-yifshop/`, not yet published), a Claude Code plugin and marketplace (`.claude-plugin/`, `plugins/yifshop/`), and `public/llms.txt` with `llms-full.txt`.
 - First-run setup page (`/admin/setup`): a new deployment makes its first owner in the browser, locked down by an optional `SETUP_TOKEN`; template version and "Check for updates" on the admin home; an `Update shop` GitHub workflow that brings template releases into a shop as a pull request (`docs/updating.md`).
 
 ## 0.1.0

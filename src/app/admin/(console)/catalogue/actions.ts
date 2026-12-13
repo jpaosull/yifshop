@@ -21,6 +21,12 @@ import {
 } from "@/lib/catalog/admin";
 import { notifyProductWaitlist } from "@/lib/checkout/waitlist";
 import { getDb } from "@/lib/db";
+import {
+  setProductRestriction,
+  setProductRestrictionSpec,
+  setVariantAlcohol,
+  setVariantAlcoholSpec,
+} from "@/lib/restricted/admin";
 import type { ActionState } from "@/lib/security/validation";
 import { saveSubscriptionSettings, saveSubscriptionSettingsSpec } from "@/lib/subscriptions/settings";
 
@@ -59,6 +65,15 @@ const endSaleRun = adminAction(endProductSaleSpec, endProductSale, async ({ coun
   count === 1 ? "Sale ended on 1 variant." : `Sale ended on ${count} variants.`,
 );
 
+const setRestrictionRun = adminAction(setProductRestrictionSpec, setProductRestriction);
+const setAlcoholRun = adminAction(setVariantAlcoholSpec, setVariantAlcohol);
+
+export async function setProductRestrictionAction(prev: S, form: FormData): Promise<S> {
+  return setRestrictionRun(prev, form);
+}
+export async function setVariantAlcoholAction(prev: S, form: FormData): Promise<S> {
+  return setAlcoholRun(prev, form);
+}
 export async function createProductAction(prev: S, form: FormData): Promise<S> {
   return createProductRun(prev, form);
 }

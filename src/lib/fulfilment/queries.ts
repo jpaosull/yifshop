@@ -68,6 +68,7 @@ type LineRow = {
   tracked: boolean;
   preorder: boolean;
   stillPreorder: boolean;
+  ageRestricted: boolean;
 };
 
 async function linesOf(db: StoreExecutor, orderIds: string[]): Promise<LineRow[]> {
@@ -84,6 +85,7 @@ async function linesOf(db: StoreExecutor, orderIds: string[]): Promise<LineRow[]
       tracked: sql<boolean>`${productVariants.stock} IS NOT NULL`,
       preorder: orderLines.preorder,
       availability: products.availability,
+      ageRestricted: sql<boolean>`(${orderLines.restricted} IS NOT NULL OR ${orderLines.minAge} IS NOT NULL)`,
     })
     .from(orderLines)
     .innerJoin(productVariants, eq(productVariants.id, orderLines.variantId))
@@ -93,6 +95,7 @@ async function linesOf(db: StoreExecutor, orderIds: string[]): Promise<LineRow[]
   return rows.map(({ availability, ...r }) => ({
     ...r,
     tracked: Boolean(r.tracked),
+    ageRestricted: Boolean(r.ageRestricted),
     stillPreorder: r.preorder && availability === "preorder",
   }));
 }
@@ -184,6 +187,8 @@ export type QueueRow = {
   short: number;
   preorderWaiting: number;
   ready: boolean;
+  /** Holds age-restricted items: ID check / adult signature on delivery (src/lib/restricted). */
+  ageCheck: boolean;
 };
 
 const QUEUE_LIMIT = 500;
@@ -235,6 +240,7 @@ export async function fulfilmentQueue(db: StoreExecutor, f: z.infer<typeof queue
       short,
       preorderWaiting,
       ready: unsent > 0 && short === 0 && preorderWaiting === 0,
+      ageCheck: lines.some((l) => l.orderId === o.id && l.ageRestricted),
     };
   });
   const location = f.location;
@@ -454,6 +460,7 @@ export async function packingSlip(db: StoreExecutor, fulfilmentId: string) {
       placedAt: orders.placedAt,
       shippingMethod: orders.shippingMethod,
       shippingAddress: orders.shippingAddress,
+      minimumAge: orders.minimumAge,
     })
     .from(orders)
     .where(eq(orders.id, f.orderId));
@@ -464,6 +471,8 @@ export async function packingSlip(db: StoreExecutor, fulfilmentId: string) {
       quantity: orderLines.quantity,
       fields: orderLines.fields,
       personalisation: orderLines.personalisation,
+      restricted: orderLines.restricted,
+      minAge: orderLines.minAge,
     })
     .from(orderLines)
     .where(
@@ -474,6 +483,10 @@ export async function packingSlip(db: StoreExecutor, fulfilmentId: string) {
     );
   const byId = new Map(details.map((d) => [d.id, d]));
   return {
+    /** Age-restricted items in this parcel: the slip says the courier checks ID (AGE_CHECK_NOTICE). */
+    ageCheck: details.some((d) => d.restricted !== null || d.minAge !== null)
+      ? { minimumAge: o.minimumAge }
+      : null,
     shipment: s,
     fromAddress: f.addressLines,
     order: o,

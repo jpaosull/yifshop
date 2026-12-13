@@ -106,6 +106,41 @@
       "when": 1797184851954,
       "tag": "0014_waitlist_send_retries",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797188102409,
+      "tag": "0015_media_assets",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797189062341,
+      "tag": "0016_restricted_products",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797191185199,
+      "tag": "0017_medicines",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797191591688,
+      "tag": "0018_api_tokens",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797195517023,
+      "tag": "0019_erasure_requested",
+      "breakpoints": true
     }
   ]
 }

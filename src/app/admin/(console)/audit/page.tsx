@@ -73,7 +73,10 @@ export default async function AuditPage({ searchParams }: PageProps<"/admin/audi
             <TableCell className="whitespace-nowrap">{dateTime(r.at)}</TableCell>
             <TableCell>
               {r.actorEmail ?? r.actorId ?? ""}
-              <div className="text-xs text-muted-foreground">{r.actorType}</div>
+              <div className="text-xs text-muted-foreground">
+                {r.actorType}
+                {r.via ? ` via API token "${r.via.name}"` : ""}
+              </div>
             </TableCell>
             <TableCell className="font-mono text-xs">{r.action}</TableCell>
             <TableCell className="text-xs">
