@@ -38,15 +38,16 @@ export default async function ApiTokensPage() {
   const server = shop.id;
   return (
     <Page
-      title="API tokens"
+      title="Connect Claude"
       width="wide"
       subtitle={
         <>
-          Run the shop by chatting with Claude. A token lets an MCP client (Claude, Claude Code) read the shop
-          and, if you allow it, make the changes you tick, acting as you. It can never do more than your role,
-          stops working if you are disabled or no longer an owner, and every change it makes is in the audit
-          log with its name. Refunds, cancellations, deleting things, staff and settings stay here in the
-          admin.
+          Run the shop by chatting with Claude: ask how sales are going, find orders, change stock, start a
+          sale. Make a token here, then add the shop to Claude (or Claude Code, Cursor, VS Code). A token lets
+          the AI tool read the shop and, if you allow it, make the changes you tick, acting as you. It can
+          never do more than your role, stops working if you are disabled or no longer an owner, and every
+          change it makes is in the audit log with its name. Refunds, cancellations, deleting things, staff
+          and settings stay here in the admin.
         </>
       }
     >
@@ -134,7 +135,7 @@ export default async function ApiTokensPage() {
         </Section>
       ) : null}
 
-      <Section title="Connect Claude">
+      <Section title="Add the shop to your AI tool">
         <div className="flex flex-col gap-3 text-sm">
           <p>
             The shop&apos;s MCP server is at <code className="font-mono">{url}</code>. Put your token where it

@@ -14,7 +14,7 @@ Claude acts as you, and never with more than your role allows. Before it changes
 
 ### 1. Make a token
 
-In the admin, open **API tokens** (under settings, owners only):
+In the admin, open **Connect Claude** (under settings, owners only):
 
 1. **Name** it after where you'll use it, e.g. "Claude desktop". The name appears in the audit log next to every change the token makes.
 2. **Expires after**: 90 days by default, a year at most. Make a new token when it runs out.
@@ -42,6 +42,38 @@ claude mcp add --transport http yifshop https://<your shop>/api/mcp \
 ```
 
 Add `--scope user` to use it in every project. Locally, while `pnpm dev` runs, the URL is `http://localhost:3000/api/mcp`.
+
+**Cursor**
+
+Add this to `~/.cursor/mcp.json` (your own settings, so the token stays out of any project), then turn the server on under **Settings > Tools & MCP**:
+
+```json
+{
+  "mcpServers": {
+    "yifshop": {
+      "url": "https://<your shop>/api/mcp",
+      "headers": { "Authorization": "Bearer yfs_..." }
+    }
+  }
+}
+```
+
+**VS Code**
+
+Add this to `.vscode/mcp.json`. VS Code asks for the token when it first connects and keeps it, so the token isn't written in the file:
+
+```json
+{
+  "inputs": [{ "type": "promptString", "id": "yifshop-token", "description": "Shop API token", "password": true }],
+  "servers": {
+    "yifshop": {
+      "type": "http",
+      "url": "https://<your shop>/api/mcp",
+      "headers": { "Authorization": "Bearer ${input:yifshop-token}" }
+    }
+  }
+}
+```
 
 **Other MCP clients**
 
