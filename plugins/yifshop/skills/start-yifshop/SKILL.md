@@ -1,6 +1,6 @@
 ---
 name: start-yifshop
-description: Start a new online shop with Yifshop when the user does not have the repository yet. Use when they say "make me an online shop", "start a Yifshop", "set up a store with Yifshop", or ask how to begin. Creates the folder with `npx create-yifshop`, then hands over to the shop's own skills.
+description: Start a new online shop with Yifshop when the user does not have the repository yet. Use when they say "make me an online shop", "start a Yifshop", "set up a store with Yifshop", or ask how to begin. Gets the code from GitHub, installs it, then hands over to the shop's own skills.
 ---
 
 # Start a Yifshop shop
@@ -26,22 +26,32 @@ One message: the folder name for the shop (default `my-shop`) and the parent fol
 
 ## 3. Create it
 
+Get the code from `jpaosull/yifshop` on GitHub. Don't use `npx create-yifshop` yet: it isn't published on npm, and a package under that name that someone else published could be anything.
+
+If `gh auth status` shows them signed in, ask whether they want the shop in their own GitHub account now (recommended: it's how they deploy to Vercel and take Yifshop updates later). Only on a yes:
+
 ```bash
-npx create-yifshop <name> --yes
+gh repo create <name> --template jpaosull/yifshop --private --clone
+cd <name>
 ```
 
-`--yes` accepts the defaults (first git commit, `pnpm install`, local Postgres in Docker when it is running, then `pnpm quickstart`). Add `--no-install` if they want to install later, `--no-git` to skip the git commit. It downloads the latest release of `jpaosull/yifshop` without history and refuses a folder that is not empty. Use `--template <owner/repo>` for a fork and `--ref <tag|branch>` for a specific version.
-
-If `npx` cannot find `create-yifshop` (the package may not be published yet) or there is no network access to npm, clone instead:
+Otherwise:
 
 ```bash
 git clone --depth 1 https://github.com/jpaosull/yifshop.git <name>
 cd <name>
-rm -rf .git && git init && git add -A && git commit -m "Start from Yifshop"
-pnpm install
+rm -rf .git && git init -q && git add -A && git commit -qm "Start from Yifshop"
 ```
 
-If `pnpm quickstart` has not run, it needs Postgres: `pnpm db:start` (Docker), then `pnpm quickstart`. `pnpm yifshop` lists every command.
+Then install and set up:
+
+```bash
+pnpm install
+pnpm db:start      # Postgres in Docker; skip if Postgres is already running
+pnpm quickstart
+```
+
+`pnpm yifshop` lists every command. The full set of steps is in `docs/start.md` in the new folder.
 
 ## 4. Hand over
 
@@ -54,4 +64,4 @@ From there Claude asks for the shop's name, products, countries and look, and ge
 ## Rules
 
 - Never type secrets for the user, and never ask for Stripe, database or email keys in chat. Those go in `.env.local` or the host's secret store, by the user.
-- Do not run `npm publish`, push, or create GitHub repositories unless they ask.
+- Do not run `npm publish`, push, or create GitHub repositories unless they say yes.

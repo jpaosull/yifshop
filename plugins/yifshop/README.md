@@ -4,7 +4,7 @@ Three skills for working with [Yifshop](https://github.com/jpaosull/yifshop), an
 
 | Skill | Use it to |
 | --- | --- |
-| `/yifshop:start-yifshop` | Start a new shop when you don't have the repository yet: runs `npx create-yifshop`, then tells you to open the folder so the repository's own skills take over. |
+| `/yifshop:start-yifshop` | Start a new shop when you don't have the repository yet: gets the code from GitHub and installs it, then tells you to open the folder so the repository's own skills take over. |
 | `/yifshop:yifshop-docs` | Ask "how do I ... in Yifshop" and get an answer read from the docs (local ones inside a Yifshop repository, the GitHub ones otherwise). |
 | `/yifshop:connect-shop` | Connect Claude Code to a deployed shop's MCP server with an admin API token. You run the command yourself, so the token never enters the chat. |
 

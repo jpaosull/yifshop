@@ -1,4 +1,4 @@
-import { ArrowRightIcon } from "lucide-react";
+import { ArrowRightIcon, MessageSquareIcon } from "lucide-react";
 import Link from "next/link";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -119,6 +119,19 @@ export default async function AdminHome({ searchParams }: PageProps<"/admin">) {
           ))}
         </div>
       </Section>
+      {can(admin.role, "api_tokens:manage") ? (
+        <Section
+          title="Run your shop with Claude"
+          description="Ask how sales are going, find an order, add stock or start a sale, by chatting with Claude. It previews every change and asks before making it."
+        >
+          <div>
+            <Button nativeButton={false} render={<Link href="/admin/api-tokens" />}>
+              <MessageSquareIcon data-icon="inline-start" />
+              Connect Claude
+            </Button>
+          </div>
+        </Section>
+      ) : null}
       {can(admin.role, "admins:manage") ? (
         <Section
           title="About this shop"

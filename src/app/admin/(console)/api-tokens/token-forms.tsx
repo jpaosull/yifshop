@@ -69,11 +69,27 @@ export function SetupInstructions({ url, token, server }: { url: string; token?:
     null,
     2,
   );
+  const cursor = JSON.stringify(
+    { mcpServers: { [server]: { url, headers: { Authorization: `Bearer ${t}` } } } },
+    null,
+    2,
+  );
+  const inputId = `${server}-token`;
+  const vscode = JSON.stringify(
+    {
+      inputs: [{ type: "promptString", id: inputId, description: "Shop API token", password: true }],
+      servers: { [server]: { type: "http", url, headers: { Authorization: `Bearer \${input:${inputId}}` } } },
+    },
+    null,
+    2,
+  );
   return (
     <Tabs defaultValue="claude">
       <TabsList>
         <TabsTrigger value="claude">Claude (web and desktop)</TabsTrigger>
         <TabsTrigger value="code">Claude Code</TabsTrigger>
+        <TabsTrigger value="cursor">Cursor</TabsTrigger>
+        <TabsTrigger value="vscode">VS Code</TabsTrigger>
         <TabsTrigger value="json">Other MCP clients</TabsTrigger>
       </TabsList>
       <TabsContent value="claude" className="flex flex-col gap-3 pt-2 text-sm">
@@ -107,6 +123,20 @@ export function SetupInstructions({ url, token, server }: { url: string; token?:
       <TabsContent value="code" className="flex flex-col gap-3 pt-2 text-sm">
         <p>Run this in a terminal (add --scope user to use it in every project):</p>
         <CodeBlock id="code" text={claudeCode} />
+      </TabsContent>
+      <TabsContent value="cursor" className="flex flex-col gap-3 pt-2 text-sm">
+        <p>
+          Add this to <code>~/.cursor/mcp.json</code> (your own settings, so the token stays out of any
+          project), then turn the server on under <strong>Settings &gt; Tools &amp; MCP</strong>:
+        </p>
+        <CodeBlock id="cursor" text={cursor} />
+      </TabsContent>
+      <TabsContent value="vscode" className="flex flex-col gap-3 pt-2 text-sm">
+        <p>
+          Add this to <code>.vscode/mcp.json</code>. VS Code asks for the token when it first connects and
+          keeps it, so the token isn&apos;t written in the file:
+        </p>
+        <CodeBlock id="vscode" text={vscode} />
       </TabsContent>
       <TabsContent value="json" className="flex flex-col gap-3 pt-2 text-sm">
         <p>
