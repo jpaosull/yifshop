@@ -221,7 +221,7 @@ export type OptionDisplay = (typeof optionDisplay.enumValues)[number];
 
 /**
  * What a customer chooses between: "Size", "Colour". At most three per product (a trigger in drizzle/0011
- * enforces it, as Shopify does). Names are unique within a product, ignoring case. Every variant of a
+ * enforces it). Names are unique within a product, ignoring case. Every variant of a
  * product with options has exactly one value of each option (variant_option_values; a deferred constraint
  * trigger checks it at commit).
  */

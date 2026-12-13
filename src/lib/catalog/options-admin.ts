@@ -421,7 +421,7 @@ export const addOptionSpec = {
 } satisfies Spec<z.ZodType>;
 
 /**
- * Add an option with its values. Every existing variant takes the first value (as on Shopify); make the
+ * Add an option with its values. Every existing variant takes the first value; make the
  * other combinations with "generate". A product with several variants and no options first gets them as
  * values of an "Option" option, so nothing clashes.
  */

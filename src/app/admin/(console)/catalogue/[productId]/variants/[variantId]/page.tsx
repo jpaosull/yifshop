@@ -1,6 +1,6 @@
 // One variant's full edit (or a new one, at variants/new): option values, SKU, barcode, photo, stock,
 // weight, cost, prices and sale per market, margin, stock by location. The aside lists the product's other
-// variants to move between them, as on Shopify, and holds the delete.
+// variants to move between them, and holds the delete.
 import { StarIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";

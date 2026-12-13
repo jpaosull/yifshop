@@ -79,8 +79,7 @@ export interface ShopConfig {
   /** Links in the footer. `href` is a path inside the market section ("/about") or a full URL. */
   footerLinks: readonly { label: string; href: string }[];
   /**
-   * Limits on product options (size, colour). A product has at most 3 options (a database rule, as on
-   * Shopify); these cap the values of one option and the variants (combinations) of one product. Left out:
+   * Limits on product options (size, colour). A product has at most 3 options (a database rule); these cap the values of one option and the variants (combinations) of one product. Left out:
    * 100 values and 250 variants.
    */
   variantLimits?: { maxValuesPerOption: number; maxVariantsPerProduct: number };

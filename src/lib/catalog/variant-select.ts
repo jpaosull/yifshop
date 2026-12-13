@@ -229,7 +229,7 @@ export function valueState(
 
 /**
  * The selection after the customer picks `valueId`: when the result isn't a combination that exists, the
- * other options move to the closest one that does (available first), as Shopify themes do.
+ * other options move to the closest one that does (available first).
  */
 export function pickValue(
   product: Pick<ShopProduct, "options" | "variants" | "matrix">,

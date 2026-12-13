@@ -456,7 +456,7 @@ function AddOptionForm({
   const tooMany = values.length > limits.maxValuesPerOption;
 
   const submit = async () => {
-    // Take a value still being typed, as Shopify does.
+    // Take a value still being typed, so it isn't lost on submit.
     const pendingText = (document.getElementById(`${id}-values`) as HTMLInputElement | null)?.value ?? "";
     const all = [...values, ...splitValues(pendingText, values)];
     if (!name.trim()) return setError("Name the option, e.g. Size");

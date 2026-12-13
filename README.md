@@ -1,58 +1,110 @@
-# Yifshop
+<p align="center">
+  <img src="docs/images/storefront.jpg" alt="A Yifshop storefront: the shop's name and tagline above a grid of products, an enamel mug, a cotton T-shirt and an engraved keyring, with colour swatches under the mug and the T-shirt." width="800">
+</p>
 
-**Ship your own shop.** An open-source online shop you own: storefront, checkout, tax, orders, subscriptions and a Shopify-style admin in one Next.js app. Deploy it to your own Vercel account, take payments with your own Stripe account, and change anything by asking Claude.
+<h1 align="center">Yifshop</h1>
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fjpaosull%2Fyifshop&project-name=my-shop&repository-name=my-shop&stores=%5B%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22resend%22%2C%22productSlug%22%3A%22resend-email%22%2C%22protocol%22%3A%22messaging%22%7D%2C%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22neon%22%2C%22productSlug%22%3A%22neon%22%2C%22protocol%22%3A%22storage%22%7D%5D&env=BETTER_AUTH_URL%2CBETTER_AUTH_SECRET%2CGUEST_TOKEN_SECRET%2CADMIN_ENCRYPTION_KEY%2CNEWSLETTER_SECRET%2CCRON_SECRET%2CSETUP_TOKEN%2CSTRIPE_SECRET_KEY%2CNEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY%2CSTRIPE_WEBHOOK_SECRET%2CEMAIL_FROM&envDescription=Secrets%20for%20the%20shop%3A%20see%20docs%2Fdeploy.md.%20Make%20each%20secret%20with%20openssl%20rand%20-base64%2032.&envLink=https%3A%2F%2Fgithub.com%2Fjpaosull%2Fyifshop%2Fblob%2Fmain%2Fdocs%2Fdeploy.md)
+<p align="center">
+  <strong>Ship your own shop.</strong><br>
+  An online shop you own, on your own Vercel account: storefront, checkout, subscriptions and an admin to run it all.<br>
+  Open source and MIT licensed.
+</p>
 
-Or [give this page to an AI agent](docs/deploy-with-an-agent.md) and let it deploy the shop for you.
+<p align="center">
+  <a href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fjpaosull%2Fyifshop&project-name=my-shop&repository-name=my-shop&stores=%5B%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22resend%22%2C%22productSlug%22%3A%22resend-email%22%2C%22protocol%22%3A%22messaging%22%7D%2C%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22neon%22%2C%22productSlug%22%3A%22neon%22%2C%22protocol%22%3A%22storage%22%7D%5D&env=BETTER_AUTH_URL%2CBETTER_AUTH_SECRET%2CGUEST_TOKEN_SECRET%2CADMIN_ENCRYPTION_KEY%2CNEWSLETTER_SECRET%2CCRON_SECRET%2CSETUP_TOKEN%2CSTRIPE_SECRET_KEY%2CNEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY%2CSTRIPE_WEBHOOK_SECRET%2CEMAIL_FROM&envDescription=Secrets%20for%20the%20shop%3A%20see%20docs%2Fdeploy.md.%20Make%20each%20secret%20with%20openssl%20rand%20-base64%2032.&envLink=https%3A%2F%2Fgithub.com%2Fjpaosull%2Fyifshop%2Fblob%2Fmain%2Fdocs%2Fdeploy.md&demo-title=Yifshop&demo-description=Your%20own%20online%20shop%3A%20storefront%2C%20checkout%2C%20subscriptions%20and%20admin%2C%20on%20your%20own%20Vercel%20account.&demo-url=https%3A%2F%2Fgithub.com%2Fjpaosull%2Fyifshop&demo-image=https%3A%2F%2Fraw.githubusercontent.com%2Fjpaosull%2Fyifshop%2Fmain%2Fdocs%2Fimages%2Fstorefront.jpg"><img src="https://vercel.com/button" alt="Deploy with Vercel" height="32"></a><br>
+  <sub>or <a href="docs/deploy-with-an-agent.md">copy this to your AI agent</a></sub>
+</p>
 
-MIT licensed. Built with Next.js 16, React 19, Tailwind 4, shadcn/ui, Drizzle, Postgres, Stripe and Better Auth.
+<p align="center">
+  <a href="#everything-a-small-shop-needs">Features</a> ·
+  <a href="#what-it-costs">What it costs</a> ·
+  <a href="#get-started">Get started</a> ·
+  <a href="#build-it-with-claude">Build it with Claude</a> ·
+  <a href="docs/deploy.md">Deploy guide</a>
+</p>
 
-## Why
+## Why Yifshop
 
-- **You own it.** The shop runs in your Vercel account with your Neon database and your Stripe account. No platform between you and your customers, no transaction fee on top of Stripe's.
-- **No apps to rent.** Subscriptions, back-in-stock alerts, sale pricing with the EU 30-day rule, multi-currency markets, pre-orders, purchase orders and shipping labels are all included. On hosted platforms these are often paid add-ons.
-- **Built to be changed with Claude.** The repository comes with Claude Code skills for "create my store", "add a product" and "change this or that", and a `CLAUDE.md` that keeps changes the project's way.
-- **Updates keep coming.** A GitHub workflow in your copy brings new template releases in as a pull request, keeping your own changes ([docs/updating.md](docs/updating.md)).
+**The shop is yours.** Your storefront, your customers, your orders and your data live in your own Vercel project and your own Postgres database. Payments go straight to your own Stripe account. Nobody sits in between, and there's no transaction fee on top of Stripe's.
 
-## What you get
+**Everything is included.** Subscriptions, back-in-stock alerts, sales with start and end dates, product options with colour swatches, pre-orders, several currencies and countries, returns, purchase orders and shipping labels all come in the box. There are no add-ons to find and pay for each month.
 
-**Storefront**
-- A home page listing your products, or one product as the whole page (a one-page shop).
-- Product options like Shopify's: up to three options (Size, Colour, Material) with colour swatches, buttons or dropdowns. Combinations that don't exist are greyed out, the photo follows the colour, and the link keeps the choice.
-- Sold-out variants offer "Notify me when it's back".
-- Sale prices with dates, and in the EU the "lowest price in the last 30 days" line the Omnibus Directive requires.
-- Subscribe & save, pre-order and coming-soon products, personalised fields (a name to engrave, a date).
-- Markets for Ireland, the UK, the EU and the US, each with its own currency, prices and tax.
+**Change anything by asking.** Yifshop is built to be shaped with Claude Code. Say "create my store", "add a product" or "make the buttons forest green", and the skills that come with the repository know where everything lives and how the code wants it done.
 
-**Checkout and orders**
-- On-site card payment with Stripe, discount codes, delivery rates, VAT worked out in the app, optional bank transfer.
-- Guest checkout, or accounts with email link, passkey, Google or Apple.
-- A short window after paying to fix a typo or cancel. Confirmation, shipping and subscription emails.
+**Correct with money and tax.** Prices are whole cents in the currency they're set in, never floats and never converted on the fly. VAT is worked out in the app, the EU's "lowest price in the last 30 days" rule is applied to sales, and order history, price history and the stock ledger can't be edited.
 
-**Admin** at `/admin`, laid out like Shopify's
-- Products with options and variants, bulk editing, sales, stock per location.
-- Orders, fulfilment with partial shipments, packing slips, pick lists and printable shipping labels.
-- Returns, refunds, purchase orders, suppliers, stock transfers and a spreadsheet-style stock editor.
-- Customers, subscriptions, discounts, newsletter, an exceptions queue and an audit log.
-- Staff sign in with an email link and an authenticator app.
+**It keeps getting better.** A workflow in your copy brings in new Yifshop releases as a pull request, keeping your own changes, so a shop built today still gets tomorrow's fixes.
 
-**Running it**
-- Scheduled jobs retry anything that failed halfway and tidy old data.
-- `pnpm launch:check` tells you what's left before you take real money.
-- Template pages for terms, privacy, returns and delivery.
+## Everything a small shop needs
 
-## Start your shop
+### A storefront that sells
 
-### With Claude Code (recommended)
+A home page with your products, or a single product as the whole page for a one-product shop. Product pages show the price, a sale with what the customer saves, stock when it runs low, and anything the customer fills in, such as a name to engrave or a date.
 
-1. Click **Use this template** on GitHub (or clone the repository) and open the folder in Claude Code.
-2. Say **"create my store"**. The `new-shop` skill asks what you sell and where, then sets up the name, products, markets, look and seller details, and gets it running.
-3. Carry on in plain words: **"add a product"**, **"put the mug on sale"**, **"change the colours to forest green"**, **"add an FAQ page"**. The `add-product` and `customise-shop` skills know where everything lives.
+![A cotton T-shirt's product page with Size and Colour options: Navy is picked, the photo shows the navy shirt, and the S size is struck through because it doesn't exist in navy](docs/images/product-options.jpg)
 
-### By hand
+### Options, done properly
 
-You need Node 20.19 or newer, pnpm, and either Docker or Postgres.
+Up to three options per product, such as size, colour and material, shown as buttons, colour swatches or a dropdown. Combinations that don't exist are struck through, the photo follows the colour, and the link remembers the choice, so a shared link opens the same variant. When a variant sells out, customers can ask to be emailed when it's back, and they are told once.
+
+### Subscribe and save
+
+Any product can be offered on subscription with a discount and the delivery intervals you choose. The first delivery is paid at checkout and Stripe Billing charges each one after that. Every renewal arrives in your admin as an ordinary order. Subscribers skip a delivery, pause, resume or cancel from their account.
+
+![A notebook's product page with "Subscribe & save 10%" chosen, at €8.10 instead of €9, delivered every month](docs/images/subscribe.jpg)
+
+### A checkout of your own
+
+Card payment with Stripe on your own site, discount codes, delivery rates per country, and optional bank transfer. Customers check out as guests or sign in with an email link, a passkey, Google or Apple. After paying they have a few minutes to fix a typo or cancel.
+
+![The cart with a monthly notebook subscription and an enamel mug, the order summary with delivery and VAT, and a note that subscriptions are managed from the customer's account](docs/images/cart.jpg)
+
+### Sell in more than one country
+
+Ireland, the United Kingdom, the rest of the EU and the United States each have their own address (`/ie`, `/uk`, `/eu`, `/us`), currency, prices and tax rules. Use one, or all four.
+
+### Run it from one admin
+
+Orders, fulfilment with partial shipments, packing slips, pick lists and printable shipping labels. Returns and refunds. Products with options and a variants table you can group, filter and edit in bulk. Stock in several locations, transfers, purchase orders and suppliers, and a stock sheet you can type straight into. Customers, subscriptions, discount codes, newsletter sign-ups, an exceptions queue and a full audit log. Staff sign in with an email link and an authenticator app.
+
+![The admin's variants table for the T-shirt, grouped by size, with a note that one combination doesn't exist yet and a button to generate it](docs/images/admin-variants.jpg)
+
+![The bulk stock editor: every variant with its on-hand count, committed units and reorder levels, ready to type into](docs/images/admin-stock.jpg)
+
+### Looked after while you sleep
+
+Scheduled jobs retry anything that stopped halfway, such as a payment that didn't become an order or a subscription that didn't start, send back-in-stock emails and tidy old data. `pnpm launch:check` lists what's still left before you take real money, and template pages for terms, privacy, returns and delivery are ready for your lawyer to check.
+
+## What it costs
+
+Yifshop is free. You pay for the services it runs on, in your own name:
+
+| Service | What it does | To start |
+| --- | --- | --- |
+| [Vercel](https://vercel.com/pricing) | Hosts the shop | The free Hobby plan is for personal, non-commercial use only, so a business belongs on Pro |
+| [Neon](https://neon.com/pricing) | The Postgres database | Free plan |
+| [Resend](https://resend.com/pricing) | Order and account emails | Free plan, with a daily and monthly sending limit |
+| [Stripe](https://stripe.com/pricing) | Card payments and subscriptions | No monthly fee; its usual fee per payment |
+| A domain | Your shop's address | Whatever your registrar charges |
+
+There's no platform fee, no fee per order and no per-seat price for your staff. Prices and free plans change, so check them before you rely on them.
+
+## Get started
+
+### Deploy to Vercel
+
+1. **Click Deploy with Vercel** above and sign in. Vercel copies Yifshop into your GitHub account and builds your shop from that copy.
+2. **Add the database and email** Vercel offers to create: a [Neon](https://neon.com) Postgres database and [Resend](https://resend.com) for email, each on its free plan. Fill in the secrets it asks for; [the deploy guide](docs/deploy.md) explains each one.
+3. **Open `/admin/setup` on your new site** and create the owner account. Set `SETUP_TOKEN` so nobody else can get there first.
+4. **Connect Stripe** with `pnpm stripe:setup`, then work through `pnpm launch:check` until it passes.
+
+An AI agent that can use your browser can do all of this for you: point it at [docs/deploy-with-an-agent.md](docs/deploy-with-an-agent.md), which lists every screen, what to choose and when to hand back to you.
+
+**Taking new versions.** Your copy includes a workflow that brings in each new Yifshop release as a pull request. Merge it and Vercel deploys the update. See [docs/updating.md](docs/updating.md).
+
+### Try it on your computer
+
+With Node.js 20.19 or newer, pnpm, and Docker (or Postgres already running):
 
 ```bash
 pnpm install
@@ -70,72 +122,39 @@ pnpm quickstart
 pnpm dev
 ```
 
-`db:start` runs Postgres in Docker (skip it if Postgres is already running on this machine). `quickstart` creates and fills the database, then offers to make your admin account and prints a sign-in link. The shop is at http://localhost:3000 and the admin at http://localhost:3000/admin.
+The shop is at http://localhost:3000 and the admin at http://localhost:3000/admin. With no `.env.local`, emails are printed in the terminal and card payment stays off, so you need no outside account to try it. Add Stripe test keys to `.env.local` when you want to take a test payment.
 
-With no `.env.local` the shop still runs: emails are printed in the terminal and card payment stays off. Copy [.env.example](.env.example) to `.env.local` to add Stripe test keys, then forward webhooks with `stripe listen --forward-to localhost:3000/api/webhooks/stripe`.
+## Build it with Claude
 
-To make it your shop, edit [src/shop.config.ts](src/shop.config.ts) (name, markets, seller details), [src/db/seed.ts](src/db/seed.ts) (products) and the colour tokens at the top of [src/app/globals.css](src/app/globals.css).
+Open the repository in [Claude Code](https://claude.com/claude-code) and talk to it:
 
-## Deploy
+- **"Create my store."** Claude asks what you sell and where, then sets the name, products, countries, look and seller details, and gets the shop running.
+- **"Add a product."** Options, prices per country, stock, photos, a sale, pre-order or subscription, from a description or a JSON file (`pnpm product add`).
+- **"Change this."** Colours, fonts, the logo, the home page, delivery rates, emails, a new page. Claude knows which file to change and how to check it.
 
-The **Deploy with Vercel** button copies the repository into your GitHub account, creates a Neon database and Resend email on free plans, and asks for the secrets. The production build applies database migrations. Then open `/admin/setup` on your new site to create the owner account (protect it with `SETUP_TOKEN`), run `pnpm stripe:setup` to connect Stripe's webhook, and work through `pnpm launch:check`.
+The rules the code keeps are in [CLAUDE.md](CLAUDE.md), so changes stay safe with money, tax and customer data.
 
-Step by step: [docs/deploy.md](docs/deploy.md). For an AI agent driving a browser: [docs/deploy-with-an-agent.md](docs/deploy-with-an-agent.md).
+## Built on
 
-## What it costs to run
-
-The software is free. You pay the services it runs on, and you can check their current prices:
-
-- **Vercel**: the free Hobby plan is for personal, non-commercial use, so a business shop belongs on Vercel Pro.
-- **Neon** (database) and **Resend** (email) both have free plans that suit a small shop.
-- **Stripe** charges its usual card fees. There's no platform fee on top.
-- A domain name, if you want your own.
-
-## Commands
-
-| Command | What it does |
-| --- | --- |
-| `pnpm dev` | Run the shop locally |
-| `pnpm quickstart` | Set up the database and your admin account on a fresh copy |
-| `pnpm db:start` / `db:stop` / `db:reset` | Start, stop or wipe the local Postgres in Docker |
-| `pnpm check` | Types, lint and tests together |
-| `pnpm product add --file product.json` | Add or update a product from a JSON file (see the `add-product` skill) |
-| `pnpm admin ...` | Admin accounts and sign-in links; `pnpm admin dev-login` for local use |
-| `pnpm stripe:setup` | Create or update the Stripe webhook for your site |
-| `pnpm launch:check` | List what must be done before taking real money |
-| `pnpm jobs run all` | Run the scheduled jobs by hand |
-| `pnpm db:generate` / `db:migrate` | Write and apply database migrations |
-
-## Documentation
-
-- [docs/features.md](docs/features.md): sales and the EU price rule, pre-orders, coming soon, subscriptions, tax and money notes.
-- [docs/operations.md](docs/operations.md): fulfilment, returns, stock, purchase orders, shipping labels, scheduled jobs.
-- [docs/deploy.md](docs/deploy.md) and [docs/deploy-with-an-agent.md](docs/deploy-with-an-agent.md): going live.
-- [docs/updating.md](docs/updating.md): taking new template releases.
-- [CLAUDE.md](CLAUDE.md): the rules the code keeps, for people and for Claude.
+- **Next.js 16 and React 19** with Tailwind 4 and shadcn/ui, on Vercel Functions and Vercel Cron.
+- **Postgres** through Drizzle, with migrations applied on each production deploy.
+- **Stripe** for card payments and Stripe Billing for subscriptions, with every webhook processed once.
+- **Better Auth** for customer accounts; a separate sign-in with an authenticator app for staff.
+- **Secure by default**: a strict Content Security Policy, rate limits, signed links, and an audit log the database won't let anyone edit.
+- **Tested**: hundreds of tests against a real Postgres, run with CodeQL on every push, plus a weekly dependency audit.
 
 ## Before you take real money
 
-`pnpm launch:check` checks most of this for you.
+Yifshop gives you a working shop, not legal or tax advice. The tax code assumes a seller in Ireland registered for Irish VAT; check [the tax notes](docs/features.md#tax-and-money-notes) with your accountant. Have the legal page templates checked for where you sell. Replace the placeholder exchange rates before the UK or US market takes orders. `pnpm launch:check` lists all of it.
 
-- A hosted Postgres, the secrets marked REQUIRED in [.env.example](.env.example), Stripe live keys and webhook (`pnpm stripe:setup --live`), and a verified email domain.
-- Replace the placeholder exchange rates in `src/lib/checkout/fx.ts` before the UK or US market takes orders, and the bank details in `src/shop.config.ts` if bank transfer is on.
-- Have the legal pages checked, then set `legal.reviewed` in `src/shop.config.ts`.
-- **Tax**: the code assumes a seller in Ireland registered for Irish VAT. Check [docs/features.md](docs/features.md#tax-and-money-notes) and `src/lib/tax/rates.ts` with your accountant.
-- Open checkout (`CHECKOUT_ENABLED=true`) and switch each market on in the admin. Until then visitors see an "opening soon" sign-up.
+## Documentation
 
-## How it is built
-
-- Money is whole minor units (cents, pence) plus a currency code, never a decimal number.
-- Prices are read from the database per variant and market when they are used. The browser is never trusted with a price.
-- An order's status only moves along allowed steps, and the status log, audit log, price history and stock ledger can't be edited.
-- Stripe webhooks are processed once each, and anything that fails halfway is retried by a scheduled job.
-- Everything specific to one shop sits in a few files, so template updates merge cleanly.
-
-## Contributing and security
-
-See [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+- [Features in depth](docs/features.md): sales and the EU 30-day price rule, pre-orders, coming soon, subscriptions, tax.
+- [Running the shop](docs/operations.md): fulfilment, returns, stock, purchase orders, shipping labels, scheduled jobs.
+- [Deploy guide](docs/deploy.md) and [deploying with an agent](docs/deploy-with-an-agent.md).
+- [Taking new versions](docs/updating.md).
+- [Contributing](CONTRIBUTING.md) and [reporting a vulnerability](SECURITY.md).
 
 ## Licence
 
-[MIT](LICENSE).
+[MIT](LICENSE). The products, shop and people in the screenshots are made up.
