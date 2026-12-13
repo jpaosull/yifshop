@@ -1,37 +1,56 @@
-name: Dependency audit
+# Watches the shop's dependencies for known vulnerabilities.
+#
+# - On every pull request, GitHub's dependency review fails the check when the change adds a dependency with
+#   a known high or critical vulnerability, or one under a license the project doesn't take (GPL, AGPL, SSPL).
+# - Every week, and on pushes to main, pnpm audit checks what the shop ships (dev dependencies left out) and
+#   fails on a high or critical advisory. It reads pnpm-lock.yaml; nothing is installed.
+#
+# Version-update pull requests (Dependabot version updates) are left out on purpose: a copy made by the
+# Vercel Deploy button would get them too, and they would clash with the releases that update-shop.yml
+# brings in. Dependabot alerts and security updates are turned on in the repository's settings instead,
+# which a copy does not inherit.
+#
+# Only in the Yifshop repository itself; a copy skips it.
 
-# Fails when a package the shop depends on has a known vulnerability of high or critical severity
-# (pnpm audit reads the npm advisory database). Weekly, because advisories appear after a package is
-# installed; and on pull requests that change the dependencies. A failure here means: update the package
-# (Dependabot opens the pull request), or if no fixed version exists yet, judge whether the flaw can be
-# reached from this shop and say so in the pull request.
+name: Dependency audit
 
 on:
   pull_request:
-    paths:
-      - package.json
-      - pnpm-lock.yaml
+  push:
+    branches: [main]
   schedule:
-    # Mondays 05:23 UTC.
     - cron: "23 5 * * 1"
   workflow_dispatch:
-
-concurrency:
-  group: dependency-audit-${{ github.ref }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
+  review:
+    name: Dependency review
+    if: github.repository == 'jpaosull/yifshop' && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/dependency-review-action@2031cfc080254a8a887f58cffee85186f0e49e48 # v4.9.0
+        with:
+          fail-on-severity: high
+          comment-summary-in-pr: on-failure
+          deny-licenses: AGPL-1.0-only, AGPL-1.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later, SSPL-1.0
+
   audit:
+    name: pnpm audit
+    if: github.repository == 'jpaosull/yifshop' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version-file: .nvmrc
-      # The audit reads pnpm-lock.yaml; nothing is installed, so no package's install script runs.
-      - run: pnpm audit --audit-level high
+      - run: pnpm audit --prod --audit-level high
