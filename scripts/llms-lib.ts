@@ -24,7 +24,10 @@ const DESCRIPTIONS: Record<string, string> = {
   "docs/deploy-with-an-agent.md":
     "A checklist for an AI agent driving a browser to deploy the shop for a person.",
   "docs/updating.md": "Taking new template releases into your shop with the update workflow.",
-  "docs/ai-tools.md": "The yifshop command, create-yifshop, the Claude Code plugin and llms.txt.",
+  "docs/start.md":
+    "Steps for an AI agent setting up a new Yifshop shop for a person, from an empty computer to a running shop.",
+  "docs/ai-tools.md":
+    "The Yifshop AI toolkit: the one-prompt start, shop skills, the shop's MCP server (Claude, Claude Code, Cursor, VS Code), the Claude Code plugin, pnpm yifshop, create-yifshop and llms.txt.",
   "docs/mcp.md": "The shop's MCP server: admin API tokens and connecting an AI tool to a deployed shop.",
   ".claude/skills/new-shop/SKILL.md": 'Skill: turn the template into the user\'s shop ("create my store").',
   ".claude/skills/add-product/SKILL.md":
@@ -83,6 +86,9 @@ function doc(root: string, path: string): Doc | undefined {
 
 export type Sections = { name: string; docs: Doc[] }[];
 
+/** The AI toolkit's own docs, listed first after the README. */
+const AI_TOOLKIT = ["docs/start.md", "docs/ai-tools.md", "docs/mcp.md"];
+
 /** Every document, in the sections llms.txt shows. */
 export function collect(root: string): Sections {
   const skillDirs = list(root, ".claude/skills", () => true).map((d) => `${d}/SKILL.md`);
@@ -90,20 +96,21 @@ export function collect(root: string): Sections {
   const sections: Sections = [
     { name: "Start here", docs: ["README.md", "CLAUDE.md"].map((p) => doc(root, p)).filter(isDoc) },
     {
+      name: "AI toolkit",
+      docs: [...AI_TOOLKIT, "create-yifshop/README.md", "plugins/yifshop/README.md", ...pluginSkills]
+        .map((p) => doc(root, p))
+        .filter(isDoc),
+    },
+    {
       name: "Docs",
       docs: list(root, "docs", (n) => n.endsWith(".md"))
+        .filter((p) => !AI_TOOLKIT.includes(p))
         .map((p) => doc(root, p))
         .filter(isDoc),
     },
     {
       name: "Skills (for Claude Code in a Yifshop repository)",
       docs: skillDirs.map((p) => doc(root, p)).filter(isDoc),
-    },
-    {
-      name: "Tools",
-      docs: ["create-yifshop/README.md", "plugins/yifshop/README.md", ...pluginSkills]
-        .map((p) => doc(root, p))
-        .filter(isDoc),
     },
     {
       name: "Optional",
@@ -121,7 +128,7 @@ export function buildLlmsTxt(root: string): string {
   const out = [
     "# Yifshop",
     "",
-    '> Yifshop is an open-source (MIT) template for a small online shop that the owner runs on their own Vercel, Postgres and Stripe accounts: storefront, checkout, subscriptions, tax, stock, fulfilment and an admin. It is a single Next.js 16 app (App Router, React 19, Tailwind 4, Drizzle, Better Auth), built to be shaped with Claude Code: say "create my store" in a clone of the repository. Start a shop with `npx create-yifshop my-shop`; one command, `pnpm yifshop`, runs setup, products, admin, jobs and launch checks.',
+    '> Yifshop is an open-source (MIT) template for a small online shop that the owner runs on their own Vercel, Postgres and Stripe accounts: storefront, checkout, subscriptions, tax, stock, fulfilment and an admin. It is a single Next.js 16 app (App Router, React 19, Tailwind 4, Drizzle, Better Auth), built to be started, changed and run with an AI agent. To set up a new shop for a person, follow docs/start.md. Inside a clone, the skills in .claude/skills ("create my store", "add a product", "change this") make changes the way the code expects. Every deployed shop has its own MCP server at /api/mcp for running it by chat. One command, `pnpm yifshop`, runs setup, products, admin, jobs and launch checks.',
     "",
     "The links below are raw Markdown on the main branch of https://github.com/jpaosull/yifshop. Read CLAUDE.md before changing code: it holds the rules for money, prices, order status and input. Inside a clone, read the same files locally.",
   ];

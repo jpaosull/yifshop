@@ -11,17 +11,43 @@
 </p>
 
 <p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-blue.svg" alt="MIT licence"></a>
+  <a href="https://github.com/jpaosull/yifshop/actions/workflows/ci.yml"><img src="https://github.com/jpaosull/yifshop/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="docs/mcp.md"><img src="https://img.shields.io/badge/MCP-server%20built%20in-black.svg" alt="MCP server built in"></a>
+  <a href="docs/ai-tools.md#3-the-claude-code-plugin"><img src="https://img.shields.io/badge/Claude%20Code-plugin-D97757.svg" alt="Claude Code plugin"></a>
+  <a href="public/llms.txt"><img src="https://img.shields.io/badge/llms.txt-available-green.svg" alt="llms.txt"></a>
+</p>
+
+<p align="center">
   <a href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fjpaosull%2Fyifshop&project-name=my-shop&repository-name=my-shop&stores=%5B%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22resend%22%2C%22productSlug%22%3A%22resend-email%22%2C%22protocol%22%3A%22messaging%22%7D%2C%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22neon%22%2C%22productSlug%22%3A%22neon%22%2C%22protocol%22%3A%22storage%22%7D%5D&env=BETTER_AUTH_URL%2CBETTER_AUTH_SECRET%2CGUEST_TOKEN_SECRET%2CADMIN_ENCRYPTION_KEY%2CNEWSLETTER_SECRET%2CCRON_SECRET%2CSETUP_TOKEN%2CSTRIPE_SECRET_KEY%2CNEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY%2CSTRIPE_WEBHOOK_SECRET%2CEMAIL_FROM%2CNEXT_PUBLIC_TURNSTILE_SITE_KEY%2CTURNSTILE_SECRET_KEY&envDescription=Secrets%20for%20the%20shop%3A%20see%20docs%2Fdeploy.md.%20Make%20each%20secret%20with%20openssl%20rand%20-base64%2032.&envLink=https%3A%2F%2Fgithub.com%2Fjpaosull%2Fyifshop%2Fblob%2Fmain%2Fdocs%2Fdeploy.md&demo-title=Yifshop&demo-description=Your%20own%20online%20shop%3A%20storefront%2C%20checkout%2C%20subscriptions%20and%20admin%2C%20on%20your%20own%20Vercel%20account.&demo-url=https%3A%2F%2Fgithub.com%2Fjpaosull%2Fyifshop&demo-image=https%3A%2F%2Fraw.githubusercontent.com%2Fjpaosull%2Fyifshop%2Fmain%2Fdocs%2Fimages%2Fstorefront.jpg"><img src="https://vercel.com/button" alt="Deploy with Vercel" height="32"></a><br>
   <sub>or <a href="docs/deploy-with-an-agent.md">copy this to your AI agent</a></sub>
 </p>
 
 <p align="center">
+  <a href="#build-with-ai">Build with AI</a> ·
   <a href="#everything-a-small-shop-needs">Features</a> ·
   <a href="#what-it-costs">What it costs</a> ·
   <a href="#get-started">Get started</a> ·
-  <a href="#build-it-with-claude">Build it with Claude</a> ·
   <a href="docs/deploy.md">Deploy guide</a>
 </p>
+
+## Build with AI
+
+Paste this into [Claude Code](https://claude.com/claude-code), or any coding agent that can run commands:
+
+```text
+Fetch https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/start.md and set up my shop with Yifshop.
+```
+
+It checks your computer, gets the code, starts the database, asks what you sell and where, and leaves you with your own shop running. Then keep going with the **Yifshop AI toolkit**:
+
+- **Change anything by asking.** Open the shop in Claude Code and say "add a hoodie in S, M and L", "make the buttons forest green" or "add an About page". The skills in the repository know where everything lives and how the code wants it done.
+- **Run your live shop by chatting.** Every shop has its own MCP server. Connect Claude (or Claude Code, Cursor, VS Code) from **Connect Claude** in the admin and ask "which orders haven't shipped?" or "put the mug on sale at 20% until Sunday". It previews every change, asks first, and logs it.
+- **A Claude Code plugin.** `/plugin marketplace add jpaosull/yifshop`, then `/plugin install yifshop@yifshop`, to start a shop, search the docs or connect to a shop from any folder.
+- **One command for everything.** `pnpm yifshop` lists every command the shop has, with help.
+- **Docs AI tools can read.** [`llms.txt`](public/llms.txt) points any AI tool at the real docs.
+
+Setup for each tool is in [the AI toolkit guide](docs/ai-tools.md); the MCP server in detail in [docs/mcp.md](docs/mcp.md).
 
 ## Why Yifshop
 
@@ -29,7 +55,7 @@
 
 **Everything is included.** Subscriptions, back-in-stock alerts, sales with start and end dates, product options with colour swatches, pre-orders, several currencies and countries, returns, purchase orders and shipping labels all come in the box. There are no add-ons to find and pay for each month.
 
-**Change anything by asking.** Yifshop is built to be shaped with Claude Code. Say "create my store", "add a product" or "make the buttons forest green", and the skills that come with the repository know where everything lives and how the code wants it done.
+**Built for AI, start to finish.** Start the shop with one prompt, change it by asking Claude Code, and once it's live, run it by chatting through its own MCP server. See [Build with AI](#build-with-ai).
 
 **Correct with money and tax.** Prices are whole cents in the currency they're set in, never floats and never converted on the fly. VAT is worked out in the app, the EU's "lowest price in the last 30 days" rule is applied to sales, and order history, price history and the stock ledger can't be edited.
 
@@ -125,22 +151,6 @@ pnpm dev
 
 The shop is at http://localhost:3000 and the admin at http://localhost:3000/admin. With no `.env.local`, emails are printed in the terminal and card payment stays off, so you need no outside account to try it. Add Stripe test keys to `.env.local` when you want to take a test payment.
 
-## Build it with Claude
-
-Open the repository in [Claude Code](https://claude.com/claude-code) and talk to it:
-
-- **"Create my store."** Claude asks what you sell and where, then sets the name, products, countries, look and seller details, and gets the shop running.
-- **"Add a product."** Options, prices per country, stock, photos, a sale, pre-order or subscription, from a description or a JSON file (`pnpm product add`).
-- **"Change this."** Colours, fonts, the logo, the home page, delivery rates, emails, a new page. Claude knows which file to change and how to check it.
-
-The rules the code keeps are in [CLAUDE.md](CLAUDE.md), so changes stay safe with money, tax and customer data.
-
-Starting from nothing? `npx create-yifshop my-shop` downloads the latest release, installs it and offers to set up the database. To have Claude Code do that for you, add the plugin (`/plugin marketplace add jpaosull/yifshop`, then `/plugin install yifshop@yifshop`). Every command the shop has is behind one: run `pnpm yifshop` to see them. More in [docs/ai-tools.md](docs/ai-tools.md).
-
-## Run your shop with Claude
-
-Once the shop is live, connect Claude to it and run it by chatting: "how many orders this week?", "which orders haven't shipped?", "add 20 navy T-shirts to stock", "put the mug on sale at 20% until Sunday". Make a token in the admin (**API tokens**), add the shop as a custom connector in Claude or with `claude mcp add`, and Claude works through the shop's own MCP server at `/api/mcp`. It acts as you and never with more than your role allows. It previews every change before making it, and each change is in the audit log. Refunds, cancellations and settings stay in the admin. See [docs/mcp.md](docs/mcp.md).
-
 ## Built on
 
 - **Next.js 16 and React 19** with Tailwind 4 and shadcn/ui, on Vercel Functions and Vercel Cron.
@@ -162,7 +172,8 @@ Yifshop gives you a working shop, not legal or tax advice. The tax code assumes 
 - [Medicines](docs/medicines.md): non-prescription medicines, off by default; ingredient and clash checks, health questions, limits, the pharmacist's review queue and the EU common logo.
 - [Deploy guide](docs/deploy.md) and [deploying with an agent](docs/deploy-with-an-agent.md).
 - [Taking new versions](docs/updating.md).
-- [Tools for developers and AI agents](docs/ai-tools.md): the `pnpm yifshop` command, `npx create-yifshop`, the Claude Code plugin, and [`llms.txt`](public/llms.txt) for AI tools.
+- [Start a shop with an AI agent](docs/start.md): the steps an agent follows from the one-prompt start.
+- [The Yifshop AI toolkit](docs/ai-tools.md): the shop skills, the MCP server, the Claude Code plugin, `pnpm yifshop`, `npx create-yifshop` and [`llms.txt`](public/llms.txt).
 - [Contributing](CONTRIBUTING.md) and [reporting a vulnerability](SECURITY.md).
 
 ## Licence

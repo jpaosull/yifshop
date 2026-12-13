@@ -1,8 +1,115 @@
-# Tools for developers and AI agents
+# The Yifshop AI toolkit
 
-Four pieces help you, or an AI agent, start and run a Yifshop shop. None of them is needed to run a shop.
+Yifshop is built to be started, changed and run with an AI agent. This page lists every tool and how to set each one up. None of them is needed to run a shop.
 
-## `pnpm yifshop`: one command
+## Start with one prompt
+
+Paste this into [Claude Code](https://claude.com/claude-code), or any coding agent that can run commands:
+
+```text
+Fetch https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/start.md and set up my shop with Yifshop.
+```
+
+The agent checks your computer, gets the code, starts the database, asks what you sell and where, and leaves you with a shop running on your computer. [docs/start.md](start.md) is the full set of steps it follows.
+
+## What's in the toolkit
+
+| Tool | What it's for | Where it lives |
+| --- | --- | --- |
+| [Shop skills](#1-shop-skills) | Create the shop, add products, change anything by asking | `.claude/skills/` in the repository |
+| [The shop's MCP server](#2-the-shops-mcp-server) | Run a live shop by chatting: orders, stock, sales, products | `/api/mcp` on every deployed shop |
+| [Claude Code plugin](#3-the-claude-code-plugin) | Start a shop, look things up in the docs and connect to a shop, from any folder | `plugins/yifshop/` |
+| [`pnpm yifshop`](#4-pnpm-yifshop-one-command) | Every command the shop has, with help | `scripts/yifshop.ts` |
+| [`create-yifshop`](#5-npx-create-yifshop) | Download and set up a new shop with one command | `create-yifshop/` |
+| [Docs for AI tools](#6-docs-for-ai-tools-llmstxt) | Let any AI tool answer questions about Yifshop from its own docs | `/llms.txt` |
+
+## 1. Shop skills
+
+Open the shop's folder in Claude Code and ask in your own words. The skills load by themselves:
+
+| Skill | Try saying |
+| --- | --- |
+| `new-shop` | "Create my store." "Set up my shop: I sell candles in Ireland and the UK." |
+| `add-product` | "Add a product: a hoodie in S, M and L, in black and grey, €55." "Put the mug on sale at 20% until Sunday." |
+| `customise-shop` | "Make the buttons forest green." "Change the delivery price to €4.50." "Add an About page." |
+
+Other agents can read the same files (`.claude/skills/<name>/SKILL.md`) and follow them. `CLAUDE.md` holds the rules every change keeps, plus short recipes for common code changes.
+
+## 2. The shop's MCP server
+
+Every deployed shop has an MCP server at `https://<your shop>/api/mcp`. MCP is how Claude and other AI assistants connect to outside tools. Connect one and run the shop by chatting:
+
+- "How many orders came in this week, and what sold best?"
+- "Which orders haven't shipped yet?"
+- "Add 20 navy T-shirts to stock."
+- "Put the mug on sale at 20% until Sunday."
+
+Claude acts as you, never with more than your role allows, previews every change and asks before making it. Each change goes in the audit log. Refunds, cancellations and deletes stay in the admin.
+
+**Set it up:**
+
+1. In the admin, open **Connect Claude** and make a token. Leave every box unticked for read-only, or tick what Claude may change. Copy the token (it starts `yfs_`); it is shown once.
+2. Add the shop to your AI tool. The admin page shows these with your shop's address and token filled in.
+
+**Claude (claude.ai and the desktop app):** **Customize > Connectors > Add custom connector**, with the URL `https://<your shop>/api/mcp` and the token as an `Authorization: Bearer` header. [docs/mcp.md](mcp.md) has the steps.
+
+**Claude Code:**
+
+```bash
+claude mcp add --transport http yifshop https://<your shop>/api/mcp \
+  --header "Authorization: Bearer yfs_..."
+```
+
+**Cursor** (`~/.cursor/mcp.json`, so the token stays out of your project):
+
+```json
+{
+  "mcpServers": {
+    "yifshop": {
+      "url": "https://<your shop>/api/mcp",
+      "headers": { "Authorization": "Bearer yfs_..." }
+    }
+  }
+}
+```
+
+**VS Code** (`.vscode/mcp.json`; VS Code asks for the token and stores it, so it isn't in the file):
+
+```json
+{
+  "inputs": [{ "type": "promptString", "id": "yifshop-token", "description": "Yifshop API token", "password": true }],
+  "servers": {
+    "yifshop": {
+      "type": "http",
+      "url": "https://<your shop>/api/mcp",
+      "headers": { "Authorization": "Bearer ${input:yifshop-token}" }
+    }
+  }
+}
+```
+
+**Other MCP clients:** any client that speaks MCP over Streamable HTTP and can send a header works.
+
+Then ask "What does the shop look like today?". The full list of tools, scopes and safeguards is in [docs/mcp.md](mcp.md).
+
+## 3. The Claude Code plugin
+
+This repository is also a Claude Code plugin marketplace. Install the plugin once and use it from any folder:
+
+```text
+/plugin marketplace add jpaosull/yifshop
+/plugin install yifshop@yifshop
+```
+
+It adds three skills:
+
+- `start-yifshop`: starts a new shop when you have no code yet.
+- `yifshop-docs`: answers "how do I ... in Yifshop" from the docs.
+- `connect-shop`: connects Claude Code to a deployed shop's MCP server. You make the token in the admin and run the command yourself, so the token never goes through a chat.
+
+The skills that change a shop (`new-shop`, `add-product`, `customise-shop`) stay in the repository and load when you open it. Check the manifests with `claude plugin validate .` and `claude plugin validate plugins/yifshop`.
+
+## 4. `pnpm yifshop`: one command
 
 Everything the shop can do from a terminal is behind one command. `pnpm yifshop` lists them in groups, and `pnpm yifshop <command> --help` shows one command's options.
 
@@ -18,34 +125,23 @@ Everything the shop can do from a terminal is behind one command. `pnpm yifshop`
 
 Each command runs the `package.json` script of the same name with your arguments unchanged, so `pnpm yifshop jobs run all` is `pnpm jobs run all`. The old script names keep working. The table is in `scripts/yifshop-commands.ts`; to add a command, add a script and a row there (a test checks that every row maps to a script that exists).
 
-## `npx create-yifshop my-shop`
+## 5. `npx create-yifshop`
 
-A small package in `create-yifshop/` that starts a shop without git or a template button: it downloads the latest release of this repository (the default branch if there is no release yet), extracts it, offers a first git commit, runs `pnpm install`, and offers Postgres in Docker and `pnpm quickstart`. Options: `--yes`, `--no-install`, `--no-git`, `--template <owner/repo>` for a fork, `--ref <tag|branch>`. See `create-yifshop/README.md`.
+> **Not published yet.** `create-yifshop` isn't on npm, so don't run `npx create-yifshop` until it is: a package someone else publishes under that name could be anything. Use [the prompt at the top of this page](#start-with-one-prompt) or clone the repository instead.
 
-It has no dependencies and isn't part of the shop's install; its tests (`node --test`) run as part of `pnpm check`.
-
-**Publishing.** The maintainer publishes it by hand, from the `create-yifshop/` folder: bump `version` in `create-yifshop/package.json`, run `npm publish`, and check `npx create-yifshop@latest --version`. Until then, `npx create-yifshop` doesn't exist on npm; clone the repository instead (the `start-yifshop` skill does that when `npx` can't find it). Nothing in this repository publishes it automatically.
-
-## The Claude Code plugin
-
-This repository is also a Claude Code plugin marketplace (`.claude-plugin/marketplace.json`) with one plugin, `yifshop` (`plugins/yifshop/`). Install it in Claude Code:
-
-```
-/plugin marketplace add jpaosull/yifshop
-/plugin install yifshop@yifshop
+```bash
+npx create-yifshop my-shop
 ```
 
-It adds three skills:
+A small package in `create-yifshop/` that downloads the latest release of this repository (the default branch if there is no release yet), extracts it, offers a first git commit, runs `pnpm install`, and offers Postgres in Docker and `pnpm quickstart`. Options: `--yes`, `--no-install`, `--no-git`, `--template <owner/repo>` for a fork, `--ref <tag|branch>`. See `create-yifshop/README.md`.
 
-- `start-yifshop`: for someone who has no repository yet. Explains Yifshop, runs `npx create-yifshop`, then says to open the new folder.
-- `yifshop-docs`: answers "how do I ... in Yifshop" from the docs (local ones in a repository, the GitHub ones listed in `llms.txt` otherwise).
-- `connect-shop`: connects Claude Code to a deployed shop's MCP server. You create an admin API token in the admin and run `claude mcp add --transport http yifshop https://<shop>/api/mcp --header "Authorization: Bearer <token>"` yourself, so the token never goes through a chat.
+It has no dependencies and isn't part of the shop's install; its tests run with `node --test` in `create-yifshop/`.
 
-The skills for changing a shop (`new-shop`, `add-product`, `customise-shop`) are not in the plugin: they stay in `.claude/skills/` and load when the repository is opened. Check the manifests with `claude plugin validate .` and `claude plugin validate plugins/yifshop`.
+**Publishing.** The maintainer publishes it by hand, from the `create-yifshop/` folder: bump `version` in `create-yifshop/package.json`, run `npm publish`, and check `npx create-yifshop@latest --version`. Nothing in this repository publishes it automatically. Until it is published, use the prompt at the top of this page, or clone the repository.
 
-## `llms.txt`
+## 6. Docs for AI tools (`llms.txt`)
 
-`public/llms.txt` follows the [llms.txt](https://llmstxt.org) convention: a title, a summary, and links to every document (README, CLAUDE.md, `docs/`, the skills) with a line each, as raw GitHub URLs on `main`. It is served at `/llms.txt` on a deployed shop too. `public/llms-full.txt` holds the same documents in one file.
+`/llms.txt` follows the [llms.txt](https://llmstxt.org) convention: a short summary of Yifshop and a link to every document, so any AI tool can answer questions from the real docs instead of guessing. It is in the repository at [`public/llms.txt`](../public/llms.txt) and served at `/llms.txt` on every deployed shop. `/llms-full.txt` has every document in one file.
 
 Regenerate both after you add or change a doc:
 

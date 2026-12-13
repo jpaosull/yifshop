@@ -31,7 +31,7 @@ export const SHOP_TOOLS: readonly ShopTool[] = [...READ_TOOLS, ...WRITE_TOOLS] a
 /** Why a tool can't be used with this token, or null when it can. */
 export function toolRefusal(tool: ShopTool, principal: ApiTokenPrincipal): string | null {
   if (!principal.token.scopes.includes(tool.scope))
-    return `This token doesn't have the "${tool.scope}" scope. An owner can make a token with it in the admin (API tokens).`;
+    return `This token doesn't have the "${tool.scope}" scope. An owner can make a token with it in the admin (Connect Claude).`;
   if (!can(principal.admin.role, tool.permission))
     return `${principal.admin.name}'s role (${principal.admin.role}) isn't allowed ${tool.permission}.`;
   return null;

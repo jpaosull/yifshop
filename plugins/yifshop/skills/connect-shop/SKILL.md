@@ -13,7 +13,7 @@ An API token is a password for the shop's admin. Never ask the user to paste it 
 
 ## Steps to give the user
 
-1. **Create a token.** Sign in to the shop's admin (`https://<shop>/admin`), open **API tokens**, create one, give it a name such as "Claude Code" and the least role it needs (support for read-mostly work, staff for editing, owner only if they must). Copy it once: it is shown only once.
+1. **Create a token.** Sign in to the shop's admin (`https://<shop>/admin`), open **Connect Claude**, create one, give it a name such as "Claude Code" and the least role it needs (support for read-mostly work, staff for editing, owner only if they must). Copy it once: it is shown only once.
 2. **Connect, in your own terminal** (not in this chat), with your shop's address and the token:
 
    ```bash
@@ -27,7 +27,7 @@ An API token is a password for the shop's admin. Never ask the user to paste it 
 
 - If the connection fails: `401` means the token is wrong, expired or revoked; `403` means its role is too low; `404` means the shop has no MCP server yet.
 - Several shops: use a different server name for each (`yifshop-dublin`), and remove one with `claude mcp remove <name>`.
-- To cut access, revoke the token under **API tokens** in the admin. Changes made through it are in the audit log.
+- To cut access, revoke the token under **Connect Claude** in the admin. Changes made through it are in the audit log.
 - Changes made by Claude on a live shop affect real customers and orders. Ask Claude to explain a change before it makes it, and prefer a read-only token for looking around.
 
 This plugin does not ship an MCP server entry of its own, because every shop has its own address and token.

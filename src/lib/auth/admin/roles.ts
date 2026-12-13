@@ -81,7 +81,7 @@ export const ADMIN_SECTIONS = [
   { slug: "purchase-orders", title: "Purchase orders", permission: "purchasing:read" },
   { slug: "suppliers", title: "Suppliers", permission: "purchasing:read" },
   { slug: "locations", title: "Locations", permission: "inventory:manage" },
-  { slug: "api-tokens", title: "API tokens", permission: "api_tokens:manage" },
+  { slug: "api-tokens", title: "Connect Claude", permission: "api_tokens:manage" },
   // Medicine orders waiting for a pharmacist, and the ingredients and clash rules (/admin/pharmacy/ingredients).
   { slug: "pharmacy", title: "Pharmacy", permission: "medicines:review" },
 ] as const satisfies readonly { slug: string; title: string; permission: Permission }[];
