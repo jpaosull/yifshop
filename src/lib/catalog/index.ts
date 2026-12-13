@@ -3,6 +3,7 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { products, productVariants, type StoreExecutor } from "@/db";
 import type { Market } from "@/lib/markets";
+import { restrictedSaleCheck } from "@/lib/restricted/rules";
 import { loadOptions, type OptionRow, photoIndexOf, variantValueIds } from "./options";
 import { getEffectivePrices } from "./pricing";
 import { variantSellable } from "./sellable";
@@ -87,6 +88,8 @@ async function loadProducts(
       photos: products.photos,
       fields: products.fields,
       category: products.category,
+      restricted: products.restricted,
+      minAge: products.minAge,
       availability: products.availability,
       expected: products.expected,
       defaultVariantId: products.defaultVariantId,
@@ -133,7 +136,9 @@ async function loadProducts(
   const out: ShopProduct[] = [];
   for (const r of rows) {
     const options = optionsOf.get(r.id) ?? [];
-    const orderable = r.availability !== "coming_soon";
+    // Not orderable where the shop doesn't sell its restricted category (src/lib/restricted/rules.ts): shown,
+    // but with nothing to add to a cart.
+    const orderable = r.availability !== "coming_soon" && restrictedSaleCheck(market, r).ok;
     const valueById = new Map(options.flatMap((o) => o.values.map((x) => [x.id, x] as const)));
     const own: ShopVariant[] = (variantsOf.get(r.id) ?? []).flatMap((v) => {
       const price = priceOf.get(v.id);

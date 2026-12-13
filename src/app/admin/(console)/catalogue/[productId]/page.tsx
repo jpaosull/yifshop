@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { productVariants } from "@/db";
 import { can } from "@/lib/auth/admin/roles";
 import { requireAdmin } from "@/lib/auth/admin/session";
-import { getProductAdmin } from "@/lib/catalog/admin";
+import { getProductAdmin, MAX_PRODUCT_PHOTOS } from "@/lib/catalog/admin";
 import { AVAILABILITIES, AVAILABILITY_LABELS, MAX_EXPECTED_LENGTH } from "@/lib/catalog/availability";
 import {
   combinationKey,
@@ -18,7 +18,9 @@ import {
 import { MARKET_CURRENCY, PRICE_MARKETS, saleIsOn } from "@/lib/catalog/pricing";
 import { productWaitlistCounts } from "@/lib/checkout/waitlist";
 import { getDb } from "@/lib/db";
-import { DEFAULT_MARKET } from "@/lib/markets";
+import { DEFAULT_MARKET, MARKET_CODES, MARKETS } from "@/lib/markets";
+import { restrictedSaleCheck } from "@/lib/restricted/rules";
+import { env } from "@/lib/security/env";
 import { getSubscriptionSettings } from "@/lib/subscriptions/settings";
 import { ActionForm } from "../../_components/action-form";
 import { Badge, DescriptionList, Page, PageColumns, Section, StatusBadge } from "../../_components/ui";
@@ -26,6 +28,8 @@ import { notifyWaitlistAction, updateProductAction } from "../actions";
 import { OptionSelect } from "../option-select";
 import type { Combination } from "./generate-dialog";
 import { OptionsEditor } from "./options-editor";
+import { PhotosEditor } from "./photos-editor";
+import { RestrictionSection } from "./restriction-section";
 import { SaleSection } from "./sale-section";
 import { SubscriptionSection } from "./subscription-section";
 import { skuPrefixOf, type VariantRow } from "./variant-helpers";
@@ -99,6 +103,10 @@ export default async function ProductPage({ params }: PageProps<"/admin/catalogu
         ]),
     ),
   }));
+  /** The colour names, so an uploaded "mug-navy.jpg" can start with the alt text "Mug in Navy". */
+  const colours = opts.options
+    .filter((o) => /^colou?r$/i.test(o.name.trim()) || o.kind === "swatch")
+    .flatMap((o) => o.values.filter((v) => !v.archived).map((v) => v.label));
   const liveOptions = opts.options.map((o) => ({ ...o, values: o.values.filter((v) => !v.archived) }));
   const valueLabel = new Map(opts.options.flatMap((o) => o.values.map((v) => [v.id, v.label] as const)));
   // Suggested SKUs: in the style the variants already follow (TEE-S-NAVY), else slug and value codes.
@@ -198,11 +206,25 @@ export default async function ProductPage({ params }: PageProps<"/admin/catalogu
       canWrite={canWrite}
     />
   );
+  const restrictionCard = (
+    <RestrictionSection
+      productId={product.id}
+      restricted={product.restricted}
+      minAge={product.minAge}
+      variants={variants.map((v) => ({ id: v.id, sku: v.sku, volumeMl: v.volumeMl, abvBp: v.abvBp }))}
+      sellsIn={MARKET_CODES.map((code) => MARKETS[code]).flatMap((m) => {
+        const c = restrictedSaleCheck(m, product);
+        return c.ok ? [`${m.name} (${c.minimumAge ?? "any age"})`] : [];
+      })}
+      canWrite={canWrite}
+    />
+  );
   const aside = (
     <div className="flex flex-col gap-4">
       {waitlistCard}
       {saleCard}
       {subscriptionCard}
+      {restrictionCard}
     </div>
   );
   const onSaleNow = variants.some((v) => v.prices.some((p) => saleIsOn(p, new Date())));
@@ -262,21 +284,18 @@ export default async function ProductPage({ params }: PageProps<"/admin/catalogu
                   </Field>
                 </FieldGroup>
               </Section>
-              <Section title="Media">
-                <Field>
-                  <FieldLabel htmlFor="photos">Photos (JSON)</FieldLabel>
-                  <Textarea
-                    id="photos"
-                    name="photos"
-                    defaultValue={JSON.stringify(product.photos, null, 2)}
-                    rows={6}
-                    spellCheck={false}
-                    className="font-mono text-xs"
-                  />
-                  <FieldDescription>
-                    {`A list of { "src", "alt" }, first one is the main picture. src is a file under /public (e.g. "/products/mug.jpg") or an https link.`}
-                  </FieldDescription>
-                </Field>
+              <Section
+                title="Photos"
+                description="The first photo is the main one: it shows in lists and first on the product page."
+              >
+                <PhotosEditor
+                  productId={product.id}
+                  productTitle={product.title}
+                  photos={product.photos}
+                  colours={colours}
+                  canUpload={env.mediaDriver() !== "none"}
+                  maxPhotos={MAX_PRODUCT_PHOTOS}
+                />
               </Section>
               <Section title="Customer fields">
                 <Field>

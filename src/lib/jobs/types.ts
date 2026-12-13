@@ -2,6 +2,7 @@
 // and says what it did; src/lib/jobs/run.ts wraps it with the run lock, the timing and the error handling.
 import type { StoreDb } from "@/db";
 import type { EmailSender } from "@/lib/auth/email";
+import type { MediaStorage } from "@/lib/media/storage";
 import type { PaymentGateway } from "@/lib/payments/gateway";
 
 /** A time budget: a job checks it between items and stops cleanly when it is spent. */
@@ -33,6 +34,8 @@ export type JobContext = {
   /** Email sender and site address, for the emails the reused functions send. Tests pass fakes. */
   sendEmail?: EmailSender;
   baseUrl?: string;
+  /** Where uploaded photos are kept (the cleanup deletes unused ones). Left out: the configured storage. */
+  media?: MediaStorage | null;
 };
 
 export type JobOutcome = {

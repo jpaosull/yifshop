@@ -2,6 +2,7 @@
 // cron route and by `pnpm jobs`, so both do exactly the same thing.
 import type { StoreDb } from "@/db";
 import type { EmailSender } from "@/lib/auth/email";
+import type { MediaStorage } from "@/lib/media/storage";
 import type { PaymentGateway } from "@/lib/payments/gateway";
 import { cleanupJob } from "./cleanup";
 import { withJobLock } from "./lock";
@@ -40,6 +41,8 @@ export type RunOptions = {
   now?: Date;
   sendEmail?: EmailSender;
   baseUrl?: string;
+  /** Photo storage for the cleanup; left out, the configured one. Tests pass a fake. */
+  media?: MediaStorage | null;
   /** For tests: a fake clock for the budget. */
   clock?: () => number;
 };
@@ -56,6 +59,7 @@ export async function runJob(name: JobName, opts: RunOptions & { deadline?: Dead
     deadline: opts.deadline ?? deadlineIn(opts.budgetMs ?? 45_000, opts.clock),
     sendEmail: opts.sendEmail,
     baseUrl: opts.baseUrl,
+    media: opts.media,
   };
   try {
     const locked = await withJobLock(opts.db, name, () => job.run(ctx));

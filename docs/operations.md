@@ -177,6 +177,10 @@ currency, who and when. At most one live (pending or bought) label per shipment 
 - **Weight**: `product_variants.weight_grams` (nullable, set in the catalogue's variant form). A shipment
   weighs the sum of its items when every item has a weight, else `shop.parcel.weightGrams`; dimensions are
   always `shop.parcel`. Staff can change the weight when buying.
+- **Age-restricted items** (alcohol, tobacco, nicotine): the shipment is bought with `ageCheck` set on the
+  `LabelShipment`, and an adapter must buy the carrier's adult-signature / ID-on-delivery service or refuse.
+  Address labels and packing slips print "Age-restricted: check ID / adult signature on delivery", and the
+  Fulfilment queue marks the order. See `docs/restricted-products.md`.
 - **Buy** (`label.buy`, `orders:update`, audited): only for a pending shipment. Same shape as refunds: the
   mutation locks the order and shipment and records a `pending` row whose key `label:<row id>` never changes;
   after the commit `completeLabelPurchase` calls `provider.buy` with that key. Bought: the row is filled in,
@@ -450,7 +454,7 @@ uses (it adds no rule of its own) and is safe to run twice or at the same time a
 | `orders` | Held orders whose change window is over move to `processing`. | `releaseDueOrders` (`moveOrder`) |
 | `subscriptions` | Subscriptions `pending` for 10 minutes are started again, and `subscription_not_started` is raised for any that still are. Open `subscription_cancel_needed` exceptions retry the Stripe cancel. Open `subscription_still_running` exceptions cancel again in Stripe and resolve on success. An exception is left alone for 5 minutes after its last change and after 10 failed tries is left for staff. | `startOrderSubscriptions`, `flagStalledSubscriptions`, `cancelStoppedSubscriptions`, `recancelInStripe` |
 | `notifications` | Back-in-stock emails: sign-ups for a variant whose stock came back (marked by the inventory core) are emailed once, while the variant can be bought. A sign-up whose variant sold out again waits for the next restock. | `sendBackInStockEmails` |
-| `cleanup` | Deletes expired rate-limit rows (ours and Better Auth's), customer sessions and sign-in tokens, admin sign-in links (a day after expiry) and sessions (a week after), carts past their expiry (30 days untouched), Stripe events processed more than 90 days ago, and newsletter sign-ups whose link expired more than 30 days ago. Removes the saved priced cart (email, address) from payments that never became an order 60 days after they started. Retention periods: `RETENTION` in `cleanup.ts`. | `purgeExpiredRateLimits`, `purgeExpiredPending` |
+| `cleanup` | Deletes expired rate-limit rows (ours and Better Auth's), customer sessions and sign-in tokens, admin sign-in links (a day after expiry) and sessions (a week after), carts past their expiry (30 days untouched), Stripe events processed more than 90 days ago, newsletter sign-ups whose link expired more than 30 days ago, and uploaded photos (`media_assets`) that no product, variant or option value uses, a week after upload, from storage first and then the table. Removes the saved priced cart (email, address) from payments that never became an order 60 days after they started. Retention periods: `RETENTION` in `cleanup.ts`. | `purgeExpiredRateLimits`, `purgeExpiredPending`, `purgeUnusedMedia` |
 
 Never touched by a job: orders and their lines, payments (apart from the abandoned cart copy), refunds, the audit
 log, the status log, stock movements and the newsletter consent log.

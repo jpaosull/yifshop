@@ -15,6 +15,7 @@ import { shop } from "@/shop.config";
 import { Gallery } from "./Gallery";
 import { Price } from "./Price";
 import { ProductImage } from "./ProductImage";
+import { notSoldHere, RestrictedNotice } from "./RestrictedNotice";
 import { type PickableProduct, VariantProvider } from "./VariantContext";
 
 // A quiet notice panel (pre-order, coming soon): informational, so not announced like an error.
@@ -54,6 +55,8 @@ export function ProductView({
     .filter(Boolean);
   const comingSoon = product.availability === "coming_soon";
   const preorder = product.availability === "preorder";
+  // Alcohol, tobacco or nicotine where the shop doesn't sell it: shown, never addable.
+  const blocked = notSoldHere(market, product);
   const initial = variantById(product, variantId) ?? defaultVariant(product);
   const firstPhoto = (initial && photoIndexFor(product, selectionOf(product, initial))) ?? 0;
   const slides = (product.photos.length > 0 ? product.photos : [undefined]).map((photo, i) => ({
@@ -100,8 +103,16 @@ export function ProductView({
                 product={{ slug: product.slug, title: product.title }}
               />
             </section>
+          ) : blocked ? (
+            <section aria-label="Not available here" className="flex flex-col gap-4">
+              {product.fromPrice === null ? null : (
+                <Price price={product.fromPrice} market={market} size="lg" from={product.priceVaries} />
+              )}
+              <RestrictedNotice market={market} product={product} />
+            </section>
           ) : (
             <>
+              <RestrictedNotice market={market} product={product} />
               {preorder ? (
                 <Alert role="note" className={NOTE}>
                   <AlertTitle className="text-lg font-semibold">{preorderLabel(product.expected)}</AlertTitle>
@@ -117,7 +128,8 @@ export function ProductView({
                 open={open}
                 preorder={preorder}
                 // A pre-order can't be subscribed to (getSubscribeOffer already says so; kept here too).
-                subscribe={preorder ? null : subscribe}
+                // Nor can anything age-restricted: subscriptions renew on Stripe Billing.
+                subscribe={preorder || product.restricted ? null : subscribe}
               />
               <Separator />
               <ul className="-mt-1 flex flex-col gap-1.5 text-sm text-muted-foreground">

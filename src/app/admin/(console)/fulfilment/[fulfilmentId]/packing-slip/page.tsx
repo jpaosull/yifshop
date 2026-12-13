@@ -4,6 +4,7 @@ import { requireAdmin } from "@/lib/auth/admin/session";
 import { describeAnswers } from "@/lib/cart/personalisation";
 import { getDb } from "@/lib/db";
 import { marketForOrder } from "@/lib/email/order-confirmation";
+import { AGE_CHECK_NOTICE } from "@/lib/fulfilment/label";
 import { packingSlip } from "@/lib/fulfilment/queries";
 import { shop } from "@/shop.config";
 import { Badge, dateTime, IndexTable, Page, Section } from "../../../_components/ui";
@@ -55,6 +56,12 @@ export default async function PackingSlipPage({
                 ) : null}
               </div>
             </div>
+            {slip.ageCheck ? (
+              <p className="rounded-md border-2 border-dashed border-foreground p-2 text-center font-bold">
+                {AGE_CHECK_NOTICE}
+                {slip.ageCheck.minimumAge ? ` (${slip.ageCheck.minimumAge}+)` : ""}
+              </p>
+            ) : null}
             <div className="flex flex-col gap-0.5">
               <span className="text-xs font-medium text-muted-foreground uppercase">Ship to</span>
               {toLines.length > 0 ? (

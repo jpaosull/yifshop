@@ -22,7 +22,9 @@ import { getEffectivePrice, type OptionPair } from "@/lib/catalog";
 import { variantOptionPairs } from "@/lib/catalog/options";
 import { variantSellable } from "@/lib/catalog/sellable";
 import { CART_TTL_DAYS, MAX_CART_LINES } from "@/lib/checkout/config";
-import type { Currency, MarketKey } from "@/lib/markets";
+import { type Currency, type MarketKey, marketForKey } from "@/lib/markets";
+import type { RestrictedCategory } from "@/lib/restricted/categories";
+import { restrictedSaleCheck } from "@/lib/restricted/rules";
 import { randomToken, sha256Hex } from "@/lib/security/tokens";
 import { offers, parseIntervalKey, type SubscriptionIntervalOption } from "@/lib/subscriptions/plan";
 import { getSubscribeOffer } from "@/lib/subscriptions/settings";
@@ -132,6 +134,8 @@ export type AddLineError =
   | "out_of_stock"
   | "fields_invalid"
   | "subscription_unavailable"
+  | "restricted_here"
+  | "restricted_subscription"
   | "cart_full";
 
 export const ADD_LINE_MESSAGES: Record<AddLineError, string> = {
@@ -142,6 +146,9 @@ export const ADD_LINE_MESSAGES: Record<AddLineError, string> = {
   out_of_stock: "Sorry, that's out of stock",
   fields_invalid: "Please check the highlighted fields",
   subscription_unavailable: "That subscription option isn't available. Please choose another",
+  restricted_here: "Sorry, we can't sell that in this country",
+  restricted_subscription:
+    "Age-restricted items can't be subscribed to or bought in the same order as a subscription",
   cart_full: `Your cart is full (${MAX_CART_LINES} items). Check out or remove something first`,
 };
 
@@ -161,6 +168,8 @@ export async function addLine(db: StoreExecutor, cart: CartRow, input: AddLineIn
       productStatus: products.status,
       availability: products.availability,
       fields: products.fields,
+      restricted: products.restricted,
+      minAge: products.minAge,
       sellable: variantSellable,
       stock: productVariants.stock,
     })
@@ -181,6 +190,10 @@ export async function addLine(db: StoreExecutor, cart: CartRow, input: AddLineIn
   if (variant.availability === "coming_soon") return { ok: false, error: "not_on_sale_yet" };
   // Switched off, or on an archived option value (src/lib/catalog/sellable.ts).
   if (!variant.sellable) return { ok: false, error: "variant_unavailable" };
+  // Age-restricted: only where the shop sells the category (src/lib/restricted/rules.ts).
+  const market = marketForKey(cart.market);
+  if (!market || !restrictedSaleCheck(market, variant).ok) return { ok: false, error: "restricted_here" };
+  const isRestricted = variant.restricted !== null;
 
   const price = await getEffectivePrice(db, variant.variantId, { key: cart.market, currency: cart.currency });
   if (!price) return { ok: false, error: "not_sold_here" };
@@ -189,6 +202,8 @@ export async function addLine(db: StoreExecutor, cart: CartRow, input: AddLineIn
   if (!answers.ok) return { ok: false, error: "fields_invalid", fieldErrors: answers.fieldErrors };
 
   const subscription = input.subscription ?? null;
+  // Subscriptions renew through Stripe Billing, which doesn't take restricted goods.
+  if (subscription && isRestricted) return { ok: false, error: "restricted_subscription" };
   if (subscription && !offers(await getSubscribeOffer(db, variant.productId), subscription)) {
     return { ok: false, error: "subscription_unavailable" };
   }
@@ -202,9 +217,17 @@ export async function addLine(db: StoreExecutor, cart: CartRow, input: AddLineIn
       personalisation: cartLines.personalisation,
       subscriptionUnit: cartLines.subscriptionIntervalUnit,
       subscriptionCount: cartLines.subscriptionIntervalCount,
+      restricted: products.restricted,
     })
     .from(cartLines)
+    .innerJoin(productVariants, eq(productVariants.id, cartLines.variantId))
+    .innerJoin(products, eq(products.id, productVariants.productId))
     .where(eq(cartLines.cartId, cart.id));
+  // A restricted item and a subscription can't share an order (it would be paid with another provider).
+  const mixes = isRestricted
+    ? existing.some((l) => l.subscriptionUnit !== null)
+    : subscription !== null && existing.some((l) => l.restricted !== null);
+  if (mixes) return { ok: false, error: "restricted_subscription" };
   // Stock is checked against everything of this variant already in the cart, whatever its answers.
   const inCart = existing
     .filter((l) => l.variantId === variant.variantId)
@@ -281,6 +304,13 @@ export type CartLineView = {
   /** When a pre-order is expected, in the shop's words. */
   expected: string | null;
   productCategory: string;
+  /** Alcohol, tobacco or nicotine (src/lib/restricted); null for an ordinary product. */
+  restricted: RestrictedCategory | null;
+  /** The product's own minimum age, if it has one. */
+  minAge: number | null;
+  /** Alcohol: one unit's volume (ml) and strength (basis points of a percent), when known. */
+  volumeMl: number | null;
+  abvBp: number | null;
   title: string;
   photos: ProductPhoto[];
   /** The photo for this line: the variant's own, else its option values' (the navy one), else the first. */
@@ -313,6 +343,10 @@ export async function listLines(db: StoreExecutor, cartId: string): Promise<Cart
       availability: products.availability,
       expected: products.expected,
       productCategory: products.category,
+      restricted: products.restricted,
+      minAge: products.minAge,
+      volumeMl: productVariants.volumeMl,
+      abvBp: productVariants.abvBp,
       title: products.title,
       photos: products.photos,
       fields: products.fields,

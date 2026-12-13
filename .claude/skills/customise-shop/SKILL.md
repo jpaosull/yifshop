@@ -1,6 +1,6 @@
 ---
 name: customise-shop
-description: Change something about this Yifshop shop: its name or details, colours, font, logo, home page, markets and prices, delivery rates, tax, emails, footer links and pages, newsletter, discounts, stock, payment options, or opening checkout. Use for "change the colours", "change the name", "change delivery prices", "edit the home page", "change this text", and similar.
+description: Change something about this Yifshop shop: its name or details, colours, font, logo, home page, markets and prices, delivery rates, tax, emails, footer links and pages, newsletter, discounts, stock, payment options, age-restricted products (alcohol, tobacco, vapes), or opening checkout. Use for "change the colours", "change the name", "change delivery prices", "edit the home page", "change this text", and similar.
 ---
 
 # Change something about the shop
@@ -32,6 +32,7 @@ After any code change, run `pnpm check`. For anything visible, also run `pnpm de
 | Home page: one product or a list | `src/shop.config.ts`: `home` | `"catalogue"`, or `{ product: "<slug>" }` for a one-page shop. | code | `/ie` (or the default market) |
 | Home page copy and layout | `src/app/[market]/page.tsx` | The heading is `shop.tagline`, the line under it `shop.description`. Change the layout here; keep the database reads inside `<Suspense>`. | code | The home page |
 | Product order on the home page | `sortOrder` per product | In the seed (array order), with `pnpm product add`, or in `/admin/catalogue`. | code or admin | The home page |
+| Product photos | Live shop: admin, product page, Photos card (needs R2, `docs/deploy.md` "Photo storage"). Before launch: files in `public/products/`, listed in `src/db/seed.ts` | Upload, reorder, set alt text, save the product. Before launch, see the `add-product` skill. | admin or code | The product page and cards |
 | Products, prices, photos, sale, pre-order | See the `add-product` skill | | code or admin | |
 | Which markets | `src/shop.config.ts`: `markets` | Pick from `ie`, `uk`, `eu`, `us`, default first. Each needs prices on its variants and a delivery rate. A new country is a code change: see "Recipes" in `CLAUDE.md`. | code | `/<market>` for each |
 | Prices per market | Each variant's prices | Seed `prices`, `pnpm product add`, or the product page in `/admin/catalogue`. Each market has its own price in its own currency; nothing is converted. | code or admin | Product page in each market |
@@ -51,6 +52,7 @@ After any code change, run `pnpm check`. For anything visible, also run `pnpm de
 | Stock locations | `/admin/locations` | Add a warehouse or shop; set the default and which ones fulfil orders. | admin | `/admin/locations` |
 | Open or close checkout | `CHECKOUT_ENABLED` in the environment | `true` opens it. Unset means closed in production and open locally. Closed: visitors see an "opening soon" sign-up. | environment | Cart and checkout |
 | Turn a market on or off | `/admin/markets` | The switch per market. The UK also stays closed until `UK_VAT_REGISTERED` and `UK_VAT_NUMBER` are set (`src/lib/checkout/uk.ts`). | admin | Checkout in that market |
+| Sell alcohol, tobacco or vapes | `src/shop.config.ts`: `restricted` (`markets`, `ageGate`, `warnings`, `noDiscounts`); legal ages and minimum unit prices in `src/lib/markets.ts`; `RESTRICTED_PAYMENT_PROVIDER` and `AGE_VERIFICATION_PROVIDER` in the environment | Off everywhere by default. Switch a category on per market only once the owner confirms they are licensed there; Stripe won't take these orders, so they also need a restricted-goods provider or `offlinePayment`. Read `docs/restricted-products.md` with them first (it is not legal advice). Mark products with the `add-product` skill. | code and environment | `/admin/markets` (Age-restricted products); the age gate and a product page in that market; `pnpm launch:check` |
 | Parcel size for labels | `src/shop.config.ts`: `parcel` | Used when a variant has no weight. | code | Buying a label in `/admin/fulfilment` |
 | Limits on product options | `src/shop.config.ts`: `variantLimits` | `maxValuesPerOption` (default 100) and `maxVariantsPerProduct` (default 250). At most 3 options per product is a database rule. Adding options and values to products: the `add-product` skill. | code | Generating variants in `/admin/catalogue` |
 | Most products on the home grid | `src/shop.config.ts`: `productGridLimit` | Default 500, in shop order. Only matters for a very large catalogue. | code | The home page |

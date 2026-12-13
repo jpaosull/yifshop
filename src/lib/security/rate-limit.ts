@@ -33,6 +33,8 @@ export const RATE_LIMITS = {
   newsletterLinkPerIp: { limit: 30, windowSeconds: 10 * 60 },
   /** Waitlist unsubscribe page submissions. */
   waitlistLinkPerIp: { limit: 30, windowSeconds: 10 * 60 },
+  /** Product photo uploads per admin (a big batch is fine; a runaway script is not). */
+  adminMediaUploadPerAdmin: { limit: 120, windowSeconds: 10 * 60 },
 } as const;
 
 export async function rateLimit(db: StoreExecutor, rule: RateLimitRule): Promise<RateLimitResult> {

@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fjpaosull%2Fyifshop&project-name=my-shop&repository-name=my-shop&stores=%5B%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22resend%22%2C%22productSlug%22%3A%22resend-email%22%2C%22protocol%22%3A%22messaging%22%7D%2C%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22neon%22%2C%22productSlug%22%3A%22neon%22%2C%22protocol%22%3A%22storage%22%7D%5D&env=BETTER_AUTH_URL%2CBETTER_AUTH_SECRET%2CGUEST_TOKEN_SECRET%2CADMIN_ENCRYPTION_KEY%2CNEWSLETTER_SECRET%2CCRON_SECRET%2CSETUP_TOKEN%2CSTRIPE_SECRET_KEY%2CNEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY%2CSTRIPE_WEBHOOK_SECRET%2CEMAIL_FROM&envDescription=Secrets%20for%20the%20shop%3A%20see%20docs%2Fdeploy.md.%20Make%20each%20secret%20with%20openssl%20rand%20-base64%2032.&envLink=https%3A%2F%2Fgithub.com%2Fjpaosull%2Fyifshop%2Fblob%2Fmain%2Fdocs%2Fdeploy.md&demo-title=Yifshop&demo-description=Your%20own%20online%20shop%3A%20storefront%2C%20checkout%2C%20subscriptions%20and%20admin%2C%20on%20your%20own%20Vercel%20account.&demo-url=https%3A%2F%2Fgithub.com%2Fjpaosull%2Fyifshop&demo-image=https%3A%2F%2Fraw.githubusercontent.com%2Fjpaosull%2Fyifshop%2Fmain%2Fdocs%2Fimages%2Fstorefront.jpg"><img src="https://vercel.com/button" alt="Deploy with Vercel" height="32"></a><br>
+  <a href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fjpaosull%2Fyifshop&project-name=my-shop&repository-name=my-shop&stores=%5B%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22resend%22%2C%22productSlug%22%3A%22resend-email%22%2C%22protocol%22%3A%22messaging%22%7D%2C%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22neon%22%2C%22productSlug%22%3A%22neon%22%2C%22protocol%22%3A%22storage%22%7D%5D&env=BETTER_AUTH_URL%2CBETTER_AUTH_SECRET%2CGUEST_TOKEN_SECRET%2CADMIN_ENCRYPTION_KEY%2CNEWSLETTER_SECRET%2CCRON_SECRET%2CSETUP_TOKEN%2CSTRIPE_SECRET_KEY%2CNEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY%2CSTRIPE_WEBHOOK_SECRET%2CEMAIL_FROM%2CNEXT_PUBLIC_TURNSTILE_SITE_KEY%2CTURNSTILE_SECRET_KEY&envDescription=Secrets%20for%20the%20shop%3A%20see%20docs%2Fdeploy.md.%20Make%20each%20secret%20with%20openssl%20rand%20-base64%2032.&envLink=https%3A%2F%2Fgithub.com%2Fjpaosull%2Fyifshop%2Fblob%2Fmain%2Fdocs%2Fdeploy.md&demo-title=Yifshop&demo-description=Your%20own%20online%20shop%3A%20storefront%2C%20checkout%2C%20subscriptions%20and%20admin%2C%20on%20your%20own%20Vercel%20account.&demo-url=https%3A%2F%2Fgithub.com%2Fjpaosull%2Fyifshop&demo-image=https%3A%2F%2Fraw.githubusercontent.com%2Fjpaosull%2Fyifshop%2Fmain%2Fdocs%2Fimages%2Fstorefront.jpg"><img src="https://vercel.com/button" alt="Deploy with Vercel" height="32"></a><br>
   <sub>or <a href="docs/deploy-with-an-agent.md">copy this to your AI agent</a></sub>
 </p>
 
@@ -96,7 +96,8 @@ There's no platform fee, no fee per order and no per-seat price for your staff. 
 1. **Click Deploy with Vercel** above and sign in. Vercel copies Yifshop into your GitHub account and builds your shop from that copy.
 2. **Add the database and email** Vercel offers to create: a [Neon](https://neon.com) Postgres database and [Resend](https://resend.com) for email, each on its free plan. Fill in the secrets it asks for; [the deploy guide](docs/deploy.md) explains each one.
 3. **Open `/admin/setup` on your new site** and create the owner account. Set `SETUP_TOKEN` so nobody else can get there first.
-4. **Connect Stripe** with `pnpm stripe:setup`, then work through `pnpm launch:check` until it passes.
+4. **Turn on bot protection**: a free Cloudflare Turnstile widget for your domain, Stripe Radar's card-testing rules and Vercel's firewall ([step 5 of the guide](docs/deploy.md#5-bot-protection)).
+5. **Connect Stripe** with `pnpm stripe:setup`, then work through `pnpm launch:check` until it passes.
 
 An AI agent that can use your browser can do all of this for you: point it at [docs/deploy-with-an-agent.md](docs/deploy-with-an-agent.md), which lists every screen, what to choose and when to hand back to you.
 
@@ -140,7 +141,7 @@ The rules the code keeps are in [CLAUDE.md](CLAUDE.md), so changes stay safe wit
 - **Postgres** through Drizzle, with migrations applied on each production deploy.
 - **Stripe** for card payments and Stripe Billing for subscriptions, with every webhook processed once.
 - **Better Auth** for customer accounts; a separate sign-in with an authenticator app for staff.
-- **Secure by default**: a strict Content Security Policy, rate limits, signed links, and an audit log the database won't let anyone edit.
+- **Secure by default**: a strict Content Security Policy, Cloudflare Turnstile on every form bots target, rate limits, signed links, and an audit log the database won't let anyone edit.
 - **Tested**: hundreds of tests against a real Postgres, run with CodeQL on every push, plus a weekly dependency audit.
 
 ## Before you take real money
@@ -151,6 +152,7 @@ Yifshop gives you a working shop, not legal or tax advice. The tax code assumes 
 
 - [Features in depth](docs/features.md): sales and the EU 30-day price rule, pre-orders, coming soon, subscriptions, tax.
 - [Running the shop](docs/operations.md): fulfilment, returns, stock, purchase orders, shipping labels, scheduled jobs.
+- [Age-restricted products](docs/restricted-products.md): alcohol, tobacco and vapes, off by default; the switches, age checks and payment providers.
 - [Deploy guide](docs/deploy.md) and [deploying with an agent](docs/deploy-with-an-agent.md).
 - [Taking new versions](docs/updating.md).
 - [Contributing](CONTRIBUTING.md) and [reporting a vulnerability](SECURITY.md).

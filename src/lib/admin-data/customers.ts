@@ -15,6 +15,7 @@ import {
 } from "@/db";
 import type { MutationOutcome, MutationSpec } from "@/lib/auth/admin/mutations";
 import { newsletterDataForEmail } from "@/lib/newsletter/service";
+import { eraseBirthDates } from "@/lib/restricted/erase";
 import { likeTerm, UserError } from "./form";
 
 const PAGE_SIZE = 50;
@@ -96,6 +97,8 @@ export async function exportCustomer({ tx, input }: Ctx<typeof exportCustomerSpe
       totalMinor: orders.totalMinor,
       shippingAddress: orders.shippingAddress,
       placedAt: orders.placedAt,
+      birthDate: orders.birthDate,
+      ageDeclaredAt: orders.ageDeclaredAt,
     })
     .from(orders)
     .where(eq(orders.customerId, input.customerId));
@@ -179,10 +182,15 @@ export async function deleteCustomer({
     .delete(waitlist)
     .where(eq(sql`lower(${waitlist.email})`, c.email.toLowerCase()))
     .returning({ id: waitlist.id });
+  const birthDatesErased = await eraseBirthDates(tx, input.customerId);
   await tx.delete(customers).where(eq(customers.id, input.customerId));
   return {
     target: { type: "customer", id: input.customerId },
-    before: { ordersDetached: orderCount, waitlistDeleted: waitlistDeleted.length },
+    before: {
+      ordersDetached: orderCount,
+      waitlistDeleted: waitlistDeleted.length,
+      ...(birthDatesErased > 0 ? { birthDatesErased } : {}),
+    },
     result: undefined,
   };
 }

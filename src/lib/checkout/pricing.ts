@@ -6,8 +6,9 @@ import { type StoreExecutor, shippingRates } from "@/db";
 import { type CartRow, listLines } from "@/lib/cart/cart";
 import { personalisationStillValid } from "@/lib/cart/personalisation";
 import { getEffectivePrices } from "@/lib/catalog";
-import type { MarketKey } from "@/lib/markets";
+import { type MarketKey, marketForKey } from "@/lib/markets";
 import { isCurrency } from "@/lib/money";
+import { alcoholMinimumPriceMinor, restrictedSaleCheck } from "@/lib/restricted/rules";
 import { offers, subscribePriceMinor } from "@/lib/subscriptions/plan";
 import { getSubscribeOffers } from "@/lib/subscriptions/settings";
 import { euCrossBorderSales } from "@/lib/tax/eu-oss";
@@ -22,7 +23,10 @@ export type LineProblem = {
     | "not_sold_here"
     | "out_of_stock"
     | "personalisation_invalid"
-    | "subscription_unavailable";
+    | "subscription_unavailable"
+    | "restricted_here"
+    | "restricted_subscription"
+    | "below_minimum_price";
 };
 
 export const LINE_PROBLEM_MESSAGES: Record<LineProblem["reason"], string> = {
@@ -32,6 +36,10 @@ export const LINE_PROBLEM_MESSAGES: Record<LineProblem["reason"], string> = {
   out_of_stock: "We don't have that many in stock. Please lower the quantity or remove it",
   personalisation_invalid: "The details need changing. Please remove it and add it again",
   subscription_unavailable: "This subscription is no longer offered. Please remove it and choose again",
+  restricted_here: "We can't sell this in this country. Please remove it",
+  restricted_subscription:
+    "Age-restricted items can't be bought with a subscription. Please remove one of them",
+  below_minimum_price: "This can't be sold at this price here. Please remove it",
 };
 
 export type PriceCartOptions = {
@@ -89,6 +97,8 @@ export async function priceCart(
 ): Promise<PriceCartResult> {
   const now = opts.now ?? new Date();
   const market = cart.market as MarketKey;
+  const marketInfo = marketForKey(market);
+  if (!marketInfo) throw new Error(`Unknown market ${market}`);
   if (!isCurrency(cart.currency)) throw new Error(`Cart currency ${cart.currency} unsupported`);
   const currency = cart.currency;
 
@@ -113,6 +123,8 @@ export async function priceCart(
   const wantedByVariant = new Map<string, number>();
   for (const r of rows)
     wantedByVariant.set(r.variantId, (wantedByVariant.get(r.variantId) ?? 0) + r.quantity);
+  // Restricted goods are paid through another provider, and subscriptions renew on Stripe Billing: never both.
+  const mixesRestricted = rows.some((r) => r.restricted) && rows.some((r) => r.subscription);
   for (const r of rows) {
     // Switched off or on an archived option value: not sold any more (src/lib/catalog/sellable.ts).
     if (r.productStatus !== "live" || !r.sellable) {
@@ -123,9 +135,25 @@ export async function priceCart(
       problems.push({ lineId: r.id, reason: "not_on_sale_yet" });
       continue;
     }
+    // Age-restricted: re-checked here on every pricing, whatever the cart page showed.
+    const sale = restrictedSaleCheck(marketInfo, r);
+    if (!sale.ok) {
+      problems.push({ lineId: r.id, reason: "restricted_here" });
+      continue;
+    }
+    if (r.restricted && mixesRestricted) {
+      problems.push({ lineId: r.id, reason: "restricted_subscription" });
+      continue;
+    }
     const price = priceOf.get(r.variantId);
     if (!price) {
       problems.push({ lineId: r.id, reason: "not_sold_here" });
+      continue;
+    }
+    // Minimum unit pricing (Ireland): the admin refuses such prices, and this catches any that got through.
+    const floor = alcoholMinimumPriceMinor(market, r);
+    if (floor !== null && price.amountMinor < floor) {
+      problems.push({ lineId: r.id, reason: "below_minimum_price" });
       continue;
     }
     if (r.stock !== null && (wantedByVariant.get(r.variantId) ?? 0) > r.stock) {
@@ -150,6 +178,8 @@ export async function priceCart(
       variantTitle: r.variantTitle,
       variantOptions: r.variantOptions,
       productCategory: r.productCategory,
+      restricted: r.restricted,
+      minimumAge: sale.minimumAge,
       quantity: r.quantity,
       // A subscriber's first delivery is the effective price (sale included) less the subscribe & save %;
       // renewals are the regular price less that % (a sale applies to the first delivery only).

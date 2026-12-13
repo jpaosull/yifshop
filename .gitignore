@@ -43,3 +43,6 @@ next-env.d.ts
 # local tooling
 !.env.example
 .claude/settings.local.json
+
+# uploaded photos in development (the local media driver)
+/public/uploads

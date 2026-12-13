@@ -5,6 +5,7 @@ export * from "./tables/auth";
 export * from "./tables/catalog";
 export * from "./tables/fulfilment";
 export * from "./tables/inventory";
+export * from "./tables/media";
 export * from "./tables/newsletter";
 export * from "./tables/ops";
 export * from "./tables/orders";

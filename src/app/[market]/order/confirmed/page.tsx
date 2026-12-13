@@ -20,6 +20,8 @@ import { formatMoney, money } from "@/lib/money";
 import { lookupConfirmation } from "@/lib/orders/confirmation";
 import { formatTimestamp } from "@/lib/orders/format";
 import { getPaymentGateway, type PaymentGateway, paymentsConfigured } from "@/lib/payments";
+import { lookupRestrictedConfirmation } from "@/lib/payments/restricted/checkout";
+import { getRestrictedPaymentProvider } from "@/lib/payments/restricted/registry";
 
 // Rendered per request (see the layout beside it): this page is allowed to block a navigation.
 export const instant = false;
@@ -48,10 +50,19 @@ export default async function OrderConfirmedPage({
   const secret = typeof sp.payment_intent_client_secret === "string" ? sp.payment_intent_client_secret : "";
   let gateway: PaymentGateway | null = null;
   if (paymentsConfigured()) gateway = getPaymentGateway();
+  // A restricted-goods payment comes back as ?payment=<id>&token=... (src/lib/payments/restricted).
+  const restrictedPayment = typeof sp.payment === "string" ? sp.payment : "";
+  const restrictedToken = typeof sp.token === "string" ? sp.token : "";
   const result =
-    pi && secret
-      ? await lookupConfirmation({ db: getDb(), gateway }, pi, secret)
-      : { state: "not_found" as const };
+    restrictedPayment && restrictedToken
+      ? await lookupRestrictedConfirmation(
+          { db: getDb(), gateway, provider: getRestrictedPaymentProvider() },
+          restrictedPayment,
+          restrictedToken,
+        )
+      : pi && secret
+        ? await lookupConfirmation({ db: getDb(), gateway }, pi, secret)
+        : { state: "not_found" as const };
 
   if (result.state !== "confirmed") {
     const failed = result.state === "failed";

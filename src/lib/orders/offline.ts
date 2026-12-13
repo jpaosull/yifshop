@@ -17,6 +17,7 @@ import { type PrepareError, prepareCheckout } from "@/lib/checkout/start-payment
 import { orderConfirmationEmail, orderLink } from "@/lib/email/order-confirmation";
 import { sendOrderEmail } from "@/lib/email/send";
 import { type NewsletterConfirmation, sendNewsletterConfirmation } from "@/lib/newsletter";
+import type { AgeAnswer } from "@/lib/restricted/checkout";
 import { shop } from "@/shop.config";
 import { issueGuestAccessToken } from "./access";
 import { insertOrderFromSnapshot } from "./create-from-payment";
@@ -36,7 +37,7 @@ export async function placeOfflineOrder(
     sendEmail?: (m: OutboundEmail) => Promise<void>;
     baseUrl?: string;
   },
-  args: { cart: CartRow; details: CheckoutDetails },
+  args: { cart: CartRow; details: CheckoutDetails; age?: AgeAnswer | null },
 ): Promise<OfflineOrderResult> {
   const now = deps.now ?? new Date();
   const prepared = await prepareCheckout({ db: deps.db, now }, args);

@@ -29,6 +29,8 @@ const REDACT = new Set([
   "refreshToken",
   "idToken",
   "password",
+  // A date of birth given at checkout for age-restricted items: kept on the order only, erasable there.
+  "birthDate",
 ]);
 
 function redact(value: unknown): unknown {

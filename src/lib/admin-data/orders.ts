@@ -29,7 +29,9 @@ import {
   type OrderStatus,
   moveOrder as recordMove,
 } from "@/lib/orders/status";
-import { type PaymentGateway, PaymentGatewayError } from "@/lib/payments/gateway";
+import { type PaymentGateway, PaymentGatewayError, type RefundInfo } from "@/lib/payments/gateway";
+import { getRestrictedPaymentProvider } from "@/lib/payments/restricted/registry";
+import { providerPaymentId, type RestrictedPaymentProvider } from "@/lib/payments/restricted/types";
 import { cancelStoppedSubscriptions } from "@/lib/subscriptions/core";
 import { likeTerm, UserError, zMinor, zOptUuid, zText, zUuid } from "./form";
 
@@ -134,6 +136,10 @@ export async function getOrderAdmin(db: StoreExecutor, id: string) {
       trackingUrl: orders.trackingUrl,
       shippedAt: orders.shippedAt,
       placedAt: orders.placedAt,
+      birthDate: orders.birthDate,
+      ageDeclaredAt: orders.ageDeclaredAt,
+      minimumAge: orders.minimumAge,
+      checks: orders.checks,
     })
     .from(orders)
     .where(eq(orders.id, id))
@@ -185,7 +191,7 @@ export function orderActionsFor(status: OrderStatus) {
     /** Send everything still to send (one shipment per stock location). */
     ship: status === "processing" || status === "partially_shipped",
     deliver: status === "shipped",
-    cancel: ["awaiting_payment", "paid", "held", "processing"].includes(status),
+    cancel: ["awaiting_payment", "paid", "awaiting_checks", "held", "processing"].includes(status),
     markException: canTransition(status, "exception"),
     /** A flagged order goes back to where it was once the problem is sorted. */
     resume: status === "exception",
@@ -591,7 +597,12 @@ export type RefundSent =
  * order are updated here. A Stripe failure is put on the exceptions queue.
  */
 export async function sendRefund(
-  deps: { db: StoreDb; gateway: PaymentGateway | null },
+  deps: {
+    db: StoreDb;
+    gateway: PaymentGateway | null;
+    /** The restricted-goods provider; left out, the configured one (src/lib/payments/restricted). */
+    restricted?: RestrictedPaymentProvider | null;
+  },
   intent: RefundIntent,
 ): Promise<RefundSent> {
   const { db } = deps;
@@ -635,22 +646,33 @@ export async function sendRefund(
     return { sent: false, reason: "offline" };
   }
   // A card payment always has its Stripe reference. Without one (or without Stripe) nothing was sent, so
-  // this is a definite failure instead of marking the books refunded.
-  const gateway = deps.gateway;
+  // this is a definite failure instead of marking the books refunded. A restricted-goods payment is refunded
+  // by the provider that took it (its reference is stored as "<provider>:<id>").
   const piId = intent.stripePaymentIntentId;
-  if (!gateway || !piId) {
-    const message = !gateway ? "Stripe isn't set up" : "This payment has no Stripe reference";
-    console.error("Refund failed", intent.orderId, message);
-    return refundFailed(db, intent, message);
+  let refund: ((p: { amountMinor: number; idempotencyKey: string }) => Promise<RefundInfo>) | null = null;
+  let missing: string;
+  const metadata = { orderId: intent.orderId, refundId: intent.refundId };
+  if (intent.provider === "stripe") {
+    const gateway = deps.gateway;
+    missing = !gateway ? "Stripe isn't set up" : "This payment has no Stripe reference";
+    if (gateway && piId) refund = (p) => gateway.refund({ paymentIntentId: piId, ...p, metadata });
+  } else {
+    const provider = deps.restricted !== undefined ? deps.restricted : getRestrictedPaymentProvider();
+    const id = providerPaymentId(intent.provider, piId);
+    missing =
+      provider?.name !== intent.provider
+        ? `The payment provider "${intent.provider}" isn't set up`
+        : "This payment has no provider reference";
+    if (provider?.name === intent.provider && id)
+      refund = (p) => provider.refund({ paymentId: id, ...p, metadata });
+  }
+  if (!refund) {
+    console.error("Refund failed", intent.orderId, missing);
+    return refundFailed(db, intent, missing);
   }
   let stripeRefundId: string;
   try {
-    const r = await gateway.refund({
-      paymentIntentId: piId,
-      amountMinor: intent.amountMinor,
-      idempotencyKey: intent.idempotencyKey,
-      metadata: { orderId: intent.orderId, refundId: intent.refundId },
-    });
+    const r = await refund({ amountMinor: intent.amountMinor, idempotencyKey: intent.idempotencyKey });
     stripeRefundId = r.id;
   } catch (err) {
     const message = err instanceof Error ? err.message : "error";

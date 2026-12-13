@@ -12,6 +12,7 @@ import { config } from "dotenv";
 import { FIXED_FX_RATES, FX_RATE_SOURCE } from "../src/lib/checkout/fx";
 import { CRON_SECRET_MIN_LENGTH } from "../src/lib/jobs/auth";
 import { MARKETS } from "../src/lib/markets";
+import { restrictedLaunchFindings } from "../src/lib/restricted/launch";
 import { env } from "../src/lib/security/env";
 import { shop } from "../src/shop.config";
 import { requiredFromEnvExample } from "./lib";
@@ -121,6 +122,27 @@ if (isSet("CRON_SECRET") && (env.cronSecret() ?? "").length < CRON_SECRET_MIN_LE
     "Make a new one with: openssl rand -base64 32, and set it in the host's secret store.",
   );
 }
+// Cloudflare's published always-pass test keys: fine for previews, never for the live shop.
+const TURNSTILE_TEST_SITE_KEYS = [
+  "1x00000000000000000000AA",
+  "2x00000000000000000000AB",
+  "3x00000000000000000000FF",
+];
+const TURNSTILE_TEST_SECRETS = [
+  "1x0000000000000000000000000000000AA",
+  "2x0000000000000000000000000000000AA",
+  "3x0000000000000000000000000000000AA",
+];
+if (
+  TURNSTILE_TEST_SITE_KEYS.includes(env.turnstileSiteKey() ?? "") ||
+  TURNSTILE_TEST_SECRETS.includes(env.turnstileSecret() ?? "")
+) {
+  add(
+    "fail",
+    "Turnstile uses Cloudflare's test keys, so the bot check lets everything through.",
+    "Create a Turnstile widget for your domain in the Cloudflare dashboard and set its keys (docs/deploy.md, Bot protection).",
+  );
+}
 if (isSet("BETTER_AUTH_URL") && !/^https:\/\/(?!localhost)/.test(env.baseUrl())) {
   add("fail", `BETTER_AUTH_URL is ${env.baseUrl()}.`, "It must be the public https address of the shop.");
 }
@@ -190,6 +212,26 @@ if (!isSet("EMAIL_FROM") || /localhost/.test(env.emailFrom())) {
     "EMAIL_FROM is not set to an address on a verified domain.",
     'Set it like "My Shop <orders@myshop.example>".',
   );
+}
+
+// --- Photo uploads ---------------------------------------------------------------------------------------
+if (!env.r2()) {
+  const problems = env.r2Problems();
+  add(
+    "warn",
+    problems.length > 0
+      ? `Photo storage (R2) is not usable: ${problems.join("; ")}.`
+      : "Photo storage (R2) is not set up, so the admin can't upload photos (only add them by URL).",
+    "Create a Cloudflare R2 bucket and set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET and R2_PUBLIC_URL (docs/deploy.md, Photo storage).",
+  );
+}
+
+// --- Age-restricted products (docs/restricted-products.md) ------------------------------------------------
+for (const f of restrictedLaunchFindings({
+  paymentProvider: env.restrictedPaymentProvider(),
+  ageVerificationProvider: env.ageVerificationProvider(),
+})) {
+  add(f.level, f.what, f.fix);
 }
 
 // --- Opening the shop ------------------------------------------------------------------------------------

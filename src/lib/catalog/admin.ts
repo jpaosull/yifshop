@@ -36,6 +36,7 @@ import { marketsWhereOrderable, productWaitlistCounts } from "@/lib/checkout/wai
 import { setAvailable, stopTracking } from "@/lib/inventory";
 import { DEFAULT_MARKET, MARKET_KEYS, MARKETS, type MarketKey } from "@/lib/markets";
 import { divRound } from "@/lib/money";
+import { assertAlcoholPricesAllowed } from "@/lib/restricted/admin";
 import { AVAILABILITIES, MAX_EXPECTED_LENGTH } from "./availability";
 import {
   checkOptionRules,
@@ -184,6 +185,17 @@ export const photoSchema = z.object({
   alt: z.string().max(300),
 });
 
+/** Most photos a product can have. */
+export const MAX_PRODUCT_PHOTOS = 20;
+
+/**
+ * A photo saved from the admin: it must say what it shows (alt text, read by screen readers and search
+ * engines). The import (`pnpm product add`) and the seed use photoSchema, where alt may still be empty.
+ */
+export const describedPhotoSchema = photoSchema.extend({
+  alt: z.string().trim().min(1, "Describe each photo (alt text)").max(300),
+});
+
 export const fieldSchema = z
   .object({
     key: z
@@ -242,7 +254,14 @@ export const updateProductSpec = {
     title: zText(200),
     summary: z.string().trim().max(200),
     description: z.string().trim().max(5000),
-    photos: zJson(z.array(photoSchema).max(20)),
+    photos: zJson(
+      z
+        .array(describedPhotoSchema)
+        .max(MAX_PRODUCT_PHOTOS, `Up to ${MAX_PRODUCT_PHOTOS} photos`)
+        .refine((ps) => new Set(ps.map((p) => p.src)).size === ps.length, {
+          error: "The same photo is in the list twice",
+        }),
+    ),
     fields: zJson(fieldsSchema),
     searchText: z.string().trim().max(1000),
     status: z.enum(["draft", "live"]),
@@ -776,6 +795,8 @@ export async function setVariantPrices({
         });
     }
   }
+  // Minimum unit pricing for alcohol (src/lib/restricted/admin.ts): refused, and rolled back, if too low.
+  await assertAlcoholPricesAllowed(tx, { variantIds: [input.variantId] });
   await recordPriceHistory(tx, changed, admin, now);
   return { target: { type: "variant_prices", id: input.variantId }, before, after, result: undefined };
 }
@@ -891,6 +912,7 @@ export async function putProductOnSale({
       `Nothing to put on sale: give the variants a price in ${MARKETS_BY_KEY[input.market].name} first`,
     );
   }
+  await assertAlcoholPricesAllowed(tx, { productId: input.productId });
   await recordPriceHistory(tx, changed, admin, now);
   return {
     target: { type: "product", id: input.productId },

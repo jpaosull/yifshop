@@ -40,7 +40,8 @@ export type DiscountRejection =
   | "wrong_currency"
   | "below_minimum"
   | "used_up"
-  | "already_used";
+  | "already_used"
+  | "excluded_items";
 
 export type DiscountResult =
   { ok: true; amountOffMinor: number; freeShipping: boolean } | { ok: false; reason: DiscountRejection };
@@ -55,6 +56,7 @@ export const DISCOUNT_MESSAGES: Record<DiscountRejection | "unknown", string> = 
   below_minimum: "Your order is below the minimum for that code",
   used_up: "That code has been fully used",
   already_used: "You've already used that code",
+  excluded_items: "That code can't be used on the items in your cart",
 };
 
 /** Normalise what a customer typed: codes are stored upper-case. */

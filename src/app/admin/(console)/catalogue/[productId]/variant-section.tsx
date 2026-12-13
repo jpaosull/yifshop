@@ -35,6 +35,7 @@ import { Badge, dateTime, Section } from "../../_components/ui";
 import { saveVariantAction, setVariantPricesAction } from "../actions";
 import { OptionSelect } from "../option-select";
 import { addVariantAction } from "../variant-actions";
+import { PhotoChoice } from "./photo-choice";
 
 export type VariantData = NonNullable<Awaited<ReturnType<typeof getProductAdmin>>>["variants"][number];
 /** An option with its values that can be chosen (not archived). */
@@ -160,18 +161,13 @@ export function VariantSection({
           <input type="hidden" name="title" value="" />
         )}
         <Field>
-          <FieldLabel htmlFor={`image-${id}`}>Photo</FieldLabel>
-          <OptionSelect
-            id={`image-${id}`}
+          <FieldLabel id={`image-${id}`}>Photo</FieldLabel>
+          <PhotoChoice
+            labelledBy={`image-${id}`}
             name="imageSrc"
             defaultValue={v?.imageSrc ?? ""}
-            options={[
-              {
-                value: "",
-                label: options.length > 0 ? "From its option values" : "The product's first photo",
-              },
-              ...photos.map((p, i) => ({ value: p.src, label: p.alt || `Photo ${i + 1}` })),
-            ]}
+            photos={photos}
+            noneLabel={options.length > 0 ? "From its option values" : "The product's first photo"}
           />
           <FieldDescription>Shown when a customer picks this variant.</FieldDescription>
         </Field>

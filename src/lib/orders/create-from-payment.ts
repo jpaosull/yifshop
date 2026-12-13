@@ -19,6 +19,7 @@ import {
   type StoreTx,
   taxLines,
 } from "@/db";
+import type { AgeVerificationProvider } from "@/lib/age-verification/types";
 import type { AuditActor } from "@/lib/audit";
 import { writeAudit } from "@/lib/audit";
 import type { EmailSender } from "@/lib/auth/email";
@@ -36,8 +37,10 @@ import {
   sendNewsletterConfirmation,
 } from "@/lib/newsletter";
 import type { IntentInfo, PaymentGateway } from "@/lib/payments/gateway";
+import type { RestrictedPaymentProvider } from "@/lib/payments/restricted/types";
 import { recordSubscriptionsForOrder, type SubscribedLine } from "@/lib/subscriptions/core";
 import { issueGuestAccessToken } from "./access";
+import { holdForChecks, initialChecks } from "./checks";
 import { moveOrder, nextOrderNumber } from "./status";
 
 export type FulfilOutcome =
@@ -58,6 +61,10 @@ export type FulfilDeps = {
   baseUrl?: string;
   /** Stripe, to start the order's subscriptions once it exists. */
   gateway?: PaymentGateway | null;
+  /** The restricted-goods payment provider, for refunds after a failed check. Left out: the configured one. */
+  restricted?: RestrictedPaymentProvider | null;
+  /** The age-verification provider. Left out: the configured one (src/lib/age-verification). */
+  ageVerification?: AgeVerificationProvider | null;
 };
 
 type IntentForOrder = Pick<
@@ -165,6 +172,8 @@ export async function startFulfilment(
   now: Date,
   opts: { hold?: boolean; reason?: string } = {},
 ) {
+  // Checks still to pass (an age verification): the order waits for them in awaiting_checks.
+  if (await holdForChecks(tx, orderId, actor)) return;
   // Subscription renewals skip the hold: nobody placed them just now, so there is nothing to fix in a hurry.
   if (HOLD_MINUTES > 0 && opts.hold !== false) {
     await moveOrder(tx, orderId, "paid", "held", actor, `Hold for ${HOLD_MINUTES} minutes for changes`, {
@@ -227,6 +236,11 @@ export async function insertOrderFromSnapshot(
       taxRegion: snap.shippingAddress.region ?? null,
       sellerVatNumber: q.market === "GB" ? ukVatNumber() : null,
       taxScheme: q.taxScheme ?? null,
+      // Age-restricted items: what the customer declared, and the checks the order must pass.
+      birthDate: snap.age?.birthDate ?? null,
+      ageDeclaredAt: snap.age ? new Date(snap.age.declaredAt) : null,
+      minimumAge: snap.age?.minimumAge ?? null,
+      checks: initialChecks(snap, opts.now),
       placedAt: opts.now,
     })
     .returning({ id: orders.id });
@@ -264,6 +278,8 @@ export async function insertOrderFromSnapshot(
         variantOptions: l.variantOptions,
         preorder: l.preorder,
         expected: l.expected,
+        restricted: l.restricted,
+        minAge: l.minimumAge,
         subscriptionIntervalUnit: l.subscription?.unit ?? null,
         subscriptionIntervalCount: l.subscription?.count ?? null,
       })

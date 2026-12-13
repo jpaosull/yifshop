@@ -58,6 +58,12 @@ export const productStatus = pgEnum("product_status", ["draft", "live"]);
 export const productAvailability = pgEnum("product_availability", ["available", "preorder", "coming_soon"]);
 export type ProductAvailability = (typeof productAvailability.enumValues)[number];
 
+/**
+ * Age-restricted categories (src/lib/restricted): sold only in markets where the shop has switched the
+ * category on, to buyers old enough, and paid with the restricted-goods provider rather than Stripe.
+ */
+export const restrictedCategory = pgEnum("restricted_category", ["alcohol", "tobacco", "nicotine"]);
+
 /** A product picture: a path under /public (e.g. /products/mug.jpg) or a full https URL. */
 export type ProductPhoto = { src: string; alt: string };
 
@@ -105,6 +111,13 @@ export const products = pgTable(
     expected: text("expected"),
     /** Decides the tax rate (src/lib/tax/rates.ts PRODUCT_TAX_CATEGORY). Unknown categories are standard-rated. */
     category: text("category").notNull().default("general"),
+    /** Alcohol, tobacco or nicotine (vapes, e-liquids, pouches); null for an ordinary product. */
+    restricted: restrictedCategory("restricted"),
+    /**
+     * The youngest a buyer may be, set on the product itself. It raises the market's age for the restricted
+     * category (never lowers it), and age-limits a product that has no category. Null: no age of its own.
+     */
+    minAge: smallint("min_age"),
     /** Order on the home page, lowest first. */
     sortOrder: integer("sort_order").notNull().default(0),
     /**
@@ -120,6 +133,7 @@ export const products = pgTable(
   (t) => [
     index("products_status_idx").on(t.status),
     index("products_category_idx").on(t.category),
+    check("products_min_age_range", sql`${t.minAge} IS NULL OR ${t.minAge} BETWEEN 1 AND 99`),
     index("products_search_idx").using(
       "gin",
       sql`to_tsvector('simple', ${t.title} || ' ' || ${t.description} || ' ' || ${t.searchText})`,
@@ -183,6 +197,10 @@ export const productVariants = pgTable(
     reorderQuantity: integer("reorder_quantity"),
     /** Weight of one unit, packed, in grams: for shipping labels. Null: not known (the default parcel is used). */
     weightGrams: integer("weight_grams"),
+    /** Alcohol: one unit's volume in ml, for its alcohol content (minimum unit pricing). Null: not known. */
+    volumeMl: integer("volume_ml"),
+    /** Alcohol: strength (ABV) in basis points of a percent: 40% is 4000, 12.5% is 1250. Null: not known. */
+    abvBp: integer("abv_bp"),
     position: integer("position").notNull().default(0),
     active: boolean("active").notNull().default(true),
     createdAt: timestamp("created_at", tz).notNull().defaultNow(),
@@ -206,6 +224,8 @@ export const productVariants = pgTable(
       sql`${t.reorderPoint} IS NULL OR ${t.reorderPoint} >= 0`,
     ),
     check("product_variants_weight_positive", sql`${t.weightGrams} IS NULL OR ${t.weightGrams} > 0`),
+    check("product_variants_volume_positive", sql`${t.volumeMl} IS NULL OR ${t.volumeMl} > 0`),
+    check("product_variants_abv_range", sql`${t.abvBp} IS NULL OR ${t.abvBp} BETWEEN 0 AND 10000`),
     check(
       "product_variants_reorder_quantity_positive",
       sql`${t.reorderQuantity} IS NULL OR ${t.reorderQuantity} > 0`,

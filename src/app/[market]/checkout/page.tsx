@@ -19,12 +19,13 @@ import { latestOrderAddress } from "@/lib/checkout/cart-details";
 import { HOLD_MINUTES } from "@/lib/checkout/config";
 import { DISCOUNT_MESSAGES } from "@/lib/checkout/discounts";
 import { priceCart } from "@/lib/checkout/pricing";
-import { hasPreorder, hasSubscription } from "@/lib/checkout/quote";
+import { hasPreorder, hasRestricted, hasSubscription, orderMinimumAge } from "@/lib/checkout/quote";
 import { UK_OVER_LIMIT_MESSAGE, ukConsignmentAllowed, ukVatNumber } from "@/lib/checkout/uk";
 import { getDb } from "@/lib/db";
 import { EU_COUNTRY_NAMES, type EuCountry, getMarket, marketPath } from "@/lib/markets";
 import { formatMoney, money } from "@/lib/money";
 import { paymentsConfigured } from "@/lib/payments";
+import { getRestrictedPaymentProvider } from "@/lib/payments/restricted/registry";
 import { env } from "@/lib/security/env";
 import { renewalPhrase } from "@/lib/subscriptions/plan";
 import { cn } from "@/lib/utils";
@@ -99,6 +100,9 @@ export default async function CheckoutPage({ params }: PageProps<"/[market]/chec
     .map((c): [string, string] => [c, COUNTRY_NAMES[c as EuCountry] ?? c])
     .sort((a, b) => a[1].localeCompare(b[1]));
   const ukBlocked = q.market === "GB" && !ukConsignmentAllowed(q);
+  // Age-restricted items: the date of birth step, and never Stripe (src/lib/payments/restricted).
+  const minimumAge = orderMinimumAge(q);
+  const restricted = hasRestricted(q);
 
   const count = q.lines.reduce((n, l) => n + l.quantity, 0);
   const subscriber = hasSubscription(q) ? Boolean((await getCurrentCustomer())?.emailVerified) : false;
@@ -247,6 +251,9 @@ export default async function CheckoutPage({ params }: PageProps<"/[market]/chec
             offlineLabel={shop.offlinePayment.enabled ? shop.offlinePayment.label : null}
             holdMinutes={HOLD_MINUTES}
             turnstileSiteKey={env.turnstileSiteKey()}
+            dateOrder={m.dateOrder}
+            ageCheck={minimumAge === null ? null : { minimumAge }}
+            restrictedPayment={restricted ? { provider: getRestrictedPaymentProvider() !== null } : null}
           />
         </div>
         <aside aria-labelledby="checkout-summary" className="hidden lg:sticky lg:top-6 lg:block">

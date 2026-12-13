@@ -4,8 +4,10 @@
 // Inclusive markets (IE, EU, GB): shelf prices contain VAT. total = subtotal - discount + shipping, and the
 // VAT inside it is reported per line. Exclusive markets (US): tax is added on top.
 import { z } from "zod";
-import { MARKET_KEYS, type MarketKey } from "@/lib/markets";
+import { MARKET_KEYS, type MarketKey, marketForKey } from "@/lib/markets";
 import { allocate, type Currency, money } from "@/lib/money";
+import { RESTRICTED_CATEGORIES } from "@/lib/restricted/categories";
+import { discountExcluded } from "@/lib/restricted/rules";
 import { getTaxCalculator, type TaxableLine, taxCategoryFor } from "@/lib/tax";
 import { type DiscountDef, type DiscountRejection, evaluateDiscount } from "./discounts";
 
@@ -37,6 +39,10 @@ export const quoteLineSchema = z.object({
   /** The same as option names and values, kept on the order line. Quotes made before options: []. */
   variantOptions: z.array(z.object({ name: z.string(), value: z.string() })).default([]),
   productCategory: z.string(),
+  /** Alcohol, tobacco or nicotine (src/lib/restricted): paid with the restricted-goods provider. */
+  restricted: z.enum(RESTRICTED_CATEGORIES).nullable().default(null),
+  /** The youngest the buyer may be for this line in this market; null when anyone may buy it. */
+  minimumAge: int.min(1).max(99).nullable().default(null),
   quantity: int.min(1),
   /** What one unit costs: the sale price while a sale is on (src/lib/catalog/pricing.ts). */
   unitPriceMinor: nonNeg,
@@ -137,7 +143,12 @@ export type PricedLineInput = Pick<
   | "preorder"
   | "expected"
 > &
-  Partial<Pick<QuoteLine, "subscription" | "unitPriceBeforeSubscribeMinor" | "variantOptions">>;
+  Partial<
+    Pick<
+      QuoteLine,
+      "subscription" | "unitPriceBeforeSubscribeMinor" | "variantOptions" | "restricted" | "minimumAge"
+    >
+  >;
 
 /** True when anything in the order is a subscription (needs a signed-in, verified customer and a card). */
 export function hasSubscription(quote: Pick<Quote, "lines">): boolean {
@@ -174,6 +185,17 @@ export function orderSaleSavings(
       lineSaleSavingMinor(l.compareAtMinor, l.unitPriceMinor, l.quantity, l.unitPriceBeforeSubscribeMinor),
     0,
   );
+}
+
+/** True when anything in the order is alcohol, tobacco or nicotine (paid with the restricted provider). */
+export function hasRestricted(quote: Pick<Quote, "lines">): boolean {
+  return quote.lines.some((l) => l.restricted);
+}
+
+/** The youngest the buyer may be for the whole order (the highest line minimum), or null when anyone may. */
+export function orderMinimumAge(quote: Pick<Quote, "lines">): number | null {
+  const ages = quote.lines.map((l) => l.minimumAge).filter((a): a is number => a !== null);
+  return ages.length > 0 ? Math.max(...ages) : null;
 }
 
 /** True when anything in the order was bought as a pre-order. */
@@ -215,6 +237,15 @@ export async function buildQuote(input: QuoteInput): Promise<QuoteResult> {
   for (const s of lineSubtotals) if (!Number.isSafeInteger(s)) throw new Error("Line total overflow");
   const subtotalMinor = lineSubtotals.reduce((a, b) => a + b, 0);
   const saleSavingsMinor = orderSaleSavings(input.lines);
+  // Lines a discount code may touch. Left out: categories the shop excludes (shop.config.ts), and alcohol
+  // where minimum unit pricing applies (a discount could take it under the floor).
+  const mup = marketForKey(market)?.restricted.alcoholMinimumPrice ?? null;
+  const discountable = input.lines.map((l) => {
+    const category = l.restricted ?? null;
+    return !discountExcluded(category) && !(category === "alcohol" && mup);
+  });
+  const discountWeights = lineSubtotals.map((s, i) => (discountable[i] ? s : 0));
+  const discountableMinor = discountWeights.reduce((a, b) => a + b, 0);
 
   // Discount on merchandise, spread over lines by value so per-line tax stays exact.
   let discountMinor = 0;
@@ -222,13 +253,16 @@ export async function buildQuote(input: QuoteInput): Promise<QuoteResult> {
   let discountRejected: DiscountRejection | null = null;
   let discount: Quote["discount"] = null;
   if (input.discount) {
-    const r = evaluateDiscount(input.discount.def, {
-      market,
-      currency,
-      subtotalMinor,
-      now: input.now,
-      customerRedemptions: input.discount.customerRedemptions,
-    });
+    const r =
+      discountableMinor === 0 && input.discount.def.kind !== "free_shipping"
+        ? ({ ok: false, reason: "excluded_items" } as const)
+        : evaluateDiscount(input.discount.def, {
+            market,
+            currency,
+            subtotalMinor: discountableMinor,
+            now: input.now,
+            customerRedemptions: input.discount.customerRedemptions,
+          });
     if (r.ok) {
       discountMinor = r.amountOffMinor;
       freeShipping = r.freeShipping;
@@ -237,7 +271,10 @@ export async function buildQuote(input: QuoteInput): Promise<QuoteResult> {
       discountRejected = r.reason;
     }
   }
-  const lineDiscounts = allocate(money(discountMinor, currency), lineSubtotals).map((m) => m.amountMinor);
+  const lineDiscounts =
+    discountMinor === 0
+      ? lineSubtotals.map(() => 0)
+      : allocate(money(discountMinor, currency), discountWeights).map((m) => m.amountMinor);
   const merchandiseMinor = subtotalMinor - discountMinor;
 
   let shippingMinor = 0;
@@ -275,6 +312,8 @@ export async function buildQuote(input: QuoteInput): Promise<QuoteResult> {
     return {
       ...l,
       subscription: l.subscription ?? null,
+      restricted: l.restricted ?? null,
+      minimumAge: l.minimumAge ?? null,
       unitPriceBeforeSubscribeMinor: l.unitPriceBeforeSubscribeMinor ?? null,
       variantOptions: l.variantOptions ?? [],
       lineSubtotalMinor: lineSubtotals[i]!,

@@ -1,6 +1,6 @@
 # Features in depth
 
-How sales, pre-orders, coming-soon products, subscriptions and the tax rules work. Running the shop day to day (fulfilment, returns, stock, purchase orders, scheduled jobs) is in [operations.md](operations.md).
+How sales, pre-orders, coming-soon products, subscriptions, age-restricted products and the tax rules work. Running the shop day to day (fulfilment, returns, stock, purchase orders, scheduled jobs) is in [operations.md](operations.md).
 
 ## Sales
 
@@ -49,9 +49,13 @@ Any product can offer **Subscribe & save**: switch it on in the admin on the pro
 - A cart can mix one-off items and subscriptions. With a subscription in it the customer must be signed in with a verified email; the first delivery is paid at checkout and the card is saved for renewals.
 - Subscribers skip the next delivery, pause, resume or cancel from their account. Owner and staff can pause, resume or cancel under Subscriptions in the admin; support can see them.
 - **The price is fixed** for the life of a subscription, at the regular price less the subscribe & save % when it starts: a sale price applies to the first delivery only (the product page, cart and checkout then say what later deliveries cost), and later price changes or sales don't reach existing subscribers. **Discount codes** apply to the first order only.
-- Pre-order and coming-soon products can't be subscribed to.
+- Pre-order, coming-soon and age-restricted products can't be subscribed to.
 - Cancelling or fully refunding a subscription's first order cancels the subscription too (in Stripe as well; anything Stripe refuses shows in the exceptions queue).
 - How it works, and what to set up in Stripe: [docs/operations.md](operations.md#subscriptions).
+
+## Age-restricted products
+
+Alcohol, tobacco and vapes can be sold, off in every market until `restricted` in `src/shop.config.ts` switches a category on where you are licensed. Products get a category (and, for alcohol, volume and strength); the shop adds an entry age gate, a date of birth and declaration at checkout, minimum unit pricing where a market has it (Ireland), "check ID on delivery" on parcels, and an optional age-verification provider. Stripe never takes these orders: they go to a restricted-goods payment provider or offline payment. Everything, including the legal caveats: [restricted-products.md](restricted-products.md).
 
 ## Tax and money notes
 

@@ -16,6 +16,13 @@ import { type AuditActor, writeAudit } from "@/lib/audit";
 import type { MutationOutcome, MutationSpec } from "@/lib/auth/admin/mutations";
 import { InventoryError, MAX_STOCK } from "@/lib/inventory";
 import { DEFAULT_MARKET, MARKET_KEYS, MARKETS, type MarketKey, SHOP_MARKET_KEYS } from "@/lib/markets";
+import {
+  setProductRestriction,
+  setProductRestrictionSpec,
+  setVariantAlcohol,
+  setVariantAlcoholSpec,
+} from "@/lib/restricted/admin";
+import { MIN_AGE_CEILING, MIN_AGE_FLOOR, RESTRICTED_CATEGORIES } from "@/lib/restricted/categories";
 import { HttpError, validate } from "@/lib/security/validation";
 import { intervalKey } from "@/lib/subscriptions/plan";
 import {
@@ -138,6 +145,9 @@ const variantSchema = z.strictObject({
   stock: z.number().int().min(0).max(MAX_STOCK).nullable().optional(),
   weightGrams: z.number().int().min(1).max(1_000_000).nullable().optional(),
   active: z.boolean().optional(),
+  /** Alcohol: one unit's volume in ml and its strength in % ABV (src/lib/restricted). */
+  volumeMl: z.number().int().min(1).max(100_000).nullable().optional(),
+  abv: z.number().min(0).max(100).nullable().optional(),
 });
 
 const subscribeSchema = z.strictObject({
@@ -163,6 +173,10 @@ export const productFileSchema = z
     searchText: z.string().optional(),
     sortOrder: z.number().int().min(0).max(9999).optional(),
     subscribe: subscribeSchema.nullable().optional(),
+    /** Age-restricted: "alcohol", "tobacco" or "nicotine" (src/lib/restricted); null for an ordinary product. */
+    restricted: z.enum(RESTRICTED_CATEGORIES).nullable().optional(),
+    /** The product's own minimum age (it can only raise the market's age). */
+    minimumAge: z.number().int().min(MIN_AGE_FLOOR).max(MIN_AGE_CEILING).nullable().optional(),
     /** Size, Colour: at most 3. Left out: the product keeps the options it has (or has none). */
     options: z.array(optionSchema).max(MAX_OPTIONS).optional(),
     variants: z.array(variantSchema).max(MAX_VARIANTS_PER_PRODUCT).default([]),
@@ -681,6 +695,7 @@ export async function importProduct(
         ? await syncOptions(tx, actor, productId, data.options, data.variants, sameSku)
         : await placeholderValues(tx, actor, productId, data.variants, sameSku);
       const variants: ProductImportReport["variants"] = [];
+      const savedIds: string[] = [];
       for (const [position, v] of data.variants.entries()) {
         const sku = v.sku.trim().toUpperCase();
         const before = sameSku.find((r) => r.sku === sku);
@@ -721,6 +736,7 @@ export async function importProduct(
           setVariantPrices,
         );
         variants.push({ sku, created: !before });
+        savedIds.push(variantId);
       }
       try {
         await checkOptionRules(tx);
@@ -789,6 +805,40 @@ export async function importProduct(
             saveSubscriptionSettings,
           );
         }
+      }
+
+      // After subscribe & save, which must be off for a restricted product.
+      if (data.restricted !== undefined || data.minimumAge !== undefined) {
+        await apply(
+          tx,
+          actor,
+          "restricted",
+          setProductRestrictionSpec,
+          {
+            productId,
+            restricted: (data.restricted === undefined ? row.restricted : data.restricted) ?? "",
+            minAge: str(data.minimumAge === undefined ? row.minAge : data.minimumAge),
+          },
+          setProductRestriction,
+        );
+      }
+      for (const [i, v] of data.variants.entries()) {
+        if (v.volumeMl === undefined && v.abv === undefined) continue;
+        const before = sameSku.find((r) => r.sku === variants[i]?.sku);
+        const abvBp =
+          v.abv === undefined ? (before?.abvBp ?? null) : v.abv === null ? null : Math.round(v.abv * 100);
+        await apply(
+          tx,
+          actor,
+          `alcohol of ${variants[i]?.sku}`,
+          setVariantAlcoholSpec,
+          {
+            variantId: savedIds[i] ?? "",
+            volumeMl: str(v.volumeMl === undefined ? before?.volumeMl : v.volumeMl),
+            abv: abvBp === null ? "" : String(abvBp / 100),
+          },
+          setVariantAlcohol,
+        );
       }
 
       const all = await tx

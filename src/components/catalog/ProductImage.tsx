@@ -2,9 +2,19 @@ import Image from "next/image";
 import type { ProductPhoto } from "@/db";
 
 /**
- * One product photo, filling its parent (which must be `relative` and have a size). Files under /public go
- * through next/image; photos on another host are shown as they are (allow the host in CSP_IMG_ORIGINS).
- * With no photo, a quiet panel with the product's initial.
+ * The public address of uploaded photos (R2_PUBLIC_URL), put in at build time by next.config.ts, which also
+ * lets next/image fetch from it. Empty when photos aren't stored on R2.
+ */
+const MEDIA_BASE = process.env.MEDIA_PUBLIC_BASE ?? "";
+
+/** True for a src next/image may resize: a file under /public (or a local upload) or a photo on R2. */
+const optimisable = (src: string) =>
+  src.startsWith("/") || (MEDIA_BASE !== "" && src.startsWith(`${MEDIA_BASE}/`));
+
+/**
+ * One product photo, filling its parent (which must be `relative` and have a size). Files under /public and
+ * photos uploaded to R2 go through next/image (resized per screen); photos on another host are shown as they
+ * are (allow the host in CSP_IMG_ORIGINS). With no photo, a quiet panel with the product's initial.
  */
 export function ProductImage({
   photo,
@@ -29,7 +39,7 @@ export function ProductImage({
       </span>
     );
   }
-  if (photo.src.startsWith("/")) {
+  if (optimisable(photo.src)) {
     return (
       <Image
         src={photo.src}

@@ -47,6 +47,8 @@ export const paymentsJob: JobDefinition = {
       .where(
         and(
           isNull(payments.orderId),
+          // Stripe's own: a restricted-goods provider's payments are followed up by its own return and webhook.
+          eq(payments.provider, "stripe"),
           isNotNull(payments.stripePaymentIntentId),
           inArray(payments.status, [...OPEN_STATUSES]),
           lte(payments.createdAt, new Date(now.getTime() - SETTLE_MINUTES * 60_000)),

@@ -39,7 +39,9 @@ import {
   shipShipmentSpec,
 } from "@/lib/fulfilment/admin";
 import { issueGuestAccessToken } from "@/lib/orders/access";
+import { decideCheckMutation, decideCheckSpec, settleCheckDecision } from "@/lib/orders/checks";
 import { getPaymentGateway, paymentsConfigured } from "@/lib/payments";
+import { getRestrictedPaymentProvider } from "@/lib/payments/restricted/registry";
 import type { ActionState } from "@/lib/security/validation";
 import { cancelStoppedSubscriptions } from "@/lib/subscriptions/core";
 
@@ -118,6 +120,24 @@ async function send(intent: RefundIntent): Promise<string> {
 const refundRun = adminAction(refundOrderSpec, recordRefundIntent, send);
 // A refund whose last attempt timed out goes again with the same idempotency key.
 const retryRefundRun = adminAction(retryRefundSpec, retryRefund, send);
+
+// A check decided by staff: recorded (and on failure the order cancelled) first; refunds go after the commit.
+const decideCheckRun = adminAction(decideCheckSpec, decideCheckMutation, async (r, { input }) => {
+  await settleCheckDecision(
+    {
+      db: getDb(),
+      gateway: paymentsConfigured() ? getPaymentGateway() : null,
+      restricted: getRestrictedPaymentProvider(),
+    },
+    r,
+  );
+  if (input.outcome === "passed")
+    return r.status === "released" ? "Check passed: the order moves on" : "Check passed";
+  return "Check failed: the order is cancelled, its stock released and the payment refunded";
+});
+export async function decideCheckAction(prev: S, form: FormData): Promise<S> {
+  return decideCheckRun(prev, form);
+}
 
 export async function cancelOrderAction(prev: S, form: FormData): Promise<S> {
   return cancelRun(prev, form);

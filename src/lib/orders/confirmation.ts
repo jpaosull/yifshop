@@ -98,7 +98,7 @@ export async function lookupConfirmation(
 }
 
 /** Only call after the caller proved access (here: the PaymentIntent client secret). */
-async function loadAuthorisedOrder(db: StoreDb, orderId: string): Promise<ConfirmedOrder | null> {
+export async function loadAuthorisedOrder(db: StoreDb, orderId: string): Promise<ConfirmedOrder | null> {
   const [o] = await db
     .select({
       number: orders.number,

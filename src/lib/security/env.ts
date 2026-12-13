@@ -2,10 +2,21 @@
 // Optional integrations (Google, Apple, Resend, Turnstile) return null when unset so the app still builds
 // and runs locally; production-only requirements throw on first use, never at import time.
 import { createHash } from "node:crypto";
+import { chooseMediaDriver, mediaPublicOrigin, r2ConfigFrom, r2Problems } from "@/lib/media/config";
 import { shop } from "@/shop.config";
 import { resolveDatabaseUrl } from "./database-url";
 
 const isProd = () => process.env.NODE_ENV === "production";
+
+/** The photo storage settings (R2_*), as read here and nowhere else. */
+const r2Vars = () => ({
+  R2_ACCOUNT_ID: optional("R2_ACCOUNT_ID"),
+  R2_ACCESS_KEY_ID: optional("R2_ACCESS_KEY_ID"),
+  R2_SECRET_ACCESS_KEY: optional("R2_SECRET_ACCESS_KEY"),
+  R2_BUCKET: optional("R2_BUCKET"),
+  R2_PUBLIC_URL: optional("R2_PUBLIC_URL"),
+  R2_ENDPOINT: optional("R2_ENDPOINT"),
+});
 
 function optional(name: string): string | null {
   const v = process.env[name];
@@ -85,6 +96,17 @@ export const env = {
   /** The label provider's API key (a test key locally). */
   shippingLabelApiKey: () => optional("SHIPPING_LABEL_API_KEY"),
   /**
+   * The second payment provider for carts with alcohol, tobacco or nicotine products, which never go to
+   * Stripe (src/lib/payments/restricted): "none" (default: no online payment for them), "fake" (tests and
+   * local trials; refused in production), or a real adapter's name once one is added.
+   */
+  restrictedPaymentProvider: () => (optional("RESTRICTED_PAYMENT_PROVIDER") ?? "none").trim().toLowerCase(),
+  /**
+   * Age verification for orders with restricted items (src/lib/age-verification): "none" (default: orders go
+   * ahead on the checkout date of birth and declaration), "fake" (refused in production), or a real adapter.
+   */
+  ageVerificationProvider: () => (optional("AGE_VERIFICATION_PROVIDER") ?? "none").trim().toLowerCase(),
+  /**
    * Optional secret for the first-run setup page (/admin/setup). When set, creating the first owner needs it,
    * so a fresh deployment on a public address can't be claimed by whoever finds it first. Recommended in
    * production until setup is done; it does nothing once an admin exists.
@@ -112,6 +134,26 @@ export const env = {
    * localhost in development (src/lib/jobs/auth.ts).
    */
   cronSecret: () => optional("CRON_SECRET"),
+  /**
+   * Cloudflare R2 for uploaded product photos (src/lib/media), through its S3-compatible API: R2_ACCOUNT_ID,
+   * R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET and R2_PUBLIC_URL (the bucket's public custom domain or
+   * r2.dev address). R2_ENDPOINT replaces the account id for another S3-compatible store. Null unless complete.
+   */
+  r2: () => r2ConfigFrom(r2Vars(), !isProd()),
+  /** What is wrong with partly set R2 settings (for the launch check); empty when unset or complete. */
+  r2Problems: () => r2Problems(r2Vars(), !isProd()),
+  /** Where uploaded photos go: "r2", "local" (public/uploads, development only) or "none". */
+  mediaDriver: () => chooseMediaDriver({ r2: r2ConfigFrom(r2Vars(), !isProd()), isProd: isProd() }),
+  /**
+   * Origins images may load from (CSP img-src): CSP_IMG_ORIGINS plus the R2 public origin when it is set. Raw
+   * values; src/lib/security/csp.ts splitOrigins checks them.
+   */
+  cspImgOrigins: () =>
+    [optional("CSP_IMG_ORIGINS"), mediaPublicOrigin(optional("R2_PUBLIC_URL"), !isProd())]
+      .filter(Boolean)
+      .join(" "),
+  /** Origins fetch/XHR may reach (CSP connect-src), from CSP_CONNECT_ORIGINS. */
+  cspConnectOrigins: () => optional("CSP_CONNECT_ORIGINS") ?? "",
   /** Passkey relying party id: the bare host, e.g. example.com. */
   passkeyRpId: () => new URL(requiredInProd("BETTER_AUTH_URL", "http://localhost:3000")).hostname,
 };

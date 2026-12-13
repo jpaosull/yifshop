@@ -12,6 +12,8 @@ import { carts, type PostalAddress, payments, type StoreDb } from "@/db";
 import { type CartRow, saveCheckoutDetails } from "@/lib/cart/cart";
 import type { PaymentGateway } from "@/lib/payments/gateway";
 import { PaymentGatewayError } from "@/lib/payments/gateway";
+import { shopToday } from "@/lib/restricted/age";
+import { type AgeAnswer, checkAgeAnswer, declarationText } from "@/lib/restricted/checkout";
 import { sha256Hex } from "@/lib/security/tokens";
 import { ensureStripeCustomer } from "@/lib/subscriptions/core";
 import { shop } from "@/shop.config";
@@ -19,7 +21,7 @@ import { MIN_CHARGE_MINOR } from "./config";
 import { type CheckoutDetails, toPostalAddress } from "./details";
 import { DISCOUNT_MESSAGES } from "./discounts";
 import { type LineProblem, priceCart } from "./pricing";
-import { hasSubscription, type Quote, quoteSchema } from "./quote";
+import { hasRestricted, hasSubscription, orderMinimumAge, type Quote, quoteSchema } from "./quote";
 
 export const SIGN_IN_TO_SUBSCRIBE_MESSAGE =
   "Please sign in to subscribe: subscriptions are managed from your account, and your email needs to be confirmed";
@@ -45,6 +47,18 @@ export const snapshotSchema = z.object({
   quote: quoteSchema,
   /** Ticked the newsletter box at checkout. Recorded as consent only when the order is made. */
   newsletter: z.boolean().optional(),
+  /**
+   * Age-restricted items (src/lib/restricted): the date of birth given, when the declaration was ticked and
+   * its wording, and the minimum age it was checked against. Absent when nothing in the order has an age.
+   */
+  age: z
+    .object({
+      birthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      declaredAt: z.string(),
+      declaration: z.string(),
+      minimumAge: z.number().int().min(1).max(99),
+    })
+    .optional(),
 });
 export type CheckoutSnapshot = z.infer<typeof snapshotSchema>;
 
@@ -67,9 +81,11 @@ export type StartPaymentResult =
         | "gateway"
         | "uk_over_limit"
         | "sign_in_to_subscribe"
-        | "subscription_card_only";
+        | "subscription_card_only"
+        | "restricted_payment";
       message: string;
     }
+  | { ok: false; error: "age"; message: string; fieldErrors: Record<string, string[]> }
   | { ok: false; error: "lines"; message: string; problems: LineProblem[] }
   | { ok: false; error: "discount"; message: string }
   | { ok: false; error: "shipping_method"; message: string };
@@ -90,6 +106,8 @@ export async function prepareCheckout(
     details: CheckoutDetails;
     /** The signed-in customer, if any (from the session). Needed to subscribe. */
     customer?: { id: string; emailVerified: boolean } | null;
+    /** The restricted-items step: date of birth and declaration. Needed when anything has an age. */
+    age?: AgeAnswer | null;
   },
 ): Promise<{ ok: true; snapshot: CheckoutSnapshot; quote: Quote } | PrepareError> {
   const { db } = deps;
@@ -150,6 +168,23 @@ export async function prepareCheckout(
     return { ok: false, error: "uk_over_limit", message: UK_OVER_LIMIT_MESSAGE };
   }
 
+  // Age-restricted items: a date of birth old enough for the oldest limit in the order, and the declaration.
+  let age: CheckoutSnapshot["age"];
+  const minimumAge = orderMinimumAge(quote);
+  if (minimumAge !== null) {
+    const now = deps.now ?? new Date();
+    const checked = checkAgeAnswer(args.age, minimumAge, shopToday(now));
+    if (!checked.ok) {
+      return { ok: false, error: "age", message: checked.message, fieldErrors: checked.fieldErrors };
+    }
+    age = {
+      birthDate: checked.birthDate,
+      declaredAt: now.toISOString(),
+      declaration: declarationText(minimumAge),
+      minimumAge,
+    };
+  }
+
   // Subscriptions are managed (and renewed) from an account: the buyer must be signed in with a verified
   // email. A cart started as a guest becomes the account's.
   let customerId = cart.customerId;
@@ -175,19 +210,34 @@ export async function prepareCheckout(
     shippingAddress: shippingAddress as CheckoutSnapshot["shippingAddress"],
     quote,
     newsletter: details.newsletter,
+    ...(age ? { age } : {}),
   };
   return { ok: true, snapshot, quote };
 }
 
+/** Why a cart with restricted items is refused on the card (Stripe) path. */
+export const RESTRICTED_CARD_MESSAGE =
+  "Some items in your cart can't be paid for by card here. Please choose another way to pay";
+
 export async function startPayment(
   deps: { db: StoreDb; gateway: PaymentGateway; now?: Date },
-  args: { cart: CartRow; details: CheckoutDetails; customer?: { id: string; emailVerified: boolean } | null },
+  args: {
+    cart: CartRow;
+    details: CheckoutDetails;
+    customer?: { id: string; emailVerified: boolean } | null;
+    age?: AgeAnswer | null;
+  },
 ): Promise<StartPaymentResult> {
   const { db, gateway } = deps;
   const { cart } = args;
   const prepared = await prepareCheckout(deps, args);
   if (!prepared.ok) return prepared;
   const { snapshot, quote } = prepared;
+  // Alcohol, tobacco and nicotine never go to Stripe: the whole order is paid with the restricted-goods
+  // provider (src/lib/payments/restricted) or offline.
+  if (hasRestricted(quote)) {
+    return { ok: false, error: "restricted_payment", message: RESTRICTED_CARD_MESSAGE };
+  }
   // A subscription: charge as the customer's Stripe Customer and save the card for renewals.
   let billing: { customerId: string; setupFutureUsage: "off_session" } | null = null;
   if (hasSubscription(quote) && snapshot.customerId) {
