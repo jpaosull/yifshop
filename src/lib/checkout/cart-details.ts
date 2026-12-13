@@ -12,7 +12,7 @@ import { checkoutDetailsSchema } from "./details";
 import { DISCOUNT_MESSAGES, normaliseCode } from "./discounts";
 import { checkField, type RuleField } from "./field-rules";
 import { describeDiscount } from "./free-delivery";
-import { LINE_PROBLEM_MESSAGES, listShippingOptions, priceCart } from "./pricing";
+import { lineProblemMessage, listShippingOptions, priceCart } from "./pricing";
 
 // ---------- Discount code ----------
 
@@ -48,7 +48,7 @@ export async function setCartDiscount(
   const priced = await priceCart(db, cart, { discountCode: code, now });
   if (!priced.ok) {
     const problem = priced.reason === "lines" ? priced.problems[0] : undefined;
-    if (problem) return { ok: false, message: LINE_PROBLEM_MESSAGES[problem.reason] };
+    if (problem) return { ok: false, message: lineProblemMessage(problem) };
     return {
       ok: false,
       message: priced.reason === "empty" ? "Your cart is empty" : "We can't deliver here yet",

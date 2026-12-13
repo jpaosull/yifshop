@@ -17,7 +17,7 @@ export type CspOptions = {
   mode: CspMode;
   nonce?: string;
   isDev: boolean;
-  /** Extra origins for images (R2 public bucket, image CDN), from CSP_IMG_ORIGINS. */
+  /** Extra origins for images: CSP_IMG_ORIGINS and the R2 public origin (env.cspImgOrigins). */
   imgOrigins?: string[];
   /** Extra origins for fetch/XHR, from CSP_CONNECT_ORIGINS. */
   connectOrigins?: string[];

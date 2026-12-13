@@ -5,7 +5,9 @@
 import { eq } from "drizzle-orm";
 import { customers, orders, type StoreExecutor } from "@/db";
 import { writeAudit } from "@/lib/audit";
+import { healthAnswersForExport } from "@/lib/medicines/erase";
 import { newsletterDataForEmail } from "@/lib/newsletter/service";
+import { eraseOrderPersonalData } from "@/lib/orders/erasure";
 
 function requireId(customerId: string): void {
   if (!customerId) throw new Error("customerId is required");
@@ -42,12 +44,17 @@ export async function exportAccountData(db: StoreExecutor, customerId: string) {
       currency: orders.currency,
       totalMinor: orders.totalMinor,
       placedAt: orders.placedAt,
+      // Age-restricted items: what was given at checkout.
+      birthDate: orders.birthDate,
+      ageDeclaredAt: orders.ageDeclaredAt,
     })
     .from(orders)
     .where(eq(orders.customerId, customerId));
   // Newsletter consent is held by address: the account's own address only.
   const newsletter = profile ? await newsletterDataForEmail(db, profile.email) : null;
-  return { profile, orders: orderRows, newsletter };
+  // Medicines: the health questions answered at checkout, and the answers.
+  const healthAnswers = await healthAnswersForExport(db, customerId);
+  return { profile, orders: orderRows, newsletter, ...(healthAnswers.length ? { healthAnswers } : {}) };
 }
 
 /**
@@ -58,6 +65,7 @@ export async function deleteAccount(db: StoreExecutor, customerId: string): Prom
   requireId(customerId);
   // One transaction: the account can't be deleted without its audit row, or the row written without the delete.
   await db.transaction(async (tx) => {
+    await eraseOrderPersonalData(tx, { customerId });
     await tx.delete(customers).where(eq(customers.id, customerId));
     await writeAudit(tx, {
       actor: { type: "customer", id: customerId },

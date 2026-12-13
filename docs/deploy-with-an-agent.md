@@ -30,7 +30,7 @@ Add **Neon** (Postgres) and **Resend** (email), each on the **free plan**. Pick 
 
 ## 4. Enter the environment variables
 
-The form asks for the secrets. For each of `BETTER_AUTH_SECRET`, `GUEST_TOKEN_SECRET`, `ADMIN_ENCRYPTION_KEY`, `NEWSLETTER_SECRET` and `CRON_SECRET`, generate a different random value locally (`openssl rand -base64 32`) and paste it. **Never write a secret in chat, a file or a report.** Set `BETTER_AUTH_URL` to the chosen domain with `https://`, `EMAIL_FROM` to `Shop name <orders@domain>`, the Stripe keys to what the person gives you (test keys are fine at this point), and `STRIPE_WEBHOOK_SECRET` to the placeholder `whsec_pending`.
+The form asks for the secrets. For each of `BETTER_AUTH_SECRET`, `GUEST_TOKEN_SECRET`, `ADMIN_ENCRYPTION_KEY`, `NEWSLETTER_SECRET` and `CRON_SECRET`, generate a different random value locally (`openssl rand -base64 32`) and paste it. **Never write a secret in chat, a file or a report.** Set `BETTER_AUTH_URL` to the chosen domain with `https://`, `EMAIL_FROM` to `Shop name <orders@domain>`, the Stripe keys to what the person gives you (test keys are fine at this point), and `STRIPE_WEBHOOK_SECRET` to the placeholder `whsec_pending`. For `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` enter Cloudflare's always-pass test keys from `.env.example` for now; step 8b replaces them.
 
 ## 5. Deploy, and retry if a store wasn't ready
 
@@ -39,7 +39,7 @@ Click Deploy and wait two to four minutes.
 - **Success**: go on.
 - **"One or more integration resources failed to provision"**: a store was still being set up. Nothing needs fixing. Wait 60 to 120 seconds, check Storage lists Neon and Resend, then Deployments, the menu (...) on the failed one, Redeploy. If it fails again wait three to five minutes and retry. After three failures, stop and tell the person the message and time.
 - **A build error in the log**: do not redeploy in a loop. Give the person the last 30 lines.
-- **Cron jobs**: once the deployment is up, Settings, Cron Jobs should list five jobs (`/api/internal/cron/...`). They run with `CRON_SECRET`, which Vercel sends itself; if the list is empty or a manual run answers 401 or 503, `CRON_SECRET` is missing from Production: add it and redeploy. The free Hobby plan runs them once a day, which is expected.
+- **Cron jobs**: once the deployment is up, Settings, Cron Jobs should list six jobs (`/api/internal/cron/...`). They run with `CRON_SECRET`, which Vercel sends itself; if the list is empty or a manual run answers 401 or 503, `CRON_SECRET` is missing from Production: add it and redeploy. The free Hobby plan runs them once a day, which is expected.
 - The build applies migrations by itself. A line "no database URL found. Skipping" means Neon is not connected to Production: connect it in Storage and redeploy.
 
 ## 6. Domain and email
@@ -60,9 +60,13 @@ STRIPE_SECRET_KEY=sk_live_... pnpm stripe:setup --url https://<domain> --live
 
 It prints `STRIPE_WEBHOOK_SECRET=whsec_...` once. Put it in Vercel (never in chat) and redeploy. Never run it against a live key without `--live` and the person's yes.
 
+## 8b. Bot protection (hand over for Cloudflare)
+
+Follow [deploy.md](deploy.md) step 5. **Hand over** for signing in to Cloudflare: the person creates the Turnstile widget (hostnames: the domain and the `*.vercel.app` address, mode Managed) and enters the two keys in Vercel for Production themselves, or gives them to you to enter there (never in chat). Keep the test keys on Preview. Redeploy. In Stripe, Radar, Rules, show the person the CVC and postcode rules and let them switch them on. In Vercel, Firewall, add the bypass rule for `/api/webhooks/` and `/api/internal/cron/` first, then set Bot Protection to Log; tell the person to move it to Challenge after a day and to check Stripe's webhook deliveries afterwards. Do not put Cloudflare's proxy in front of the site.
+
 ## 9. First owner
 
-Open `https://<domain>/admin/setup` (with `?token=<SETUP_TOKEN>` if one was set; the person pastes it, never put it in chat) straight after the first deploy: a new shop belongs to whoever finishes setup first. Let the person type their name and email, open the sign-in link from their inbox, and scan the authenticator QR code themselves. The terminal route (`pnpm admin create-owner`, [deploy.md](deploy.md) step 6) is the fallback.
+Open `https://<domain>/admin/setup` (with `?token=<SETUP_TOKEN>` if one was set; the person pastes it, never put it in chat) straight after the first deploy: a new shop belongs to whoever finishes setup first. Let the person type their name and email, open the sign-in link from their inbox, and scan the authenticator QR code themselves. The terminal route (`pnpm admin create-owner`, [deploy.md](deploy.md) step 7) is the fallback.
 
 ## 10. Launch check
 

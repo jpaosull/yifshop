@@ -9,14 +9,14 @@ This takes a clone of the shop to a live site on Vercel, with a Neon Postgres da
 The **Deploy with Vercel** button in the README copies the template (`jpaosull/yifshop`) into your GitHub account and deploys that copy. If you already have your own copy with changes, use the same link with `jpaosull%2Fyifshop` replaced by your `owner%2Frepo`:
 
 ```markdown
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fjpaosull%2Fyifshop&project-name=my-shop&repository-name=my-shop&stores=%5B%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22resend%22%2C%22productSlug%22%3A%22resend-email%22%2C%22protocol%22%3A%22messaging%22%7D%2C%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22neon%22%2C%22productSlug%22%3A%22neon%22%2C%22protocol%22%3A%22storage%22%7D%5D&env=BETTER_AUTH_URL%2CBETTER_AUTH_SECRET%2CGUEST_TOKEN_SECRET%2CADMIN_ENCRYPTION_KEY%2CNEWSLETTER_SECRET%2CCRON_SECRET%2CSTRIPE_SECRET_KEY%2CNEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY%2CSTRIPE_WEBHOOK_SECRET%2CEMAIL_FROM&envDescription=Secrets%20for%20the%20shop%3A%20see%20docs%2Fdeploy.md.%20Make%20each%20secret%20with%20openssl%20rand%20-base64%2032.&envLink=https%3A%2F%2Fgithub.com%2Fjpaosull%2Fyifshop%2Fblob%2Fmain%2Fdocs%2Fdeploy.md&demo-title=Yifshop&demo-description=A%20small%20online%20shop%20with%20its%20own%20checkout%2C%20tax%2C%20orders%20and%20admin.&demo-url=https%3A%2F%2Fgithub.com%2Fjpaosull%2Fyifshop&demo-image=https%3A%2F%2Fraw.githubusercontent.com%2Fjpaosull%2Fyifshop%2Fmain%2Fdocs%2Fimages%2Fstorefront.jpg)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fjpaosull%2Fyifshop&project-name=my-shop&repository-name=my-shop&stores=%5B%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22resend%22%2C%22productSlug%22%3A%22resend-email%22%2C%22protocol%22%3A%22messaging%22%7D%2C%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22neon%22%2C%22productSlug%22%3A%22neon%22%2C%22protocol%22%3A%22storage%22%7D%5D&env=BETTER_AUTH_URL%2CBETTER_AUTH_SECRET%2CGUEST_TOKEN_SECRET%2CADMIN_ENCRYPTION_KEY%2CNEWSLETTER_SECRET%2CCRON_SECRET%2CSETUP_TOKEN%2CSTRIPE_SECRET_KEY%2CNEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY%2CSTRIPE_WEBHOOK_SECRET%2CEMAIL_FROM%2CNEXT_PUBLIC_TURNSTILE_SITE_KEY%2CTURNSTILE_SECRET_KEY&envDescription=Secrets%20for%20the%20shop%3A%20see%20docs%2Fdeploy.md.%20Make%20each%20secret%20with%20openssl%20rand%20-base64%2032.&envLink=https%3A%2F%2Fgithub.com%2Fjpaosull%2Fyifshop%2Fblob%2Fmain%2Fdocs%2Fdeploy.md&demo-title=Yifshop&demo-description=Your%20own%20online%20shop%3A%20storefront%2C%20checkout%2C%20subscriptions%20and%20admin%2C%20on%20your%20own%20Vercel%20account.&demo-url=https%3A%2F%2Fgithub.com%2Fjpaosull%2Fyifshop&demo-image=https%3A%2F%2Fraw.githubusercontent.com%2Fjpaosull%2Fyifshop%2Fmain%2Fdocs%2Fimages%2Fstorefront.jpg)
 ```
 
 It copies the repository into your GitHub, creates a Neon database and a Resend account on their free plans (the `stores` parameter), and asks for the secrets in the `env` parameter. The build then applies the database migrations by itself (`vercel.json`). Things to know:
 
-- Enter a placeholder for `STRIPE_WEBHOOK_SECRET` (for example `whsec_pending`) and replace it in step 5. `pnpm launch:check` fails until it is real.
-- Start with Stripe **test** keys if you like; step 5 swaps in live ones.
-- `demo-image` points at `docs/images/storefront.jpg`: add that image or drop the parameter.
+- Enter a placeholder for `STRIPE_WEBHOOK_SECRET` (for example `whsec_pending`) and replace it in step 6. `pnpm launch:check` fails until it is real.
+- Start with Stripe **test** keys if you like; step 6 swaps in live ones.
+- No Turnstile keys yet? Enter Cloudflare's always-pass test keys (in `.env.example`) and replace them in step 5. `pnpm launch:check` fails until they are real.
 - The button is untested until it has been used once with a real repository.
 
 If you would rather click through by hand, do steps 1 to 4 yourself.
@@ -47,10 +47,13 @@ Every value marked REQUIRED in [.env.example](../.env.example), in Vercel under 
 | `BETTER_AUTH_URL` | The public address, `https://myshop.example`, no trailing slash |
 | `BETTER_AUTH_SECRET`, `GUEST_TOKEN_SECRET`, `ADMIN_ENCRYPTION_KEY`, `NEWSLETTER_SECRET` | Four different values, each from `openssl rand -base64 32`. Never reuse or lose them: changing `NEWSLETTER_SECRET` breaks unsubscribe links already sent |
 | `CRON_SECRET` | A fifth value from `openssl rand -base64 32` (16 characters at least). Vercel Cron sends it with every scheduled job; without it the job routes refuse every call. See [Scheduled jobs](#scheduled-jobs) |
-| `SETUP_TOKEN` | Recommended: one more value from `openssl rand -base64 32`. `/admin/setup` (step 6) then asks for it, so only you can create the first owner |
-| `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` | Step 5. The publishable key is read at build time: redeploy after changing it |
+| `SETUP_TOKEN` | Recommended: one more value from `openssl rand -base64 32`. `/admin/setup` (step 7) then asks for it, so only you can create the first owner |
+| `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` | Step 6. The publishable key is read at build time: redeploy after changing it |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Step 3 |
-| `CHECKOUT_ENABLED` | `true` on launch day (step 7) |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Step 5. Without them checkout, sign-in and sign-up forms refuse everything in production |
+| `CHECKOUT_ENABLED` | `true` on launch day (step 8) |
+
+Optional: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_URL` for photo uploads in the admin, see [Photo storage](#photo-storage-cloudflare-r2).
 
 ## 3. Email (Resend)
 
@@ -64,7 +67,33 @@ The shop sends through **Resend** (`RESEND_API_KEY`, `EMAIL_FROM`). Without a ke
 
 Vercel project, Settings, Domains: add `myshop.example`, and add the DNS record Vercel shows. Set `BETTER_AUTH_URL` to that address, `url` in `src/shop.config.ts`, and redeploy. Passkeys and sign-in cookies are tied to the host, so decide the domain before customers sign up.
 
-## 5. Stripe live
+## 5. Bot protection
+
+Three layers, all included in plans you already have. Do them before `CHECKOUT_ENABLED=true`.
+
+**Cloudflare Turnstile (required).** An invisible check, instead of a CAPTCHA, on checkout, sign-in, the newsletter, the waiting lists and back-in-stock alerts. In production those forms refuse every request until it is set up, so a shop can't go live with it quietly off. Turnstile is free and doesn't need your domain on Cloudflare.
+
+1. In the [Cloudflare dashboard](https://dash.cloudflare.com), open Turnstile and Add widget.
+2. Hostnames: your shop's domain (`myshop.example`) and, until the domain is live, the project's `*.vercel.app` address. Widget mode: Managed.
+3. Put the site key in `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and the secret key in `TURNSTILE_SECRET_KEY` in Vercel for Production, and redeploy (the site key is read at build time).
+4. For Preview deployments use Cloudflare's always-pass test keys (in `.env.example`), so previews work on any address. `pnpm launch:check` fails if Production still has them.
+
+**Stripe Radar (card testing and fraud).** Bots try stolen card numbers on small orders, and every decline costs you a fee and harms your standing with Stripe. Radar comes with every Stripe account:
+
+1. Stripe Dashboard, Radar, Rules.
+2. Turn on the built-in rules that **block a payment if the CVC check fails** and **if the postcode check fails**, and keep **request 3D Secure when Radar recommends it** on.
+3. Look at Radar's Reviews list now and then. Stripe also blocks card-testing patterns by itself; the shop's own limit on Pay attempts per visitor adds to that.
+
+**Vercel Firewall (floods and bad bots).** In the Vercel project, Firewall:
+
+1. First add a custom rule that **bypasses** the firewall for requests whose path starts with `/api/webhooks/` or `/api/internal/cron/`: Stripe and Vercel Cron are not browsers and can't answer a challenge. Then Bot Management, **Bot Protection**: start on Log for a day, then Challenge, and check that Stripe's webhook deliveries still succeed (Stripe Dashboard, Developers, Webhooks).
+2. **AI Bots**: your choice. Blocking keeps AI crawlers out; allowing them lets AI search tools find and recommend your products.
+3. On Pro, add a **rate limit rule**, for example 60 requests a minute per IP address on `/api/` and `/sign-in`, on top of the shop's own limits.
+4. Attack Challenge Mode is the switch for when you are under attack; leave it off otherwise.
+
+**Leave Cloudflare's proxy off in front of Vercel.** Use Cloudflare for DNS only (the grey cloud), or not at all. With the orange-cloud proxy, every visitor seems to come from Cloudflare's addresses, so the shop's per-visitor limits stop working, and Vercel advises against it.
+
+## 6. Stripe live
 
 1. Activate your Stripe account (business details, bank account). Stripe has to approve it; this can take days.
 2. Put the **live** secret and publishable keys in Vercel and redeploy.
@@ -76,7 +105,7 @@ STRIPE_SECRET_KEY=sk_live_... pnpm stripe:setup --url https://myshop.example --l
 
 (`--dry-run` shows the plan without calling Stripe.) It prints `STRIPE_WEBHOOK_SECRET=whsec_...` once: store it in Vercel and redeploy. If any product offers subscriptions, also turn on Smart Retries in Stripe's Billing settings.
 
-## 6. The first admin
+## 7. The first admin
 
 Open `https://myshop.example/admin/setup` straight after the first deploy. While the shop has no admin, that page creates the owner: enter your name and email, open the sign-in link it emails you, and scan the QR code with an authenticator app. Once an owner exists the page is gone for good.
 
@@ -92,13 +121,30 @@ pnpm admin sign-in-link --email you@myshop.example --base https://myshop.example
 
 `dev-login` refuses to run against production, by design. Delete `.env.production.local` afterwards.
 
-## 7. Launch check
+## 8. Launch check
 
 ```bash
 pnpm launch:check --env-file .env.production.local
 ```
 
 It lists what is still a placeholder: exchange rates in `src/lib/checkout/fx.ts`, the IBAN if offline payment is on, seller details and support email, the legal pages' template notice (have them checked, then set `legal.reviewed`), missing secrets and Stripe in test mode. Fix everything it fails on, then set `CHECKOUT_ENABLED=true`, redeploy, and switch each market on in the admin under Markets. Place a real small order and refund it.
+
+## Photo storage (Cloudflare R2)
+
+The admin's Photos card uploads product photos to a **Cloudflare R2** bucket. Vercel's own disk is read-only, so without R2 a live shop can only add photos by URL (`pnpm launch:check` warns about it). R2 has a free tier (10 GB stored, no charge for people viewing the photos), which is plenty for a shop's photos. Each upload is checked on the server (JPEG, PNG, WebP or AVIF only), has its location and camera details removed, is shrunk to 2000 pixels on its longest side and saved as WebP. Photos removed from a product are deleted from the bucket a week later by the daily `cleanup` job.
+
+1. **Account.** Sign up at [dash.cloudflare.com](https://dash.cloudflare.com) (the same account as Turnstile, step 5) and open **R2 Object Storage**. R2 asks for a payment method even on the free tier.
+2. **Bucket.** Create bucket: a name such as `myshop-photos`, location Automatic. Note the name for `R2_BUCKET`.
+3. **Public address**, so shoppers' browsers can load the photos. In the bucket, Settings, Public access:
+   - **Custom domain (recommended)**: Connect Domain, for example `images.myshop.example`. Your domain must be on Cloudflare DNS (adding it there is free; keep the shop's own records on the grey cloud, as in step 5). Cloudflare then caches the photos close to your customers.
+   - **Or the r2.dev address**: Allow Access under R2.dev subdomain. It works straight away but is rate-limited and not cached, so Cloudflare advises it for testing only.
+
+   That `https://` address, with no trailing slash, is `R2_PUBLIC_URL`.
+4. **API token.** R2 overview, **Manage API tokens**, Create API token (an account API token): permission **Object Read & Write**, applied to **this bucket only**, no expiry or one you will remember to renew. Create it and copy the **Access Key ID** (`R2_ACCESS_KEY_ID`) and **Secret Access Key** (`R2_SECRET_ACCESS_KEY`); the secret is shown once. Your **Account ID** (`R2_ACCOUNT_ID`, 32 characters) is on the R2 overview page.
+5. **Vercel.** Settings, Environment Variables, for Production (and Preview if you want uploads there too): the five values `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_URL`.
+6. **Redeploy.** `R2_PUBLIC_URL` is read at build time as well: it allows the address in the Content-Security-Policy and lets `next/image` resize the photos for each screen. Then open a product in the admin, upload a photo, save, and check it shows on the product page.
+
+**Another S3-compatible store** (AWS S3, Backblaze B2, MinIO) works the same way: set `R2_ENDPOINT` to its S3 address (for example `https://s3.eu-west-1.amazonaws.com`) instead of `R2_ACCOUNT_ID`, with that store's keys, bucket and public address. Only R2 is described step by step here.
 
 ## Scheduled jobs
 

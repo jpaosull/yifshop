@@ -21,6 +21,7 @@ import { startPayment } from "@/lib/checkout/start-payment";
 import { getMarket, type MarketKey } from "@/lib/markets";
 import { lookupConfirmation } from "@/lib/orders/confirmation";
 import { cancelHeldOrder, editHeldOrder, getSelfServiceOrder } from "@/lib/orders/self-service";
+import { PaymentGatewayError } from "@/lib/payments/gateway";
 import { handleStripeEvent } from "@/lib/payments/webhook";
 import { processWebhookOnce } from "@/lib/security/webhooks";
 import { shop } from "@/shop.config";
@@ -332,6 +333,27 @@ describe("payment_intent.succeeded webhook", () => {
 });
 
 describe("confirmation page", () => {
+  it("says the payment is being confirmed when Stripe doesn't answer", async () => {
+    const stripe = fakeGateway();
+    const cart = await cartWithItem("IE");
+    const started = await startPayment(
+      { db, gateway: stripe.gateway },
+      { cart, details: details("IE", ADDRESS.IE) },
+    );
+    if (!started.ok) throw new Error(started.message);
+    stripe.gateway.retrieveIntent = async () => {
+      throw new PaymentGatewayError("Request timed out", undefined, true);
+    };
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const r = await lookupConfirmation(
+      { db, gateway: stripe.gateway },
+      started.paymentIntentId,
+      started.clientSecret,
+    );
+    err.mockRestore();
+    expect(r).toEqual({ state: "pending" });
+  });
+
   it("needs the matching client secret and builds the order if the webhook hasn't arrived", async () => {
     const stripe = fakeGateway();
     const cart = await cartWithItem("IE");

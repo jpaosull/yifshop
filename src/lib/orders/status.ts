@@ -12,7 +12,9 @@ export const ORDER_STATUSES = orderStatus.enumValues;
 const ALLOWED: Record<OrderStatus, readonly OrderStatus[]> = {
   // An offline-payment order: paid when the money arrives, or cancelled.
   awaiting_payment: ["paid", "cancelled"],
-  paid: ["held", "processing", "cancelled", "refunded", "exception"],
+  paid: ["awaiting_checks", "held", "processing", "cancelled", "refunded", "exception"],
+  // Waiting for a check (an age verification, src/lib/orders/checks.ts): released, or cancelled if it fails.
+  awaiting_checks: ["held", "processing", "cancelled", "refunded", "exception"],
   held: ["processing", "cancelled", "refunded", "exception"],
   processing: ["partially_shipped", "shipped", "cancelled", "refunded", "exception"],
   // Some units have left: no cancelling any more (unsent units can be cancelled per line instead).
@@ -22,13 +24,23 @@ const ALLOWED: Record<OrderStatus, readonly OrderStatus[]> = {
   cancelled: [],
   refunded: [],
   // Support resolves exceptions by moving the order back to where it belongs.
-  exception: ["held", "processing", "partially_shipped", "shipped", "delivered", "cancelled", "refunded"],
+  exception: [
+    "awaiting_checks",
+    "held",
+    "processing",
+    "partially_shipped",
+    "shipped",
+    "delivered",
+    "cancelled",
+    "refunded",
+  ],
 };
 
 /** What customers and staff read for each state. */
 export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   awaiting_payment: "Awaiting payment",
   paid: "Paid",
+  awaiting_checks: "Being checked",
   held: "Confirmed",
   processing: "Being prepared",
   partially_shipped: "Partly sent",

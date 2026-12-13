@@ -170,6 +170,7 @@ export default async function FulfilmentPage({ searchParams }: PageProps<"/admin
                 ))}
                 {o.short > 0 ? <Badge tone="critical">{o.short} not in stock</Badge> : null}
                 {o.preorderWaiting > 0 ? <Badge tone="warning">{o.preorderWaiting} pre-order</Badge> : null}
+                {o.ageCheck ? <Badge tone="critical">ID check on delivery</Badge> : null}
               </div>
             </TableCell>
           </TableRow>

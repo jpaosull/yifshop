@@ -1,0 +1,19 @@
+{
+  "name": "yifshop",
+  "description": "Claude Code plugins for Yifshop, an open-source template for a small online shop",
+  "owner": {
+    "name": "jpaosull",
+    "url": "https://github.com/jpaosull"
+  },
+  "plugins": [
+    {
+      "name": "yifshop",
+      "source": "./plugins/yifshop",
+      "description": "Start a Yifshop shop, ask how to do things in it, and connect Claude to a deployed shop",
+      "version": "0.1.0",
+      "license": "MIT",
+      "homepage": "https://github.com/jpaosull/yifshop",
+      "keywords": ["shop", "ecommerce", "nextjs", "stripe"]
+    }
+  ]
+}

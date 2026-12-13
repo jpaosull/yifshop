@@ -1,6 +1,29 @@
 // Append-only audit log. Write inside the same transaction as the change it records, so a change can't
 // land without its audit row (and vice versa).
+import { AsyncLocalStorage } from "node:async_hooks";
 import { auditLog, type StoreExecutor } from "@/db";
+
+/**
+ * How a change reached the shop when not through the admin screens: an admin API token (the MCP server,
+ * src/lib/mcp). The actor is still the admin the token belongs to; `via` says which token did it.
+ */
+export type AuditVia = { type: "api_token"; id: string; name: string };
+
+const viaStore = new AsyncLocalStorage<AuditVia>();
+
+/**
+ * Run `fn` with every audit row written inside it (by any function, at any depth) marked as coming through
+ * `via`. The MCP server wraps each tool call in this, so changes made with a token can be told apart from
+ * the same admin's own changes in the admin.
+ */
+export function withAuditVia<T>(via: AuditVia, fn: () => Promise<T>): Promise<T> {
+  return viaStore.run(via, fn);
+}
+
+/** The `via` of the call in progress, if any. */
+export function currentAuditVia(): AuditVia | null {
+  return viaStore.getStore() ?? null;
+}
 
 export type AuditActor =
   | { type: "admin"; id: string }
@@ -29,6 +52,11 @@ const REDACT = new Set([
   "refreshToken",
   "idToken",
   "password",
+  // A date of birth given at checkout for age-restricted items: kept on the order only, erasable there.
+  "birthDate",
+  // Medicines: health answers are special-category data, kept on the order lines only (src/lib/medicines).
+  "healthAnswers",
+  "answers",
 ]);
 
 function redact(value: unknown): unknown {
@@ -52,5 +80,6 @@ export async function writeAudit(db: StoreExecutor, e: AuditEntry): Promise<void
     after: redact(e.after),
     ip: e.ip ?? null,
     userAgent: e.userAgent ?? null,
+    via: viaStore.getStore() ?? null,
   });
 }

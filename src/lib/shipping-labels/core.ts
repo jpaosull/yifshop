@@ -85,6 +85,7 @@ export function labelShipmentFrom(label: ShipmentLabel, weightGrams?: number): L
       },
     ],
     reference: label.reference,
+    ...(label.ageCheck ? { ageCheck: label.ageCheck } : {}),
   };
 }
 

@@ -40,7 +40,12 @@ export type ShipmentLabel = {
   carrier: string | null;
   trackingNumber: string | null;
   shippedAt: Date | null;
+  /** Holds age-restricted items (src/lib/restricted): the courier checks ID / takes an adult signature. */
+  ageCheck: { minimumAge: number | null } | null;
 };
+
+/** What the label, packing slip and fulfilment queue say about age-restricted items. */
+export const AGE_CHECK_NOTICE = "Age-restricted: check ID / adult signature on delivery";
 
 /** Labels for these shipments, in the order given. Unknown ids are left out. */
 export async function shipmentLabels(db: StoreExecutor, fulfilmentIds: string[]): Promise<ShipmentLabel[]> {
@@ -59,6 +64,7 @@ export async function shipmentLabels(db: StoreExecutor, fulfilmentIds: string[])
       orderNumber: orders.number,
       shippingAddress: orders.shippingAddress,
       shippingMethod: orders.shippingMethod,
+      minimumAge: orders.minimumAge,
     })
     .from(fulfilments)
     .innerJoin(locations, eq(locations.id, fulfilments.locationId))
@@ -78,6 +84,7 @@ export async function shipmentLabels(db: StoreExecutor, fulfilmentIds: string[])
         units: sql<number>`sum(${fulfilmentLines.quantity})::int`,
         grams: sql<number>`sum(${fulfilmentLines.quantity} * ${productVariants.weightGrams})::int`,
         unweighed: sql<number>`count(*) FILTER (WHERE ${productVariants.weightGrams} IS NULL)::int`,
+        restricted: sql<number>`count(*) FILTER (WHERE ${orderLines.restricted} IS NOT NULL OR ${orderLines.minAge} IS NOT NULL)::int`,
       })
       .from(fulfilmentLines)
       .innerJoin(orderLines, eq(orderLines.id, fulfilmentLines.orderLineId))
@@ -126,6 +133,7 @@ export async function shipmentLabels(db: StoreExecutor, fulfilmentIds: string[])
         carrier: r.carrier,
         trackingNumber: r.trackingNumber,
         shippedAt: r.shippedAt,
+        ageCheck: Number(it?.restricted ?? 0) > 0 ? { minimumAge: r.minimumAge } : null,
       },
     ];
   });
@@ -241,6 +249,7 @@ ${to.phone ? `<div>Tel ${esc(to.phone)}</div>` : ""}`
 <div class="parcel">${l.parcel && l.parcel.of > 1 ? `Parcel ${l.parcel.index} of ${l.parcel.of}` : ""}</div></div>
 <div class="to"><div class="k">Deliver to</div>${toHtml}</div>
 ${l.status === "cancelled" ? `<div class="warn">This shipment was cancelled</div>` : ""}
+${l.ageCheck ? `<div class="warn">${esc(AGE_CHECK_NOTICE)}${l.ageCheck.minimumAge ? ` (${l.ageCheck.minimumAge}+)` : ""}</div>` : ""}
 <dl class="meta">${meta.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
 <div class="barcode">${code128BSvg(l.reference, { label: `Shipment ${l.reference}` })}<div class="ref">${esc(l.reference)}</div></div>
 </div></section>`;

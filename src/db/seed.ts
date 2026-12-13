@@ -9,9 +9,14 @@
 //
 // Stock: a variant's `stock` below is put on the shelf at the default stock location (made by the
 // migrations; the seed gives it the seller's address from shop.config.ts). Change stock in the admin after.
+
 import { fileURLToPath } from "node:url";
 import { config } from "dotenv";
 import { and, eq, sql } from "drizzle-orm";
+import type { HealthQuestion, MedicineLimit } from "@/db/tables/medicines";
+import { applyProductMedicine, ingredientIdForName } from "@/lib/medicines/admin";
+import type { MedicineCategory, MedicineStrengthUnit } from "@/lib/medicines/categories";
+import type { RestrictedCategory } from "@/lib/restricted/categories";
 import { loadOptions, type OptionRow, refreshVariantTitles, setVariantValues } from "../lib/catalog/options";
 import { defaultOptionKind } from "../lib/catalog/variant-label";
 import { ensureDefaultLocation } from "../lib/inventory/locations";
@@ -58,6 +63,9 @@ type SeedVariant = {
   costMinor?: number;
   /** Units in stock. Leave out for something that is never counted (made to order, digital, plentiful). */
   stock?: number;
+  /** Alcohol: one unit's volume in ml and strength in % ABV, for minimum unit pricing. */
+  volumeMl?: number;
+  abv?: number;
   /** Low-stock warning at this many or fewer, and how many to reorder then. */
   reorder?: { point: number; quantity: number };
 };
@@ -73,6 +81,26 @@ type SeedProduct = {
   photos: ProductPhoto[];
   /** What the customer types or picks for each item, e.g. a name to engrave. */
   fields?: ProductField[];
+  /**
+   * Age-restricted: "alcohol", "tobacco" or "nicotine". Sold only in markets the shop switches on in
+   * shop.config.ts `restricted` (docs/restricted-products.md). `minAge` raises the age for this product.
+   */
+  restricted?: RestrictedCategory;
+  minAge?: number;
+  /**
+   * A non-prescription medicine (docs/medicines.md): sold only in markets the shop switches on in
+   * shop.config.ts `medicines`. Ingredients are named; new names join the shop's ingredient list.
+   */
+  medicine?: {
+    category: MedicineCategory;
+    ingredients: { name: string; strength: number; unit: MedicineStrengthUnit }[];
+    unitsPerPack: number;
+    doseForm?: string;
+    leafletUrl?: string;
+    warnings?: string;
+    questions?: HealthQuestion[];
+    limits?: MedicineLimit[];
+  };
   /** Subscribe & save: % off in basis points (1000 = 10%) and the delivery intervals offered. */
   subscribe?: { discountBp: number; intervals: { unit: "week" | "month"; count: number }[] };
   /**
@@ -401,6 +429,8 @@ export async function seedShop(db: StoreDb): Promise<void> {
         expected: p.expected ?? null,
         photos: p.photos,
         fields: p.fields ?? [],
+        restricted: p.restricted ?? null,
+        minAge: p.minAge ?? null,
         sortOrder: index,
       };
       const [row] = await tx
@@ -420,10 +450,30 @@ export async function seedShop(db: StoreDb): Promise<void> {
           });
       }
 
+      if (p.medicine) {
+        const ingredients = [];
+        for (const i of p.medicine.ingredients) {
+          const { id } = await ingredientIdForName(tx, i.name);
+          ingredients.push({ ingredientId: id, strength: i.strength, unit: i.unit });
+        }
+        await applyProductMedicine(tx, row.id, {
+          category: p.medicine.category,
+          unitsPerPack: p.medicine.unitsPerPack,
+          doseForm: p.medicine.doseForm ?? "tablets",
+          leafletUrl: p.medicine.leafletUrl ?? null,
+          warnings: p.medicine.warnings ?? "",
+          ingredients,
+          questions: p.medicine.questions ?? [],
+          limits: p.medicine.limits ?? [],
+        });
+      }
+
       const options = await seedOptions(tx, row.id, p);
       for (const [position, v] of p.variants.entries()) {
         const variant = {
           title: v.title ?? "",
+          volumeMl: v.volumeMl ?? null,
+          abvBp: v.abv === undefined ? null : Math.round(v.abv * 100),
           costMinor: v.costMinor ?? null,
           costCurrency: v.costMinor === undefined ? null : "EUR",
           position,

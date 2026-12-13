@@ -23,13 +23,16 @@ export type MutationFn<S extends z.ZodType, R> = (ctx: {
   input: z.output<S>;
 }) => Promise<MutationOutcome<R>>;
 
+/** What an `after` hook may return: a message, or a message plus values the form shows once. */
+export type AfterNote = string | { message?: string; data?: Record<string, string> } | undefined;
+
 export function adminAction<S extends z.ZodType, R>(
   spec: MutationSpec<S>,
   fn: MutationFn<S, R>,
   after?: (
     result: R,
     ctx: { admin: AdminIdentity; input: z.output<S> },
-  ) => Promise<string | undefined> | Promise<void>,
+  ) => Promise<AfterNote> | Promise<void>,
 ): (prev: ActionState, form: FormData) => Promise<ActionState> {
   return async (_prev, form) => {
     const s = await getCurrentAdminSession();
@@ -50,6 +53,8 @@ export function adminAction<S extends z.ZodType, R>(
       const note =
         after && captured ? await after(result, { admin: s.admin, input: captured.value }) : undefined;
       refresh();
+      if (note && typeof note === "object")
+        return { ok: true, message: note.message || "Saved", data: note.data };
       return { ok: true, message: note || "Saved" };
     } catch (err) {
       if (err instanceof ForbiddenError) return { ok: false, message: "You don't have permission for that" };

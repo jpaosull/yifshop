@@ -5,6 +5,16 @@
  * Pure data: safe to import from server and client code. No secrets here (those are in .env).
  */
 import type { MarketCode } from "@/lib/markets";
+import type { MedicineCategory } from "@/lib/medicines/categories";
+import type { RestrictedCategory } from "@/lib/restricted/categories";
+
+/** One category in one market: whether it is sold there, and an optional higher minimum age. */
+export type RestrictedSale = {
+  /** True only once the shop holds the licences to sell this category to this market. */
+  sell: boolean;
+  /** Raise the market's legal minimum (src/lib/markets.ts). Lower values are ignored. */
+  minimumAge?: number;
+};
 
 export interface ShopConfig {
   /**
@@ -88,6 +98,55 @@ export interface ShopConfig {
    * A guard for very large catalogues, so a small shop never notices it. Left out: 500.
    */
   productGridLimit?: number;
+  /**
+   * Age-restricted products: alcohol, tobacco, vapes and nicotine products (docs/restricted-products.md).
+   * Off everywhere: a product marked with one of these categories can't be bought in a market until that
+   * category is switched on for it here. Only switch one on once you hold the licences it needs there.
+   */
+  restricted: {
+    /**
+     * Per market, per category. Leave a market or category out to keep it off. For example
+     * `{ ie: { alcohol: { sell: true } } }` sells alcohol in Ireland to buyers 18 and over.
+     */
+    markets: Partial<Record<MarketCode, Partial<Record<RestrictedCategory, RestrictedSale>>>>;
+    /**
+     * Ask "Are you over N?" on the first visit to a market that sells any restricted category (remembered
+     * in a cookie). Checkout asks for a date of birth either way.
+     */
+    ageGate: boolean;
+    /**
+     * Wording shown on the product page of every product in the category, e.g. a health warning the law
+     * requires where you sell. One paragraph per array item. Empty: only the age notice is shown.
+     */
+    warnings: Record<RestrictedCategory, readonly string[]>;
+    /** Categories discount codes never apply to (some laws restrict promotions on them). */
+    noDiscounts: readonly RestrictedCategory[];
+  };
+  /**
+   * Non-prescription medicines (docs/medicines.md). Off everywhere: a product marked as a medicine can't be
+   * bought in a market until its category is switched on for it here. Only switch one on once you are
+   * registered with the medicines regulator there. Prescription-only medicines are never sold.
+   */
+  medicines?: {
+    /**
+     * Per market, per category. Leave a market or category out to keep it off. For example
+     * `{ ie: { general_sale: { sell: true }, pharmacy_only: { sell: true } } }`.
+     */
+    markets: Partial<Record<MarketCode, Partial<Record<MedicineCategory, { sell: boolean }>>>>;
+    /**
+     * When a pharmacy medicine waits for a pharmacist: "always" (every order with one, the default) or
+     * "when_flagged" (only when a health answer, a clash rule or a limit says so).
+     */
+    pharmacyOnlyReview: "always" | "when_flagged";
+    /** Categories discount codes never apply to. */
+    noDiscounts: readonly MedicineCategory[];
+    /**
+     * The EU common logo (EU and Irish markets): the link to your entry in your national regulator's
+     * register of online sellers, and the official logo image you were given, as a path under /public.
+     * Until `image` is set the footer shows a placeholder box. Required before selling medicines in the EU.
+     */
+    commonLogo: { registerUrl: string | null; image: string | null; alt: string };
+  };
 }
 
 export const shop: ShopConfig = {
@@ -130,4 +189,16 @@ export const shop: ShopConfig = {
   ],
   variantLimits: { maxValuesPerOption: 100, maxVariantsPerProduct: 250 },
   productGridLimit: 500,
+  restricted: {
+    markets: {},
+    ageGate: true,
+    warnings: { alcohol: [], tobacco: [], nicotine: [] },
+    noDiscounts: [],
+  },
+  medicines: {
+    markets: {},
+    pharmacyOnlyReview: "always",
+    noDiscounts: [],
+    commonLogo: { registerUrl: null, image: null, alt: "EU common logo: check that we are registered" },
+  },
 };

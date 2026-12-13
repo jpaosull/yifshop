@@ -8,6 +8,10 @@
 //
 // Offline payment (bank transfer or cheque, shop.config.ts) skips Stripe: placeOfflineOrderAction makes the
 // order in Awaiting payment and returns the order page link, which says how to pay.
+//
+// Age-restricted items (alcohol, tobacco, nicotine; src/lib/restricted): the form adds the date of birth and
+// declaration step, and never offers Stripe. The whole order is paid with the restricted-goods provider
+// (startRestrictedPaymentAction returns its payment page), or offline, or not at all yet.
 import type { Stripe, StripeElements } from "@stripe/stripe-js";
 import { loadStripe } from "@stripe/stripe-js/pure";
 import { useRouter } from "next/navigation";
@@ -35,13 +39,17 @@ import {
   saveCheckoutDetailsAction,
   setDiscountCodeAction,
   startPaymentAction,
+  startRestrictedPaymentAction,
 } from "@/lib/checkout/actions";
 import { checkField, type RuleField } from "@/lib/checkout/field-rules";
 import { describeDiscount } from "@/lib/checkout/free-delivery";
+import type { ProductQuestions } from "@/lib/medicines/questions";
 import { formatMoney, money } from "@/lib/money";
 import { NEWSLETTER_CONSENT_TEXT } from "@/lib/newsletter/text";
 import { TurnstileWidget } from "@/lib/security/turnstile-widget";
 import { cn } from "@/lib/utils";
+import { HealthQuestions } from "./HealthQuestions";
+import { RestrictedItemsStep } from "./RestrictedItemsStep";
 import { Totals, type TotalsProps } from "./Totals";
 
 export type CheckoutFormProps = {
@@ -74,6 +82,17 @@ export type CheckoutFormProps = {
   /** Minutes after payment in which the customer can fix details or cancel. 0: no such window. */
   holdMinutes: number;
   turnstileSiteKey: string | null;
+  /** Day first or month first, for the date of birth. */
+  dateOrder?: "dmy" | "mdy";
+  /** Something in the cart has a minimum age: the date of birth and declaration step is shown. */
+  ageCheck?: { minimumAge: number } | null;
+  /** Medicines in the cart with health questions (src/lib/medicines): asked in the same step. */
+  healthQuestions?: ProductQuestions[] | null;
+  /**
+   * Something in the cart is alcohol, tobacco or nicotine: card payment through Stripe is never offered.
+   * `provider`: the restricted-goods provider takes the payment. Null when nothing restricted is in the cart.
+   */
+  restrictedPayment?: { provider: boolean } | null;
 };
 
 /** Storefront controls are taller and larger than the shadcn default. */
@@ -114,6 +133,8 @@ const SUMMARY_LABELS: Record<string, string> = {
   country: "Country",
   shippingMethod: "Delivery",
   discountCode: "Discount code",
+  birthDate: "Date of birth",
+  ageDeclaration: "Age",
 };
 
 export function CheckoutForm(props: CheckoutFormProps) {
@@ -145,9 +166,14 @@ export function CheckoutForm(props: CheckoutFormProps) {
   const [repricing, startTransition] = useTransition();
   const onToken = useCallback(() => {}, []);
   const isUS = props.marketKey === "US";
-  const cardOffered = Boolean(props.publishableKey);
+  const restricted = props.restrictedPayment ?? null;
+  // Stripe never takes restricted items: the card form isn't even loaded for them.
+  const cardOffered = Boolean(props.publishableKey) && !restricted;
+  const restrictedOffered = Boolean(restricted?.provider);
   const offlineOffered = props.offlineLabel !== null;
-  const [method, setMethod] = useState<"card" | "offline">(cardOffered ? "card" : "offline");
+  const [method, setMethod] = useState<"card" | "offline" | "restricted">(
+    restrictedOffered ? "restricted" : cardOffered ? "card" : "offline",
+  );
   // The chosen delivery option. Read from here, not the form, because the radio's hidden input only catches
   // up on the next render, after the handler that re-prices has already run.
   const [shipping, setShipping] = useState(
@@ -158,7 +184,7 @@ export function CheckoutForm(props: CheckoutFormProps) {
 
   // Stripe.js is fetched only here, on the checkout page, when this component mounts.
   useEffect(() => {
-    if (!props.publishableKey || !mountRef.current) return;
+    if (!props.publishableKey || restricted || !mountRef.current) return;
     setReady(false);
     let cancelled = false;
     let unmount: (() => void) | null = null;
@@ -191,7 +217,7 @@ export function CheckoutForm(props: CheckoutFormProps) {
       cancelled = true;
       unmount?.();
     };
-  }, [props.publishableKey, props.currency]);
+  }, [props.publishableKey, props.currency, restricted]);
 
   /** Re-price on the server after a delivery, country or code change. */
   const refreshTotals = useCallback(
@@ -360,6 +386,31 @@ export function CheckoutForm(props: CheckoutFormProps) {
     }
   }
 
+  async function payRestricted(form: HTMLFormElement) {
+    busyRef.current = true;
+    setBusy(true);
+    setMessage(null);
+    setFieldErrors({});
+    let leaving = false;
+    try {
+      const r = await startRestrictedPaymentAction(new FormData(form));
+      if (!r.ok) {
+        setMessage(r.message);
+        if (r.fieldErrors && Object.keys(r.fieldErrors).length > 0) showErrors(r.fieldErrors);
+        return;
+      }
+      // The provider's own payment page; it sends the customer back to the confirmation page.
+      leaving = true;
+      window.location.assign(r.url);
+    } finally {
+      if (!leaving) {
+        busyRef.current = false;
+        setBusy(false);
+        setTurnstileKey((k) => k + 1);
+      }
+    }
+  }
+
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     // Enter pressed twice, or Pay clicked while a payment is already going: only one goes through.
@@ -374,6 +425,10 @@ export function CheckoutForm(props: CheckoutFormProps) {
     if (saveTimer.current) clearTimeout(saveTimer.current);
     if (method === "offline") {
       await payOffline(form);
+      return;
+    }
+    if (method === "restricted") {
+      await payRestricted(form);
       return;
     }
     const stripe = stripeRef.current;
@@ -492,9 +547,18 @@ export function CheckoutForm(props: CheckoutFormProps) {
       key,
       message: v?.[0] ?? "",
       target:
-        key === "shippingMethod" ? `${id}-ship` : key === "discountCode" ? `${id}-discount` : `${id}-${key}`,
+        key === "shippingMethod"
+          ? `${id}-ship`
+          : key === "discountCode"
+            ? `${id}-discount`
+            : key === "birthDate"
+              ? `${id}-${props.dateOrder === "mdy" ? "birthMonth" : "birthDay"}`
+              : `${id}-${key}`,
     }));
   const rank = (key: string) => {
+    // Health questions sit after the age step and before delivery.
+    if (key.startsWith("hq__") || key.startsWith("hqack__"))
+      return Object.keys(SUMMARY_LABELS).indexOf("ageDeclaration") + 0.5;
     const i = Object.keys(SUMMARY_LABELS).indexOf(key);
     return i < 0 ? 99 : i;
   };
@@ -502,9 +566,18 @@ export function CheckoutForm(props: CheckoutFormProps) {
 
   const fmt = (minor: number) => formatMoney(money(minor, props.currency), props.locale);
   const discountIsError = Boolean(err("discountCode") || discountNote);
-  const paymentChoices: { value: "card" | "offline"; label: string; note: string }[] = [
+  const paymentChoices: { value: "card" | "offline" | "restricted"; label: string; note: string }[] = [
     ...(cardOffered
       ? [{ value: "card" as const, label: "Card", note: "Pay now by debit or credit card" }]
+      : []),
+    ...(restrictedOffered
+      ? [
+          {
+            value: "restricted" as const,
+            label: "Card",
+            note: "Pay now by debit or credit card on our payment partner's secure page",
+          },
+        ]
       : []),
     ...(offlineOffered
       ? [
@@ -550,7 +623,11 @@ export function CheckoutForm(props: CheckoutFormProps) {
                     }}
                     className="font-semibold underline underline-offset-2"
                   >
-                    {SUMMARY_LABELS[it.key] ? `${SUMMARY_LABELS[it.key]}: ` : ""}
+                    {SUMMARY_LABELS[it.key]
+                      ? `${SUMMARY_LABELS[it.key]}: `
+                      : it.key.startsWith("hq")
+                        ? "Health question: "
+                        : ""}
                     {it.message}
                   </a>
                 </li>
@@ -640,6 +717,25 @@ export function CheckoutForm(props: CheckoutFormProps) {
           )}
         </FieldGroup>
       </FieldSet>
+
+      {props.ageCheck || props.healthQuestions?.length ? (
+        <RestrictedItemsStep
+          idPrefix={id}
+          minimumAge={props.ageCheck?.minimumAge ?? null}
+          dateOrder={props.dateOrder ?? "dmy"}
+          errors={{ birthDate: err("birthDate"), ageDeclaration: err("ageDeclaration") }}
+          controlClass={controlClass}
+        >
+          {props.healthQuestions?.length ? (
+            <HealthQuestions
+              idPrefix={id}
+              products={props.healthQuestions}
+              errors={Object.fromEntries(Object.entries(fieldErrors).map(([k, v]) => [k, v?.[0]]))}
+              controlClass={controlClass}
+            />
+          ) : null}
+        </RestrictedItemsStep>
+      ) : null}
 
       <FieldSet>
         <FieldLegend className="mb-2 font-display font-normal data-[variant=legend]:text-2xl">
@@ -771,7 +867,9 @@ export function CheckoutForm(props: CheckoutFormProps) {
           <RadioGroup
             aria-labelledby={`${id}-pay-legend`}
             value={method}
-            onValueChange={(v) => setMethod(v === "offline" ? "offline" : "card")}
+            onValueChange={(v) =>
+              setMethod(v === "offline" ? "offline" : v === "restricted" ? "restricted" : "card")
+            }
           >
             {paymentChoices.map((c) => (
               <FieldLabel key={c.value} htmlFor={`${id}-pay-${c.value}`} className="bg-background text-base">
@@ -788,7 +886,9 @@ export function CheckoutForm(props: CheckoutFormProps) {
         ) : (
           <Alert className="p-4">
             <AlertDescription className="text-base text-foreground">
-              Payments aren&apos;t set up yet, so orders can&apos;t be placed. Please try again soon.
+              {restricted
+                ? "Some items in your cart can't be paid for online yet, so this order can't be placed. Please contact us, or remove them to pay for the rest by card."
+                : "Payments aren't set up yet, so orders can't be placed. Please try again soon."}
             </AlertDescription>
           </Alert>
         )}
@@ -811,7 +911,7 @@ export function CheckoutForm(props: CheckoutFormProps) {
         </Alert>
       ) : null}
 
-      {cardOffered || offlineOffered ? (
+      {cardOffered || offlineOffered || restrictedOffered ? (
         <>
           <Button
             type="submit"
@@ -825,7 +925,9 @@ export function CheckoutForm(props: CheckoutFormProps) {
                 ? "Placing your order…"
                 : `Place order, ${fmt(totals.totalMinor)} by ${(props.offlineLabel ?? "").toLowerCase()}`
               : busy
-                ? "Paying…"
+                ? method === "restricted"
+                  ? "Opening the payment page…"
+                  : "Paying…"
                 : `Pay ${fmt(totals.totalMinor)}`}
           </Button>
           <p className="text-sm text-muted-foreground">

@@ -1,0 +1,26 @@
+{
+  "name": "create-yifshop",
+  "version": "0.1.0",
+  "description": "Start a new Yifshop online shop: npx create-yifshop my-shop",
+  "keywords": ["yifshop", "shop", "ecommerce", "create", "scaffold", "nextjs"],
+  "license": "MIT",
+  "author": "jpaosull",
+  "homepage": "https://github.com/jpaosull/yifshop/tree/main/create-yifshop",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jpaosull/yifshop.git",
+    "directory": "create-yifshop"
+  },
+  "bugs": "https://github.com/jpaosull/yifshop/issues",
+  "type": "module",
+  "bin": {
+    "create-yifshop": "bin/create-yifshop.mjs"
+  },
+  "files": ["bin", "src", "README.md", "LICENSE"],
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "scripts": {
+    "test": "node --test test/create-yifshop.test.mjs"
+  }
+}

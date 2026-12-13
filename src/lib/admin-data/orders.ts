@@ -21,6 +21,7 @@ import type { MutationOutcome, MutationSpec } from "@/lib/auth/admin/mutations";
 import type { AdminIdentity } from "@/lib/auth/admin/service";
 import { stopFulfilment } from "@/lib/fulfilment/core";
 import { MARKET_KEYS } from "@/lib/markets";
+import { type CheckDecided, reevaluateChecks } from "@/lib/orders/checks";
 import { returnToStock, startFulfilment } from "@/lib/orders/create-from-payment";
 import { OFFLINE_PROVIDER } from "@/lib/orders/offline";
 import {
@@ -29,7 +30,9 @@ import {
   type OrderStatus,
   moveOrder as recordMove,
 } from "@/lib/orders/status";
-import { type PaymentGateway, PaymentGatewayError } from "@/lib/payments/gateway";
+import { type PaymentGateway, PaymentGatewayError, type RefundInfo } from "@/lib/payments/gateway";
+import { getRestrictedPaymentProvider } from "@/lib/payments/restricted/registry";
+import { providerPaymentId, type RestrictedPaymentProvider } from "@/lib/payments/restricted/types";
 import { cancelStoppedSubscriptions } from "@/lib/subscriptions/core";
 import { likeTerm, UserError, zMinor, zOptUuid, zText, zUuid } from "./form";
 
@@ -68,7 +71,15 @@ const subscriptionKind = sql<
   "first" | "renewal" | null
 >`(select ${subscriptionOrders.kind} from ${subscriptionOrders} where ${subscriptionOrders.orderId} = ${orders.id} order by ${subscriptionOrders.kind} desc limit 1)`;
 
-export async function listOrders(db: StoreExecutor, f: OrderFilters = {}) {
+/**
+ * `emailExact`: `q` matches an email only in full (any case), never part of one. For the MCP server, where
+ * a partial search would let a client confirm masked emails letter by letter.
+ */
+export async function listOrders(
+  db: StoreExecutor,
+  f: OrderFilters = {},
+  opts: { emailExact?: boolean } = {},
+) {
   const from = f.from ? dayStart(f.from) : null;
   const to = f.to ? dayStart(f.to) : null;
   const q = f.q?.trim();
@@ -78,7 +89,12 @@ export async function listOrders(db: StoreExecutor, f: OrderFilters = {}) {
     from ? gte(orders.placedAt, from) : undefined,
     // "to" is inclusive of the whole day.
     to ? lt(orders.placedAt, new Date(to.getTime() + 86_400_000)) : undefined,
-    q ? or(ilike(orders.number, likeTerm(q)), ilike(orders.email, likeTerm(q))) : undefined,
+    q
+      ? or(
+          ilike(orders.number, likeTerm(q)),
+          opts.emailExact ? sql`lower(${orders.email}) = lower(${q})` : ilike(orders.email, likeTerm(q)),
+        )
+      : undefined,
     f.preorder ? hasPreorderLine : undefined,
   ].filter((w) => w !== undefined);
   const page = f.page ?? 1;
@@ -134,6 +150,10 @@ export async function getOrderAdmin(db: StoreExecutor, id: string) {
       trackingUrl: orders.trackingUrl,
       shippedAt: orders.shippedAt,
       placedAt: orders.placedAt,
+      birthDate: orders.birthDate,
+      ageDeclaredAt: orders.ageDeclaredAt,
+      minimumAge: orders.minimumAge,
+      checks: orders.checks,
     })
     .from(orders)
     .where(eq(orders.id, id))
@@ -160,7 +180,9 @@ export async function getOrderAdmin(db: StoreExecutor, id: string) {
     : [];
   return {
     order,
-    lines,
+    // Medicines' health answers are special-category data: never part of the order screen's data. Staff
+    // who may review medicines read them through src/lib/medicines/review.ts.
+    lines: lines.map(({ healthAnswers: _answers, ...l }) => l),
     taxLines: tax,
     payments: pays.map((p) => ({
       id: p.id,
@@ -185,7 +207,7 @@ export function orderActionsFor(status: OrderStatus) {
     /** Send everything still to send (one shipment per stock location). */
     ship: status === "processing" || status === "partially_shipped",
     deliver: status === "shipped",
-    cancel: ["awaiting_payment", "paid", "held", "processing"].includes(status),
+    cancel: ["awaiting_payment", "paid", "awaiting_checks", "held", "processing"].includes(status),
     markException: canTransition(status, "exception"),
     /** A flagged order goes back to where it was once the problem is sorted. */
     resume: status === "exception",
@@ -286,12 +308,16 @@ export const resumeOrderSpec = {
   input: z.object({ orderId: zUuid }),
 } satisfies MutationSpec<z.ZodType>;
 
-/** The problem is sorted: put a flagged order back in the state it was in when it was flagged. */
+/**
+ * The problem is sorted: put a flagged order back in the state it was in when it was flagged. An order
+ * going back to awaiting_checks has its checks looked at again: one decided meanwhile releases or cancels it
+ * now (the refunds of a cancel are recorded here and sent after the commit, settleCheckDecision).
+ */
 export async function resumeOrder({
   tx,
   admin,
   input,
-}: Ctx<typeof resumeOrderSpec.input>): Promise<MutationOutcome<void>> {
+}: Ctx<typeof resumeOrderSpec.input>): Promise<MutationOutcome<CheckDecided>> {
   const [flagged] = await tx
     .select({ from: orderStatusLog.fromStatus })
     .from(orderStatusLog)
@@ -302,11 +328,16 @@ export async function resumeOrder({
   const back = flagged?.from && flagged.from !== "paid" ? flagged.from : "processing";
   const from = await moveOrder(tx, admin, input.orderId, back, "Problem resolved");
   if (from !== "exception") throw new UserError("This order isn't flagged as an exception");
+  const checked: CheckDecided =
+    back === "awaiting_checks"
+      ? await reevaluateChecks(tx, input.orderId, { type: "admin", id: admin.id })
+      : { status: "unchanged", refunds: [] };
+  const moved = checked.status === "released" || checked.status === "cancelled";
   return {
     target: { type: "order", id: input.orderId },
     before: { status: from },
-    after: { status: back },
-    result: undefined,
+    after: { status: back, ...(moved ? { checks: checked.status } : {}) },
+    result: checked,
   };
 }
 
@@ -591,7 +622,12 @@ export type RefundSent =
  * order are updated here. A Stripe failure is put on the exceptions queue.
  */
 export async function sendRefund(
-  deps: { db: StoreDb; gateway: PaymentGateway | null },
+  deps: {
+    db: StoreDb;
+    gateway: PaymentGateway | null;
+    /** The restricted-goods provider; left out, the configured one (src/lib/payments/restricted). */
+    restricted?: RestrictedPaymentProvider | null;
+  },
   intent: RefundIntent,
 ): Promise<RefundSent> {
   const { db } = deps;
@@ -635,22 +671,33 @@ export async function sendRefund(
     return { sent: false, reason: "offline" };
   }
   // A card payment always has its Stripe reference. Without one (or without Stripe) nothing was sent, so
-  // this is a definite failure instead of marking the books refunded.
-  const gateway = deps.gateway;
+  // this is a definite failure instead of marking the books refunded. A restricted-goods payment is refunded
+  // by the provider that took it (its reference is stored as "<provider>:<id>").
   const piId = intent.stripePaymentIntentId;
-  if (!gateway || !piId) {
-    const message = !gateway ? "Stripe isn't set up" : "This payment has no Stripe reference";
-    console.error("Refund failed", intent.orderId, message);
-    return refundFailed(db, intent, message);
+  let refund: ((p: { amountMinor: number; idempotencyKey: string }) => Promise<RefundInfo>) | null = null;
+  let missing: string;
+  const metadata = { orderId: intent.orderId, refundId: intent.refundId };
+  if (intent.provider === "stripe") {
+    const gateway = deps.gateway;
+    missing = !gateway ? "Stripe isn't set up" : "This payment has no Stripe reference";
+    if (gateway && piId) refund = (p) => gateway.refund({ paymentIntentId: piId, ...p, metadata });
+  } else {
+    const provider = deps.restricted !== undefined ? deps.restricted : getRestrictedPaymentProvider();
+    const id = providerPaymentId(intent.provider, piId);
+    missing =
+      provider?.name !== intent.provider
+        ? `The payment provider "${intent.provider}" isn't set up`
+        : "This payment has no provider reference";
+    if (provider?.name === intent.provider && id)
+      refund = (p) => provider.refund({ paymentId: id, ...p, metadata });
+  }
+  if (!refund) {
+    console.error("Refund failed", intent.orderId, missing);
+    return refundFailed(db, intent, missing);
   }
   let stripeRefundId: string;
   try {
-    const r = await gateway.refund({
-      paymentIntentId: piId,
-      amountMinor: intent.amountMinor,
-      idempotencyKey: intent.idempotencyKey,
-      metadata: { orderId: intent.orderId, refundId: intent.refundId },
-    });
+    const r = await refund({ amountMinor: intent.amountMinor, idempotencyKey: intent.idempotencyKey });
     stripeRefundId = r.id;
   } catch (err) {
     const message = err instanceof Error ? err.message : "error";

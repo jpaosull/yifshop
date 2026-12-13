@@ -1,0 +1,13 @@
+{
+  "name": "yifshop",
+  "description": "Start a Yifshop shop, ask how to do things in it, and connect Claude to a deployed shop",
+  "version": "0.1.0",
+  "author": {
+    "name": "jpaosull",
+    "url": "https://github.com/jpaosull"
+  },
+  "homepage": "https://github.com/jpaosull/yifshop",
+  "repository": "https://github.com/jpaosull/yifshop",
+  "license": "MIT",
+  "keywords": ["shop", "ecommerce", "nextjs", "stripe"]
+}

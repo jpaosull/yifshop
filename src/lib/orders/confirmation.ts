@@ -81,7 +81,15 @@ export async function lookupConfirmation(
 
   let orderId = pay.orderId;
   if (!orderId && deps.gateway && pay.status !== "cancelled") {
-    const intent = await deps.gateway.retrieveIntent(paymentIntentId);
+    let intent: Awaited<ReturnType<PaymentGateway["retrieveIntent"]>>;
+    try {
+      intent = await deps.gateway.retrieveIntent(paymentIntentId);
+    } catch (err) {
+      // Stripe is slow or down: say the payment is being confirmed (the webhook or the payments job makes
+      // the order) instead of an error page.
+      console.error("Payment lookup failed", pay.id, err instanceof Error ? err.message : err);
+      return { state: "pending" };
+    }
     if (intent.status === "succeeded") {
       const r = await fulfilPayment(
         { ...deps, db, gateway: deps.gateway, actor: { type: "system", id: "checkout-confirmation" } },
@@ -98,7 +106,7 @@ export async function lookupConfirmation(
 }
 
 /** Only call after the caller proved access (here: the PaymentIntent client secret). */
-async function loadAuthorisedOrder(db: StoreDb, orderId: string): Promise<ConfirmedOrder | null> {
+export async function loadAuthorisedOrder(db: StoreDb, orderId: string): Promise<ConfirmedOrder | null> {
   const [o] = await db
     .select({
       number: orders.number,

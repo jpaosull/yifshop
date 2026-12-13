@@ -156,16 +156,28 @@ describe("products", () => {
     await expect(
       run(owner, createProductSpec, createProduct, { slug: "Bad Slug", title: "x", category: "c" }),
     ).rejects.toMatchObject({ status: 400 });
+    // Every photo saved from the admin needs alt text, and a photo can't be listed twice.
+    await expect(
+      bad({ photos: JSON.stringify([{ src: "/products/a.jpg", alt: " " }]) }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      bad({
+        photos: JSON.stringify([
+          { src: "/products/a.jpg", alt: "A" },
+          { src: "/products/a.jpg", alt: "B" },
+        ]),
+      }),
+    ).rejects.toMatchObject({ status: 400 });
     await bad({
       photos: JSON.stringify([
         { src: "https://example.test/a.jpg", alt: "A" },
-        { src: "/products/a.jpg", alt: "" },
+        { src: "/products/a.jpg", alt: "B" },
       ]),
     });
     const data = await getProductAdmin(db, p.productId);
     expect(data?.product.photos).toEqual([
       { src: "https://example.test/a.jpg", alt: "A" },
-      { src: "/products/a.jpg", alt: "" },
+      { src: "/products/a.jpg", alt: "B" },
     ]);
     expect(data?.product.summary).toBe("Edited summary");
   });

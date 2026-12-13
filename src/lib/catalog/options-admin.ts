@@ -35,6 +35,8 @@ import type { MutationOutcome, MutationSpec } from "@/lib/auth/admin/mutations";
 import type { AdminIdentity } from "@/lib/auth/admin/service";
 import { setAvailable } from "@/lib/inventory";
 import { MARKET_KEYS, type MarketKey } from "@/lib/markets";
+import { holdMediaInUse } from "@/lib/media/in-use";
+import { assertAlcoholPricesAllowed } from "@/lib/restricted/admin";
 import {
   auditPrice,
   MARKETS_BY_KEY,
@@ -646,6 +648,7 @@ export async function addValue({
   const same = option.values.find((v) => sameName(v.label, input.label));
   if (same && !same.archived) throw new UserError(`${option.name} already has ${same.label}`);
   checkValueCap(option, 1);
+  await holdMediaInUse(tx, [input.swatchImage]);
   const fields = {
     label: input.label,
     swatchColor: input.swatchColor,
@@ -819,6 +822,7 @@ export async function setValueSwatch({
   input,
 }: Ctx<typeof setValueSwatchSpec.input>): Promise<MutationOutcome<void>> {
   const { product, value } = await valueContext(tx, input.valueId);
+  await holdMediaInUse(tx, [input.swatchImage]);
   await tx
     .update(productOptionValues)
     .set({ swatchColor: input.swatchColor, swatchImage: input.swatchImage, updatedAt: new Date() })
@@ -989,6 +993,9 @@ export async function generateVariants({
         costMinor: template?.costMinor ?? null,
         costCurrency: template?.costMinor == null ? null : template.costCurrency,
         weightGrams: template?.weightGrams ?? null,
+        // Alcohol: the template's volume and strength, so the copied prices are held to minimum unit pricing.
+        volumeMl: template?.volumeMl ?? null,
+        abvBp: template?.abvBp ?? null,
         position: position++,
         active: !input.inactive,
       })
@@ -1026,6 +1033,8 @@ export async function generateVariants({
     }
     created.push({ id: row.id, sku: skus[i]!, title, valueIds: combo });
   }
+  // Minimum unit pricing for alcohol (src/lib/restricted/admin.ts): refused, and rolled back, if too low.
+  await assertAlcoholPricesAllowed(tx, { variantIds: created.map((c) => c.id) });
   await recordPriceHistory(tx, history, admin, now);
   await touchProduct(tx, product.id);
   await checkOptionRules(tx);
@@ -1288,6 +1297,8 @@ export async function bulkEditVariants({
     }
   }
   if (problems.length > 0) throw new UserError(problems.join("; "));
+  // Minimum unit pricing for alcohol (src/lib/restricted/admin.ts): refused, and rolled back, if too low.
+  if (touchesPrices) await assertAlcoholPricesAllowed(tx, { variantIds: rows.map((r) => r.id) });
   await recordPriceHistory(tx, history, admin, now);
   await touchProduct(tx, product.id);
   return {

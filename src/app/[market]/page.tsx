@@ -9,6 +9,7 @@ import { resolveVariant } from "@/lib/catalog/variant-select";
 import { checkoutAvailabilityForRequest } from "@/lib/checkout/availability";
 import { getDb } from "@/lib/db";
 import { alternatesFor, getMarket, type Market, marketPath } from "@/lib/markets";
+import { loadMedicines } from "@/lib/medicines/data";
 import { getSubscribeOffer } from "@/lib/subscriptions/settings";
 import { shop } from "@/shop.config";
 
@@ -113,7 +114,11 @@ async function FeaturedProduct({
       </div>
     );
   }
-  const [subscribe, query] = await Promise.all([getSubscribeOffer(db, product.id), searchParams]);
+  const [subscribe, query, medicines] = await Promise.all([
+    getSubscribeOffer(db, product.id),
+    searchParams,
+    product.medicine ? loadMedicines(db, [product.id]) : null,
+  ]);
   const variant = resolveVariant(product, query);
   return (
     <ProductView
@@ -122,6 +127,7 @@ async function FeaturedProduct({
       open={avail.open}
       subscribe={subscribe}
       variantId={variant?.id ?? null}
+      medicine={medicines?.get(product.id) ?? null}
     />
   );
 }

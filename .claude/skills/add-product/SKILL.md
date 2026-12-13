@@ -1,6 +1,6 @@
 ---
 name: add-product
-description: Add or change a product in this Yifshop shop: options (size, colour), personalised fields, pre-order, coming soon, a sale, subscribe & save, photos, stock. Use when the user says "add a product", "change this product's price", "put X on sale", "make X a pre-order", or wants products loaded into a running shop.
+description: Add or change a product in this Yifshop shop: options (size, colour), personalised fields, pre-order, coming soon, a sale, subscribe & save, photos, stock, age-restricted (alcohol, tobacco, vapes), non-prescription medicines. Use when the user says "add a product", "change this product's price", "put X on sale", "make X a pre-order", or wants products loaded into a running shop.
 ---
 
 # Add or change a product
@@ -61,6 +61,9 @@ A full example is in `example-product.json` next to this file.
 | `searchText` | string | Extra words for search. |
 | `sortOrder` | integer | Order on the home page, lowest first. |
 | `subscribe` | object or null | `{ "percentOff": 10, "intervals": [{ "unit": "month", "count": 1 }] }`. `null` switches it off. |
+| `restricted` | `"alcohol"`, `"tobacco"`, `"nicotine"` or null | Age-restricted (vapes and pouches are `nicotine`). Sold only where `restricted` in `src/shop.config.ts` switches it on. See below. |
+| `minimumAge` | integer or null | The product's own minimum age. Can raise the market's age, never lower it. |
+| `medicine` | object or null | A non-prescription medicine. Sold only where `medicines` in `src/shop.config.ts` switches its category on. See below. `null` makes it an ordinary product. |
 | `options` | array | What the customer chooses between: Size, Colour (at most 3). See below. Leave out for a product with one variant. |
 | `variants` | array | What is bought: one per combination of options. See below. |
 | `defaultSku` | string or null | The variant shown first. Left out: the first one in stock. |
@@ -91,6 +94,8 @@ Each variant:
 | `stock` | integer or null | Units available to sell, at the default location. `null`: not counted (made to order, digital). |
 | `weightGrams` | integer or null | Packed weight, for shipping labels. |
 | `active` | boolean | `false` hides the variant. |
+| `volumeMl` | integer or null | Alcohol: one unit's volume in ml, for minimum unit pricing. |
+| `abv` | number or null | Alcohol: strength in % (`40`, `12.5`). |
 
 What a left-out key does on an existing product:
 
@@ -99,11 +104,16 @@ What a left-out key does on an existing product:
 - A variant's `stock` left out keeps the current figure. A new figure is recorded in the stock ledger as a count at the default location.
 - Variants not in the file are left as they are. The command lists them. Turn one off with `"active": false`; never delete a variant that has been ordered.
 - `subscribe` left out keeps the current setting.
+- `restricted` and `minimumAge` left out keep the current setting; a variant's `volumeMl` and `abv` too.
+- `medicine` left out keeps the current setting; given, it replaces the product's whole medicine details.
 - `options` left out keeps the product's options. Given, options and values missing from the product are added, kinds, swatches and value photos are set, and both follow the file's order. Values not in the file are kept, after the listed ones. An option the product has that the file leaves out is refused (delete it in the admin), except `Option`, which the file's options replace.
 
 ## Cases people ask about
 
-**Photos.** Square, since cards and the gallery crop to a square. JPG or WebP, about 1600 x 1600 pixels, under about 500 KB each. Put them in `public/products/` with lower-case names and no spaces, and give every photo a real `alt`. Up to 20 per product. Photos on another host also need that host in `CSP_IMG_ORIGINS` (see `.env.example`). On a hosted shop, a new file in `public/` needs a deploy before it shows.
+**Photos.** Square, since cards and the gallery crop to a square. Give every photo a real `alt`. Up to 20 per product.
+- **On a live shop**: the owner uploads them in the admin (product page, Photos card: drop files or "Add photos", drag to reorder, first is the main photo, alt text required). Uploads go to Cloudflare R2 (`docs/deploy.md`, "Photo storage"); the server checks the type (JPEG, PNG, WebP, AVIF), removes location and camera details, shrinks to 2000 px and saves WebP. Without R2 the admin can only add photos by URL. Locally, uploads go to `public/uploads/` (gitignored).
+- **Before launch** (seed or `pnpm product add`): JPG or WebP, about 1600 x 1600 pixels, under about 500 KB each, in `public/products/` with lower-case names and no spaces. On a hosted shop, a new file in `public/` needs a deploy before it shows, so use the admin uploader there instead.
+- Photos on another host (an `https://` link) need that host in `CSP_IMG_ORIGINS` (see `.env.example`); the R2 address is allowed automatically.
 
 **A product with options** (size, colour). List them in `options`, and give each variant its `options` by name: one variant per combination you sell, each with its own `sku`, prices and stock. You needn't make every combination: the product page greys out the ones that don't exist and marks the ones sold out (a customer can ask to be emailed when a sold-out one is back). Give each colour a swatch and, ideally, its own photo (`image`). See `cotton-tee` in `src/db/seed.ts`.
 
@@ -120,6 +130,65 @@ The older format, one `title` per variant and no `options`, still works: the tit
 **Putting it on sale.** One variant in one market: its `sale` key. A percentage off a whole product in one market: "Put on sale" on the product's page in the admin (no file needed). In IE and EU the struck-through price is the lowest of the previous 30 days, worked out for you. `README.md` ("Sales") has the rules. Shop-wide discount codes are in `/admin/discounts`, not on the product.
 
 **Subscribe & save.** `"subscribe": { "percentOff": 10, "intervals": [...] }`. The intervals offered are a fixed list (`INTERVAL_CHOICES` in `src/lib/subscriptions/settings.ts`): every 1, 2, 3, 4, 6 or 8 weeks, or 1, 2, 3 or 6 months. Live renewals need Stripe Billing set up (`docs/operations.md`, "Subscriptions").
+
+**Alcohol, tobacco, vapes.** Set `restricted` (and for alcohol each variant's `volumeMl` and `abv`). The product shows as "Not available in this country" until the owner switches the category on for a market in `restricted.markets` in `src/shop.config.ts`, which is a legal decision for them, not you: point them to `docs/restricted-products.md` and don't switch it on unasked. Where a market has minimum unit pricing (Ireland: 10c per gram of alcohol), a price below it is refused. Restricted products can't have `subscribe`. Never add them to the seed's sample products (the demo stays neutral). Example file:
+
+```json
+{
+  "slug": "harbour-gin",
+  "title": "Harbour Gin",
+  "summary": "Small-batch gin, 70 cl",
+  "category": "general",
+  "restricted": "alcohol",
+  "photos": [{ "src": "/products/harbour-gin.jpg", "alt": "A bottle of Harbour Gin" }],
+  "variants": [
+    { "sku": "GIN-70CL", "title": "70 cl", "volumeMl": 700, "abv": 40, "prices": { "IE": 3800, "GB": 3400 }, "stock": 24 }
+  ]
+}
+```
+
+In Ireland 700 ml at 40% must cost at least EUR 22.10. Check the category's tax rate with the owner: alcohol is often not `general`.
+
+**Medicines (non-prescription).** Set `medicine`: `category` is `"general_sale"` or `"pharmacy_only"`; prescription-only is refused and can't be sold. `ingredients` lists each active ingredient by name with its strength per unit (a tablet, a ml) and unit (`mg`, `mcg`, `g`, `ml`, `iu`, `percent`); new names join the shop's ingredient list. Optional: `unitsPerPack`, `doseForm`, `leafletUrl` (https), `warnings`, `questions` (asked at checkout; each answer leads to `allow`, `warn`, `block` or `review`) and `limits` (`days: null` per order, or a number of days per customer; `maxPacks`, or `maxMg` on an ingredient in the admin). Which medicines, questions and limits are a pharmacist's decision, not yours: ask the owner, and point them to `docs/medicines.md`. Don't switch the category on in `src/shop.config.ts` unasked. Medicines can't have `subscribe` or `restricted`. Never add them to the seed's sample products. Example file:
+
+```json
+{
+  "slug": "ibuprofen-200",
+  "title": "Ibuprofen 200 mg tablets",
+  "summary": "Pain relief, 24 tablets",
+  "status": "live",
+  "medicine": {
+    "category": "pharmacy_only",
+    "ingredients": [{ "name": "Ibuprofen", "strength": 200, "unit": "mg" }],
+    "unitsPerPack": 24,
+    "doseForm": "tablets",
+    "leafletUrl": "https://example.com/leaflets/ibuprofen-200.pdf",
+    "warnings": "Do not take with other medicines containing ibuprofen or other NSAIDs.",
+    "questions": [
+      {
+        "key": "stomach",
+        "text": "Have you ever had a stomach ulcer?",
+        "type": "yes_no",
+        "yes": { "action": "block", "message": "Ibuprofen isn't suitable if you've had a stomach ulcer. Please talk to a pharmacist." },
+        "no": { "action": "allow" }
+      },
+      {
+        "key": "other",
+        "text": "Do you take any other medicines?",
+        "type": "select",
+        "options": [
+          { "label": "No", "outcome": { "action": "allow" } },
+          { "label": "Yes", "outcome": { "action": "review" } }
+        ]
+      }
+    ],
+    "limits": [{ "days": null, "maxPacks": 1, "maxMg": null }, { "days": 30, "maxPacks": 2, "maxMg": null }]
+  },
+  "variants": [{ "sku": "IBU-200-24", "prices": { "IE": 450 }, "stock": 40 }]
+}
+```
+
+A `number` question has `min`, `max` and `ranges`: `[{ "min": 65, "outcome": { "action": "review" } }]`. Clash rules between ingredients are set in the admin (Pharmacy > Ingredients and clash rules), not in the file.
 
 **Changing a price only.** Write the file with the product's `slug`, `title` and the variants with their new `prices`. Include any `sale` you want to keep.
 
