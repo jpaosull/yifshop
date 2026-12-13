@@ -39,7 +39,8 @@ export type Doc = { path: string; title: string; description: string };
 
 function firstHeading(text: string, fallback: string): string {
   const m = /^#\s+(.+)$/m.exec(stripFrontmatter(text));
-  return m ? m[1]!.replace(/<[^>]+>/g, "").trim() : fallback;
+  // Plain text for a Markdown link title: drop angle brackets altogether rather than try to strip tags.
+  return m ? m[1]!.replace(/[<>]/g, "").trim() : fallback;
 }
 
 function stripFrontmatter(text: string): string {

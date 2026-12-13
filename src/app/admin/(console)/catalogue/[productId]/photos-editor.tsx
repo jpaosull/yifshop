@@ -46,6 +46,17 @@ const DECODABLE = /^image\/(jpeg|png|webp|avif|heic|heif)$/;
  * Alt text to start from: the product's title, with the colour when the file name names one of its colours
  * ("mug-navy.jpg" on a mug with a Navy colour: "Mug in Navy"). The owner edits it.
  */
+/** Only https, same-site paths and local previews (blob:) are shown as thumbnails. */
+function safeImageSrc(src: string | undefined): string | undefined {
+  if (!src) return undefined;
+  if (src.startsWith("blob:") || (src.startsWith("/") && !src.startsWith("//"))) return src;
+  try {
+    return new URL(src).protocol === "https:" ? src : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function suggestAlt(title: string, fileName: string, colours: string[]): string {
   const name = fileName.toLowerCase().replace(/\.[a-z0-9]+$/, "");
   const words = ` ${name.replace(/[^a-z0-9]+/g, " ")} `;
@@ -242,7 +253,7 @@ export function PhotosEditor({
       {items.length > 0 ? (
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3" aria-label="Photos, the first is the main one">
           {items.map((item, i) => {
-            const src = item.status === "ready" ? item.src : previews.current.get(item.id);
+            const src = safeImageSrc(item.status === "ready" ? item.src : previews.current.get(item.id));
             const label = item.alt.trim() || item.name || `Photo ${i + 1}`;
             return (
               <li

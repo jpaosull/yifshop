@@ -168,7 +168,8 @@ export function answerLabel(q: HealthQuestion | undefined, value: string): strin
 
 /** Only the health-question fields of a posted form (answers and ticks), so nothing else is passed on. */
 export function healthFieldsFromForm(raw: Record<string, unknown>): Record<string, string> {
-  const out: Record<string, string> = {};
+  // A prototype-less object: keys come from the posted form.
+  const out: Record<string, string> = Object.create(null);
   for (const [k, v] of Object.entries(raw)) {
     if ((k.startsWith("hq__") || k.startsWith("hqack__")) && typeof v === "string" && k.length < 120) {
       out[k] = v.slice(0, 200);
