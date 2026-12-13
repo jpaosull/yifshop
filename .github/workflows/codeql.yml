@@ -32,7 +32,7 @@ jobs:
       # Read the workflow runs, which private repositories need for the analysis.
       actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: github/codeql-action/init@v4
         with:
           languages: javascript-typescript

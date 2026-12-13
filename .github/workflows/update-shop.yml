@@ -103,7 +103,7 @@ jobs:
           }
           echo "run=true" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         if: steps.guard.outputs.run == 'true'
         with:
           fetch-depth: 0
