@@ -1,0 +1,69 @@
+# For each published release: a software bill of materials (SBOM) and signed build provenance, attached to
+# the release.
+#
+# - yifshop-<version>.cdx.json: every package in pnpm-lock.yaml with its version and license, in CycloneDX
+#   format (made by Syft through anchore/sbom-action; dev tools are listed too).
+# - yifshop-<version>.tar.gz: the source of the tagged commit.
+# - SHA256SUMS: their checksums.
+# - GitHub artifact attestations for them, signed through Sigstore, so anyone can check they were made by
+#   this workflow from this repository:
+#     gh attestation verify yifshop-<version>.tar.gz -R jpaosull/yifshop
+#
+# Only in the Yifshop repository itself; a copy skips it.
+
+name: Release artifacts
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to make the artifacts for, such as v0.1.0."
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  artifacts:
+    name: SBOM and provenance
+    if: github.repository == 'jpaosull/yifshop'
+    runs-on: ubuntu-latest
+    permissions:
+      attestations: write
+      contents: write
+      id-token: write
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - name: Version
+        run: |
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+          mkdir -p dist
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: dist/yifshop-${{ env.VERSION }}.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: Source archive and checksums
+        run: |
+          git archive --format=tar.gz --prefix="yifshop-${VERSION}/" -o "dist/yifshop-${VERSION}.tar.gz" HEAD
+          (cd dist && sha256sum * > SHA256SUMS)
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: dist/*
+      - uses: actions/attest-sbom@bd218ad0dbcb3e146bd073d1d9c6d78e08aa8a0b # v2.4.0
+        with:
+          subject-path: dist/yifshop-${{ env.VERSION }}.tar.gz
+          sbom-path: dist/yifshop-${{ env.VERSION }}.cdx.json
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
