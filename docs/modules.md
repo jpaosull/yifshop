@@ -87,7 +87,7 @@ an id, a name, and whichever of these hooks it needs.
 | `catalogue` | Price checks when staff change prices, what a new variant copies | `src/lib/catalog/admin.ts`, `options-admin.ts` |
 | `productFile` | Its keys in a product file (zod schemas), the permission and API scope each needs, and how each is saved (through its own `MutationSpec`) | `src/lib/catalog/import.ts` (`pnpm product add`, `upsert_product`) |
 | `seedProduct` | Its details of a seeded product | `src/db/seed.ts` |
-| `admin` | Its permissions, API token scopes, and admin sections with pages. None may repeat a key core or another module already has: `permissions()`, `scopeInfo()` and `adminSections()` throw (`mergeModuleKeys` in the registry) | `src/lib/auth/admin/roles.ts`, `src/lib/api-tokens`, the admin nav |
+| `admin` | Its permissions, API token scopes, and admin sections with pages. A section may say where it sits in the sidebar: `parent` (a section it is listed under), `area` (`main`, `channels` or `settings`), an `icon` (lucide name, kebab-case) a one-line `description` for the Settings page, and `listed()` to leave it out of the sidebar and Settings page while the shop doesn't use it (it still opens by its address and in the search). None may repeat a key core or another module already has: `permissions()`, `scopeInfo()` and `adminSections()` throw (`mergeModuleKeys` in the registry) | `src/lib/auth/admin/roles.ts`, `src/lib/api-tokens`, the admin nav |
 | `messages` | The words for its own error codes | the cart and checkout |
 | `ui` | Its parts of core's pages (below), loaded only when a page needs them | `src/components/modules/slots.tsx` |
 
@@ -99,7 +99,7 @@ A module's `ui` can fill these slots:
 | `CheckoutFields` | Inside the checkout form. Fields read the form's state with `useCheckoutFields()` (`src/components/checkout/module-fields.tsx`) |
 | `MarketOverlay` | Once on every page of a market section, in its own Suspense (the entry age gate) |
 | `FooterSlot` | The foot of the footer (the EU common logo) |
-| `AdminProductPanel` | A card on the admin product page, in the main or side column |
+| `AdminProductPanel` | A row among the optional extras on the admin product page; its `show(props)` hides it when the shop has the feature off and the product has nothing set |
 | `AdminOrderCard` | A card on the admin order page |
 | `AdminMarketsCard` | A card on the admin Markets page |
 | `pages` | Storefront pages at `/m/<module id>/<path>` (the age-restricted module's `/m/age-restricted`) |

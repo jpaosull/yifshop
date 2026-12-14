@@ -13,7 +13,7 @@ import { RestrictedItemsStep } from "./components/RestrictedItemsStep";
 import { RestrictedNotice } from "./components/RestrictedNotice";
 import { orderMinimumAge } from "./lines";
 import { AgeRestrictedPage, metadata as refusedMetadata } from "./pages/refused";
-import { ageGateAge, restrictedSaleCheck } from "./rules";
+import { ageGateAge, anyRestrictedSales, restrictedSaleCheck } from "./rules";
 
 const restriction = (p: { restricted?: RestrictedCategory | null; minAge?: number | null }) => ({
   restricted: p.restricted ?? null,
@@ -32,8 +32,12 @@ const ui: ModuleUi = {
   // Only in a market that sells age-restricted products (shop.config.ts `restricted`).
   MarketOverlay: ({ market }) => (ageGateAge(market) ? <AgeGate market={market} /> : null),
 
+  // Only when a market sells a restricted category (shop.config.ts `restricted`) or this product has a
+  // restriction already, so it can be seen and cleared.
   AdminProductPanel: {
     placement: "aside",
+    show: ({ product }) =>
+      anyRestrictedSales() || (product.restricted ?? null) !== null || (product.minAge ?? null) !== null,
     Component: ({ product, variants, canWrite }) => (
       <RestrictionSection
         productId={product.id}

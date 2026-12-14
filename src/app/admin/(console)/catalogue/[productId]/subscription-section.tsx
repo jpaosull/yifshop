@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { intervalKey, intervalLabel, type SubscriptionIntervalOption } from "@/lib/subscriptions/plan";
 import { INTERVAL_CHOICES } from "@/lib/subscriptions/settings";
 import { ActionForm } from "../../_components/action-form";
-import { Section } from "../../_components/ui";
+import { OptionalRow } from "../../_components/optional-row";
 import { saveSubscriptionSettingsAction } from "../actions";
 
 export function SubscriptionSection({
@@ -28,19 +28,19 @@ export function SubscriptionSection({
   const chosen = new Set((settings?.intervals ?? []).map(intervalKey));
   const description =
     "Customers can subscribe on the product page and get each delivery at this % off the current price (sale prices included). The price is fixed when they subscribe; changes here apply to new subscribers only.";
+  const summary = settings?.enabled
+    ? `${settings.discountBp / 100}% off, ${settings.intervals.map(intervalLabel).join(", ").toLowerCase()}`
+    : "Not offered";
   if (!canWrite) {
-    return (
-      <Section title="Subscribe & save" description={description}>
-        <p className="text-sm text-muted-foreground">
-          {settings?.enabled
-            ? `${settings.discountBp / 100}% off, ${settings.intervals.map(intervalLabel).join(", ").toLowerCase()}`
-            : "Off"}
-        </p>
-      </Section>
-    );
+    return <OptionalRow title="Subscribe & save" summary={summary} action={null} />;
   }
   return (
-    <Section title="Subscribe & save" description={description}>
+    <OptionalRow
+      title="Subscribe & save"
+      summary={summary}
+      description={description}
+      action={settings?.enabled ? "Edit" : "Set up"}
+    >
       <ActionForm action={saveSubscriptionSettingsAction} submit="Save subscription settings">
         <input type="hidden" name="productId" value={productId} />
         <FieldGroup>
@@ -86,6 +86,6 @@ export function SubscriptionSection({
           </FieldSet>
         </FieldGroup>
       </ActionForm>
-    </Section>
+    </OptionalRow>
   );
 }

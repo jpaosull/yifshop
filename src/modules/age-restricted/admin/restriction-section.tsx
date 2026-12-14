@@ -3,7 +3,7 @@
 // age, is set per market in shop.config.ts `restricted` (shown under Markets).
 
 import { ActionForm } from "@/app/admin/(console)/_components/action-form";
-import { Section } from "@/app/admin/(console)/_components/ui";
+import { OptionalRow } from "@/app/admin/(console)/_components/optional-row";
 import { OptionSelect } from "@/app/admin/(console)/catalogue/option-select";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -40,19 +40,19 @@ export function RestrictionSection({
       ? `Sold in ${sellsIn.join(", ")}.`
       : "Not sold in any market yet: shown as unavailable."
     : null;
+  const summary = `${restricted ? RESTRICTED_LABELS[restricted] : "Not age restricted"}${
+    minAge ? `, ${minAge}+` : ""
+  }${where ? ` · ${where}` : ""}`;
   if (!canWrite) {
-    return (
-      <Section title="Age restriction" description={description}>
-        <p className="text-sm text-muted-foreground">
-          {restricted ? RESTRICTED_LABELS[restricted] : "None"}
-          {minAge ? `, ${minAge}+` : ""}
-          {where ? ` ${where}` : ""}
-        </p>
-      </Section>
-    );
+    return <OptionalRow title="Age restriction" summary={summary} action={null} />;
   }
   return (
-    <Section title="Age restriction" description={description}>
+    <OptionalRow
+      title="Age restriction"
+      summary={summary}
+      description={description}
+      action={restricted ? "Edit" : "Set up"}
+    >
       <div className="flex flex-col gap-6">
         <ActionForm action={setProductRestrictionAction} submit="Save age restriction">
           <input type="hidden" name="productId" value={productId} />
@@ -120,6 +120,6 @@ export function RestrictionSection({
             ))
           : null}
       </div>
-    </Section>
+    </OptionalRow>
   );
 }

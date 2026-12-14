@@ -1,7 +1,10 @@
 // A product's returns and gift wrap, and its knowledge: attributes (with the category's suggested rows),
 // questions and answers, food information with the 14 allergens, and PDF downloads
 // (docs/returns-gifts-details.md). Each card saves on its own, through src/lib/catalog/knowledge-admin.ts.
+import { ChevronDownIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   Field,
   FieldDescription,
@@ -24,6 +27,7 @@ import {
 } from "@/lib/catalog/knowledge";
 import { MAX_RETURN_NOTE, RETURN_RULE_LABELS, RETURN_RULES, suggestedReturnRule } from "@/lib/returns/rules";
 import { ActionForm } from "../../_components/action-form";
+import { OptionalRow } from "../../_components/optional-row";
 import { DescriptionList, Section } from "../../_components/ui";
 import {
   setProductAttributesAction,
@@ -41,6 +45,7 @@ export function ReturnsSection({
   returnRule,
   returnNote,
   giftWrap,
+  giftsOffered,
   hasFields,
   canWrite,
 }: {
@@ -48,30 +53,31 @@ export function ReturnsSection({
   returnRule: ReturnRule;
   returnNote: string | null;
   giftWrap: boolean;
+  /** Gift options are switched on in at least one market (Gift options in the admin). */
+  giftsOffered: boolean;
   hasFields: boolean;
   canWrite: boolean;
 }) {
   const suggest = returnRule === "standard" && suggestedReturnRule(hasFields ? [1] : []) === "personalised";
+  // Gift wrap is allowed unless switched off for the product. With no market offering gifts the checkbox only
+  // matters when it was switched off (so it can be seen and put back); the allowed state is still posted.
+  const showGift = giftsOffered || !giftWrap;
+  const title = showGift ? "Returns and gift wrap" : "Returns";
+  const returnsText =
+    returnRule === "custom" ? `Can't be returned: ${returnNote}` : RETURN_RULE_LABELS[returnRule];
+  const summary = showGift
+    ? `${returnsText} · ${giftWrap ? "can be gift wrapped" : "no gift wrap"}`
+    : returnsText;
   if (!canWrite) {
-    return (
-      <Section title="Returns and gift wrap">
-        <DescriptionList
-          items={[
-            {
-              term: "Returns",
-              description:
-                returnRule === "custom" ? `Can't be returned: ${returnNote}` : RETURN_RULE_LABELS[returnRule],
-            },
-            { term: "Gift wrap", description: giftWrap ? "Can be gift wrapped" : "Not gift wrapped" },
-          ]}
-        />
-      </Section>
-    );
+    return <OptionalRow title={title} summary={summary} action={null} />;
   }
+  const isDefault = returnRule === "standard" && giftWrap;
   return (
-    <Section
-      title="Returns and gift wrap"
+    <OptionalRow
+      title={title}
+      summary={summary}
       description="Items made to order, perishable or sealed for hygiene can usually be left out of the 14-day right to cancel. Customers see the reason before they pay."
+      action={isDefault ? "Set up" : "Edit"}
     >
       <ActionForm action={setProductReturnsAction} submit="Save">
         <input type="hidden" name="productId" value={productId} />
@@ -106,20 +112,24 @@ export function ReturnsSection({
               returned:&rdquo;.
             </FieldDescription>
           </Field>
-          <Field orientation="horizontal">
-            <Checkbox
-              key={String(giftWrap)}
-              id={`gw-${productId}`}
-              name="giftWrap"
-              defaultChecked={giftWrap}
-            />
-            <FieldLabel htmlFor={`gw-${productId}`} className="font-normal">
-              Can be gift wrapped
-            </FieldLabel>
-          </Field>
+          {showGift ? (
+            <Field orientation="horizontal">
+              <Checkbox
+                key={String(giftWrap)}
+                id={`gw-${productId}`}
+                name="giftWrap"
+                defaultChecked={giftWrap}
+              />
+              <FieldLabel htmlFor={`gw-${productId}`} className="font-normal">
+                Can be gift wrapped
+              </FieldLabel>
+            </Field>
+          ) : (
+            <input type="hidden" name="giftWrap" value="on" />
+          )}
         </FieldGroup>
       </ActionForm>
-    </Section>
+    </OptionalRow>
   );
 }
 
@@ -136,27 +146,34 @@ export function AttributesSection({
   category: string;
   canWrite: boolean;
 }) {
+  const summary =
+    attributes.length > 0
+      ? `${attributes.length} ${attributes.length === 1 ? "detail" : "details"}: ${attributes
+          .slice(0, 3)
+          .map((a) => a.label)
+          .join(", ")}${attributes.length > 3 ? "…" : ""}`
+      : "No details";
   return (
-    <Section
+    <OptionalRow
       title="Details"
+      summary={summary}
       description={`Facts shown in a table on the product page (and to search engines): material, size, weight. A variant can have its own value for any of them.${suggested.length > 0 ? ` Suggested rows come from the "${category}" category.` : ""}`}
+      action={canWrite ? (attributes.length > 0 ? "Edit" : "Add") : attributes.length > 0 ? "View" : null}
     >
       {canWrite ? (
         <ActionForm action={setProductAttributesAction} submit="Save details">
           <input type="hidden" name="productId" value={productId} />
           <AttributesEditor initial={attributes} suggested={suggested} max={MAX_ATTRIBUTES} />
         </ActionForm>
-      ) : attributes.length > 0 ? (
+      ) : (
         <DescriptionList
           items={attributes.map((a) => ({
             term: a.label,
             description: `${a.value}${a.unit ? ` ${a.unit}` : ""}`,
           }))}
         />
-      ) : (
-        <p className="text-sm text-muted-foreground">No details.</p>
       )}
-    </Section>
+    </OptionalRow>
   );
 }
 
@@ -170,21 +187,23 @@ export function FaqsSection({
   canWrite: boolean;
 }) {
   return (
-    <Section
+    <OptionalRow
       title="Questions and answers"
+      summary={
+        faqs.length > 0 ? `${faqs.length} ${faqs.length === 1 ? "question" : "questions"}` : "No questions"
+      }
       description="Your answers to what customers ask, shown on the product page."
+      action={canWrite ? (faqs.length > 0 ? "Edit" : "Add") : faqs.length > 0 ? "View" : null}
     >
       {canWrite ? (
         <ActionForm action={setProductFaqsAction} submit="Save questions">
           <input type="hidden" name="productId" value={productId} />
           <FaqsEditor initial={faqs} max={MAX_FAQS} />
         </ActionForm>
-      ) : faqs.length > 0 ? (
-        <DescriptionList items={faqs.map((f) => ({ term: f.question, description: f.answer }))} />
       ) : (
-        <p className="text-sm text-muted-foreground">No questions.</p>
+        <DescriptionList items={faqs.map((f) => ({ term: f.question, description: f.answer }))} />
       )}
-    </Section>
+    </OptionalRow>
   );
 }
 
@@ -198,29 +217,23 @@ export function FoodSection({
   canWrite: boolean;
 }) {
   const id = productId;
+  const summary = food ? allergenText(food) || "Food or drink, no allergens declared" : "Not food or drink";
   if (!canWrite) {
-    return (
-      <Section title="Food information">
-        <p className="text-sm">{food ? allergenText(food) || "No allergens declared." : "Not food."}</p>
-      </Section>
-    );
+    return <OptionalRow title="Food information" summary={summary} action={null} />;
   }
   const n = food?.nutrition ?? null;
   return (
-    <Section
+    <OptionalRow
       title="Food information"
+      summary={summary}
       description="For food: the ingredients and the 14 allergens must be shown before purchase when food is sold online in the EU and UK. They show on the product page and in the cart."
+      action={food ? "Edit" : "This is food or drink"}
     >
       <ActionForm action={setProductFoodAction} submit="Save food information">
         <input type="hidden" name="productId" value={productId} />
         <FieldGroup>
           <Field orientation="horizontal">
-            <Checkbox
-              key={String(food !== null)}
-              id={`food-${id}`}
-              name="isFood"
-              defaultChecked={food !== null}
-            />
+            <Checkbox id={`food-${id}`} name="isFood" defaultChecked />
             <FieldLabel htmlFor={`food-${id}`} className="font-normal">
               This product is food or drink
             </FieldLabel>
@@ -289,42 +302,56 @@ export function FoodSection({
               />
             </Field>
           </div>
-          <FieldSet>
-            <FieldLegend variant="label">Nutrition (optional)</FieldLegend>
-            <FieldDescription>Fill in every figure, or leave them all empty.</FieldDescription>
-            <Field className="max-w-48">
-              <FieldLabel htmlFor={`per-${id}`}>Per</FieldLabel>
-              <OptionSelect
-                key={n?.per ?? "100g"}
-                id={`per-${id}`}
-                name="nutritionPer"
-                defaultValue={n?.per ?? "100g"}
-                options={[
-                  { value: "100g", label: "100 g" },
-                  { value: "100ml", label: "100 ml" },
-                ]}
+          <Collapsible defaultOpen={n !== null} className="flex flex-col gap-3">
+            <CollapsibleTrigger
+              render={<Button type="button" variant="outline" size="sm" className="self-start" />}
+              className="group/nutrition"
+            >
+              Nutrition (optional)
+              <ChevronDownIcon
+                data-icon="inline-end"
+                className="transition-transform group-data-[panel-open]/nutrition:rotate-180"
               />
-            </Field>
-            <div className="grid gap-3 sm:grid-cols-4">
-              {NUTRITION_ROWS.map((r) => (
-                <Field key={r.key}>
-                  <FieldLabel htmlFor={`n-${r.key}-${id}`}>
-                    {r.label} ({r.unit})
-                  </FieldLabel>
-                  <Input
-                    id={`n-${r.key}-${id}`}
-                    name={`n_${r.key}`}
-                    inputMode="decimal"
-                    defaultValue={n ? String(n[r.key]) : ""}
-                    className="tabular-nums"
+            </CollapsibleTrigger>
+            <CollapsibleContent keepMounted className="flex flex-col gap-3">
+              <FieldSet>
+                <FieldLegend variant="label">Nutrition (optional)</FieldLegend>
+                <FieldDescription>Fill in every figure, or leave them all empty.</FieldDescription>
+                <Field className="max-w-48">
+                  <FieldLabel htmlFor={`per-${id}`}>Per</FieldLabel>
+                  <OptionSelect
+                    key={n?.per ?? "100g"}
+                    id={`per-${id}`}
+                    name="nutritionPer"
+                    defaultValue={n?.per ?? "100g"}
+                    options={[
+                      { value: "100g", label: "100 g" },
+                      { value: "100ml", label: "100 ml" },
+                    ]}
                   />
                 </Field>
-              ))}
-            </div>
-          </FieldSet>
+                <div className="grid gap-3 sm:grid-cols-4">
+                  {NUTRITION_ROWS.map((r) => (
+                    <Field key={r.key}>
+                      <FieldLabel htmlFor={`n-${r.key}-${id}`}>
+                        {r.label} ({r.unit})
+                      </FieldLabel>
+                      <Input
+                        id={`n-${r.key}-${id}`}
+                        name={`n_${r.key}`}
+                        inputMode="decimal"
+                        defaultValue={n ? String(n[r.key]) : ""}
+                        className="tabular-nums"
+                      />
+                    </Field>
+                  ))}
+                </div>
+              </FieldSet>
+            </CollapsibleContent>
+          </Collapsible>
         </FieldGroup>
       </ActionForm>
-    </Section>
+    </OptionalRow>
   );
 }
 
@@ -340,9 +367,15 @@ export function DownloadsSection({
   canWrite: boolean;
 }) {
   return (
-    <Section
+    <OptionalRow
       title="Downloads"
+      summary={
+        downloads.length > 0
+          ? `${downloads.length} ${downloads.length === 1 ? "download" : "downloads"}: ${downloads.map((d) => d.name).join(", ")}`
+          : "No downloads"
+      }
       description={`PDFs customers can download from the product page: a certificate, care guide or manual. Up to ${MAX_DOWNLOADS}, ${MAX_DOWNLOAD_BYTES / 1024 / 1024} MB each.`}
+      action={canWrite ? (downloads.length > 0 ? "Edit" : "Add") : null}
     >
       {canWrite ? (
         <ActionForm action={setProductDownloadsAction} submit="Save downloads">
@@ -355,16 +388,8 @@ export function DownloadsSection({
             canUpload={canUpload}
           />
         </ActionForm>
-      ) : downloads.length > 0 ? (
-        <ul className="flex flex-col gap-1 text-sm">
-          {downloads.map((d) => (
-            <li key={d.src}>{d.name}</li>
-          ))}
-        </ul>
-      ) : (
-        <p className="text-sm text-muted-foreground">No downloads.</p>
-      )}
-    </Section>
+      ) : null}
+    </OptionalRow>
   );
 }
 
