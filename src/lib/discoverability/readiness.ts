@@ -274,11 +274,12 @@ export async function readinessReport(
   }
 
   // Settings.
+  const placeholderUrl = isExampleHost(shop.url);
   checks.push({
     key: "site-url",
     title: "Shop address",
-    status: /example\.com/.test(shop.url) ? "todo" : "ok",
-    detail: /example\.com/.test(shop.url)
+    status: placeholderUrl ? "todo" : "ok",
+    detail: placeholderUrl
       ? "url in src/shop.config.ts is still example.com. Feeds, the sitemap and llms.txt use your real address once SITE_URL or the Vercel domain is set, but set it here too."
       : `Links in feeds, the sitemap and llms.txt point at ${shop.url}.`,
   });
@@ -308,4 +309,14 @@ export async function readinessReport(
       : "Off. Turn on discoverability.indexNow in src/shop.config.ts to tell Bing and others about changes as they happen.",
   });
   return { checks, liveProducts: rows.length };
+}
+
+/** Whether the shop's address is still the template's example.com (or a subdomain of it). */
+function isExampleHost(url: string): boolean {
+  try {
+    const host = new URL(url).hostname;
+    return host === "example.com" || host.endsWith(".example.com");
+  } catch {
+    return false;
+  }
 }

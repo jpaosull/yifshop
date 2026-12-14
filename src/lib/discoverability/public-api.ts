@@ -39,9 +39,8 @@ export const productsQuery = z.object({
 const marketQuery = z.object({ market: marketParam });
 
 function query(url: URL): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [k, v] of url.searchParams) if (v !== "") out[k] = v;
-  return out;
+  // Object.fromEntries defines own properties, so a query key can't reach the prototype.
+  return Object.fromEntries([...url.searchParams].filter(([, v]) => v !== ""));
 }
 
 function badRequest(error: z.ZodError): Response {
