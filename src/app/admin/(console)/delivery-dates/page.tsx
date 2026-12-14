@@ -245,9 +245,9 @@ export default async function DeliveryDatesPage() {
       subtitle={`Let customers choose the day (and time) their order is delivered or collected. Times are in the shop's time zone, ${shop.timeZone}. Products can need more notice, or be limited per day, on their own page.`}
     >
       <p className="text-sm text-muted-foreground">
-        Click and collect is set up per stock location, under{" "}
-        <Link href="/admin/locations" className="underline underline-offset-4">
-          Locations
+        Choose where customers collect from under{" "}
+        <Link href="/admin/collection" className="underline underline-offset-4">
+          Click and collect
         </Link>
         . See the{" "}
         <Link href="/admin/due" className="underline underline-offset-4">
@@ -264,8 +264,11 @@ export default async function DeliveryDatesPage() {
           ) : (
             <Section title="Collection">
               <p className="text-sm text-muted-foreground">
-                No collection point takes orders in this market yet. Make a location a collection point, with
-                a fee for {m.name}, to set collection dates here.
+                No location takes collection orders in {m.name} yet. Set one up under{" "}
+                <Link href="/admin/collection" className="underline underline-offset-4">
+                  Click and collect
+                </Link>
+                , with a fee for {m.name}, to set collection dates here.
               </p>
             </Section>
           )}

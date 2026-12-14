@@ -60,7 +60,7 @@ pnpm quickstart
 
 Follow the `new-shop` skill in `.claude/skills/new-shop/SKILL.md`. Claude Code loads it by itself inside the folder; any other agent reads the file and follows it. It asks what the user sells and where, then sets the shop's name, products, countries, colours and seller details.
 
-For more changes later, the same folder has the `add-product` and `customise-shop` skills.
+For more changes later, the same folder has the `add-product`, `customise-shop` and `design-storefront` skills.
 
 ## 5. Check it works
 

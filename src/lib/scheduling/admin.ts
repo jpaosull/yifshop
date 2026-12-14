@@ -8,6 +8,7 @@ import { fulfilmentSchedules, fulfilmentSlots, locations, products, type StoreTx
 import {
   UserError,
   zBool,
+  zCountry,
   zInt,
   zList,
   zMarketCountry,
@@ -16,8 +17,9 @@ import {
   zUuid,
 } from "@/lib/admin-data/form";
 import type { MutationOutcome, MutationSpec } from "@/lib/auth/admin/mutations";
-import { MAX_STOCK } from "@/lib/inventory";
-import { MARKET_KEYS } from "@/lib/markets";
+import { InventoryError, MAX_STOCK, updateLocation } from "@/lib/inventory";
+import { MARKET_KEYS, marketForKey } from "@/lib/markets";
+import { type Currency, isCurrency, MoneyError, parseDecimal } from "@/lib/money";
 import { isIsoDate, TIME_RE } from "./time";
 
 /** The most days' notice a product (or a market's schedule) can need. */
@@ -281,21 +283,39 @@ export async function setProductSchedulingAction({
 
 // ---------- A location's collection point settings ----------
 
-/** A collection fee in minor units; blank: collection isn't offered in that market. */
-const zFee = z
-  .string()
-  .trim()
-  .optional()
-  .transform((v) => (v ? v : undefined))
-  .pipe(
-    z
-      .string()
-      .regex(/^\d{1,7}$/, "Whole number of minor units (e.g. 150 for 1.50)")
-      .transform(Number)
-      .optional(),
-  );
-/** One fee field per market: fee_IE, fee_GB, fee_US, fee_EU. */
-const feeFields = { fee_IE: zFee, fee_GB: zFee, fee_US: zFee, fee_EU: zFee };
+/**
+ * A collection fee typed in the market's currency ("1.50", "€1.50", "0"), as minor units; blank: collection
+ * isn't offered in that market.
+ */
+const zFee = (currency: Currency) =>
+  z
+    .string()
+    .trim()
+    .optional()
+    .transform((v, ctx) => {
+      const t = (v ?? "").replace(/^(?:[A-Z]{3}\s+|[€£$]\s*)/, "").replace(/,/g, "");
+      if (t === "") return undefined;
+      try {
+        const minor = parseDecimal(t, currency).amountMinor;
+        if (minor < 0 || minor > 9_999_999) throw new MoneyError("out of range");
+        return minor;
+      } catch (err) {
+        if (!(err instanceof MoneyError)) throw err;
+        ctx.addIssue({ code: "custom", message: `Type an amount in ${currency}, e.g. 1.50 (0 for free)` });
+        return z.NEVER;
+      }
+    });
+const currencyOf = (key: string): Currency => {
+  const c = marketForKey(key)?.currency ?? "EUR";
+  return isCurrency(c) ? c : "EUR";
+};
+/** One fee field per market: fee_IE, fee_GB, fee_US, fee_EU, in that market's currency. */
+const feeFields = {
+  fee_IE: zFee(currencyOf("IE")),
+  fee_GB: zFee(currencyOf("GB")),
+  fee_US: zFee(currencyOf("US")),
+  fee_EU: zFee(currencyOf("EU")),
+};
 
 export const saveCollectionPointSpec = {
   action: "location.collection",
@@ -303,6 +323,14 @@ export const saveCollectionPointSpec = {
   input: z.object({
     locationId: zUuid,
     collectionPoint: zBool,
+    /** The location's country and state, asked on the same form (collected orders are taxed there). */
+    country: z
+      .string()
+      .trim()
+      .optional()
+      .transform((v) => (v ? v : undefined))
+      .pipe(zCountry.optional()),
+    region: zOptText(40),
     collectionHours: zOptText(1000),
     collectionInstructions: zOptText(1000),
     collectionReadyHours: zInt(0, 720),
@@ -312,32 +340,69 @@ export const saveCollectionPointSpec = {
 
 export type CollectionPointInput = {
   collectionPoint: boolean;
+  /** The location's country; omitted: keep the location's own. */
+  country?: string;
+  /** The location's state or region; omitted: keep the location's own. */
+  region?: string;
   collectionHours: string;
   collectionInstructions: string;
   collectionReadyHours: number;
   collectionFees: Record<string, number>;
 };
 
-/** Make a location a collection point (or stop), with its hours, instructions, preparation time and fees. */
+/**
+ * Make a location a collection point (or stop), with its hours, instructions, preparation time and fees.
+ * Turning it on also gives the location the country and state typed here, and switches on Sells online and
+ * Sends orders (a collection point sells its own stock online), through the inventory core so the stock
+ * caches follow.
+ */
 export async function saveCollectionPoint(tx: StoreTx, locationId: string, input: CollectionPointInput) {
-  const [before] = await tx.select().from(locations).where(eq(locations.id, locationId)).for("update");
-  if (!before) throw new UserError("Location not found");
+  const [current] = await tx.select().from(locations).where(eq(locations.id, locationId));
+  if (!current) throw new UserError("Location not found");
+  const country = input.country ?? current.country;
+  const typedRegion = input.region === undefined ? current.region : input.region;
+  const region = typedRegion && country === "US" ? typedRegion.toUpperCase() : (typedRegion ?? null);
   if (input.collectionPoint) {
-    if (!before.sellsOnline) {
+    if (!current.active) throw new UserError("This location is inactive: tick Active under Details first");
+    if (!country) {
       throw new UserError(
-        "Only a location that sells online can be a collection point: tick Sells online first",
+        "Give the location its country (two letters, e.g. IE): collected orders are taxed there",
       );
     }
-    if (!before.country) {
-      throw new UserError("Give the location its country first: collected orders are taxed there");
-    }
-    if (before.country === "US" && !before.region) {
-      throw new UserError("Give the location its state first: collected orders are taxed there");
+    if (country === "US" && !region) {
+      throw new UserError("Give the location its state (e.g. CA): collected orders are taxed there");
     }
     if (Object.keys(input.collectionFees).length === 0) {
-      throw new UserError("Give a collection fee (0 for free) for at least one market");
+      throw new UserError("Set a collection fee for at least one market (0 for free)");
     }
   }
+  const sellsOnline = input.collectionPoint ? true : current.sellsOnline;
+  const fulfilsOrders = input.collectionPoint ? true : current.fulfilsOrders;
+  const locationChanged =
+    country !== current.country ||
+    region !== current.region ||
+    sellsOnline !== current.sellsOnline ||
+    fulfilsOrders !== current.fulfilsOrders;
+  if (locationChanged) {
+    try {
+      await updateLocation(tx, locationId, {
+        name: current.name,
+        addressLines: current.addressLines,
+        country,
+        region,
+        active: current.active,
+        fulfilsOrders,
+        sellsOnline,
+        priority: current.priority,
+        notes: current.notes,
+      });
+    } catch (err) {
+      if (err instanceof InventoryError) throw new UserError(err.message);
+      throw err;
+    }
+  }
+  const [before] = await tx.select().from(locations).where(eq(locations.id, locationId)).for("update");
+  if (!before) throw new UserError("Location not found");
   const after = {
     collectionPoint: input.collectionPoint,
     collectionHours: input.collectionHours,
@@ -351,13 +416,21 @@ export async function saveCollectionPoint(tx: StoreTx, locationId: string, input
     .where(eq(locations.id, locationId));
   return {
     before: {
-      collectionPoint: before.collectionPoint,
-      collectionHours: before.collectionHours,
-      collectionInstructions: before.collectionInstructions,
-      collectionReadyHours: before.collectionReadyHours,
-      collectionFees: before.collectionFees,
+      collectionPoint: current.collectionPoint,
+      collectionHours: current.collectionHours,
+      collectionInstructions: current.collectionInstructions,
+      collectionReadyHours: current.collectionReadyHours,
+      collectionFees: current.collectionFees,
+      ...(locationChanged
+        ? {
+            country: current.country,
+            region: current.region,
+            sellsOnline: current.sellsOnline,
+            fulfilsOrders: current.fulfilsOrders,
+          }
+        : {}),
     },
-    after,
+    after: { ...after, ...(locationChanged ? { country, region, sellsOnline, fulfilsOrders } : {}) },
   };
 }
 
@@ -372,6 +445,8 @@ export async function saveCollectionPointAction({
   }
   const { before, after } = await saveCollectionPoint(tx, input.locationId, {
     collectionPoint: input.collectionPoint,
+    country: input.country,
+    region: input.region,
     collectionHours: input.collectionHours ?? "",
     collectionInstructions: input.collectionInstructions ?? "",
     collectionReadyHours: input.collectionReadyHours,

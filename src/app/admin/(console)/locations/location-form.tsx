@@ -55,10 +55,10 @@ export function LocationForm({
             name="country"
             defaultValue={location.country ?? ""}
             maxLength={2}
-            placeholder="IE"
+            placeholder="e.g. IE"
             className="w-24 uppercase"
           />
-          <FieldDescription>Two-letter code. Optional.</FieldDescription>
+          <FieldDescription>Two-letter code, e.g. IE or GB. Needed for click and collect.</FieldDescription>
         </Field>
         <Field>
           <FieldLabel htmlFor="region">State or region</FieldLabel>
@@ -67,7 +67,7 @@ export function LocationForm({
             name="region"
             defaultValue={location.region ?? ""}
             maxLength={40}
-            placeholder="CA"
+            placeholder="e.g. CA"
             className="w-32"
           />
           <FieldDescription>

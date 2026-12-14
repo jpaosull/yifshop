@@ -17,7 +17,16 @@ export default async function LocationsPage() {
     <Page
       title="Locations"
       width="wide"
-      subtitle="Where stock is kept. A location is never deleted, because the stock history points at it: switch it off instead."
+      subtitle={
+        <>
+          Where stock is kept. A location is never deleted, because the stock history points at it: switch it
+          off instead. To let customers collect from a location, see{" "}
+          <Link href="/admin/collection" className="underline underline-offset-4">
+            Click and collect
+          </Link>
+          .
+        </>
+      }
       primaryAction={
         <Button nativeButton={false} render={<Link href="/admin/locations/new" />}>
           Add location
@@ -48,6 +57,7 @@ export default async function LocationsPage() {
                 <Badge tone={l.active ? "success" : "neutral"}>{l.active ? "Active" : "Inactive"}</Badge>
                 {l.fulfilsOrders ? null : <Badge tone="neutral">Not for orders</Badge>}
                 {l.fulfilsOrders && !l.sellsOnline ? <Badge tone="neutral">Not sold online</Badge> : null}
+                {l.collectionPoint ? <Badge tone="info">Collection point</Badge> : null}
                 {l.heldBack > 0 ? <Badge tone="neutral">{l.heldBack} held back</Badge> : null}
               </div>
             </TableCell>

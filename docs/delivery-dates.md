@@ -2,20 +2,22 @@
 
 For shops that make things to order or hand them over in person: a bakery, a florist, a maker. Customers can collect from one of your locations, choose the day (and time) their order is delivered or collected, and you can limit how much is due on one day. Everything here is off until you switch it on, so a shop that doesn't use it behaves exactly as before.
 
-Code: `src/lib/collection` (collection points), `src/lib/scheduling` (dates, slots, capacity, the Orders due list), `src/lib/checkout/fulfilment-options.ts` (what checkout offers). Migration `0021_dates_and_collection`.
+Code: `src/lib/collection` (collection points, and `readiness.ts` for what the admin shows), `src/lib/scheduling` (dates, slots, capacity, the Orders due list), `src/lib/checkout/fulfilment-options.ts` (what checkout offers). Migration `0021_dates_and_collection`.
 
 ## Click and collect
 
-Any stock location can be a collection point: in the admin, **Locations**, open a location, **Click and collect**.
+Any stock location can be a collection point. In the admin, **Settings → Click and collect** lists every location with its status (Off, Customers can collect, or Not offered) and what is missing, and **Set up** opens the location's **Click and collect** card. That card starts with a checklist of everything checkout needs (country, a fee in some market, stock at the location), then one form:
 
 | Setting | What it does |
 | --- | --- |
-| Customers can collect here | Turns it on. The location must have **Sells online** ticked and a country. |
+| Customers can collect here | Turns it on. The location must be active. Saving with this on also switches on **Sells online** and **Sends orders** for the location (a collection point sells its own stock online). |
+| Country, State (US only) | The location's country and state, saved with this form (and the same as under Details). Collected orders are taxed there; a US collection point needs its state, and its orders count towards that state's sales tax threshold. When the location has no country, the form fills it in from the address for you to check. |
+| Collection fee | Per market, typed in that market's currency (`1.50`, `€1.50`; `0` is free). Blank: collection isn't offered in that market. The location's country must also be one the market delivers to; the form says so when it isn't. |
 | Opening hours | Free text, as customers read it ("Mon to Fri 9:00 to 17:00"). Shown at checkout, on the order page and in the ready email. |
 | Collection instructions | What to do on arrival ("Ring the bell at the side door"). |
-| State or region | The location's state (US, needed for a US collection point) or region. US collection orders count towards that state's sales tax threshold. |
-| Ready in (hours) | Roughly how long an order takes to prepare. No collection day or time slot earlier than now plus this is offered, whatever the day. |
-| Collection fee | Per market, in that market's minor units (0 is free). Blank: collection isn't offered in that market. The point's country must also be one the market delivers to. |
+| Ready in (hours) | Roughly how long an order takes to prepare. Used with collection days: no collection day or time slot earlier than now plus this is offered. |
+
+The checklist also counts product options of live products whose stock is counted but has nothing free at the location: a cart with one of them isn't offered collection there. Code: `src/lib/collection/readiness.ts`, which follows the same rules as `listCollectionPoints`.
 
 At checkout the customer picks **Delivery** or **Collect** (and which point, when there are several). A point is only offered when it has every item in the cart available (on hand, less committed and held back). When collecting:
 

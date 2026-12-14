@@ -223,6 +223,15 @@ export const ADMIN_SECTIONS = [
     icon: "calendar-clock",
     description: "Delivery and collection days, cut-off times and blocked dates.",
   },
+  // Click and collect: which locations customers can collect from, and what stops it (src/lib/collection).
+  {
+    slug: "collection",
+    title: "Click and collect",
+    permission: "inventory:manage",
+    area: "settings",
+    icon: "store",
+    description: "Let customers collect orders from one of your locations.",
+  },
   {
     slug: "locations",
     title: "Locations",

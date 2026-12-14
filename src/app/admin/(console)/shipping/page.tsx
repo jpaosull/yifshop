@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -100,6 +101,13 @@ export default async function ShippingPage() {
       title="Shipping rates"
       subtitle="Charged per country and method, in the market's currency. Amounts are whole minor units (495 is 4.95)."
     >
+      <p className="text-sm text-muted-foreground">
+        Want customers to collect orders instead? Set up{" "}
+        <Link href="/admin/collection" className="underline underline-offset-4">
+          Click and collect
+        </Link>
+        .
+      </p>
       {[...byCountry.entries()].map(([country, list]) => (
         <Section
           key={country}
