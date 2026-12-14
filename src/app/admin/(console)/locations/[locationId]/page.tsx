@@ -1,7 +1,10 @@
+import { eq } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { TableCell, TableRow } from "@/components/ui/table";
+import { locations } from "@/db";
 import { requireAdmin } from "@/lib/auth/admin/session";
+import { collectionReadiness, countryFromAddress } from "@/lib/collection/readiness";
 import { getDb } from "@/lib/db";
 import { listLocations, listMovements, locationLevels } from "@/lib/inventory";
 import { movementReferences } from "@/lib/inventory/queries-admin";
@@ -10,6 +13,7 @@ import { Badge, dateTime, IndexTable, Page, PageColumns, Section } from "../../_
 import { reasonLabel, reasonTone } from "../../inventory/reasons";
 import { saveCollectionFormAction, setDefaultLocationFormAction, updateLocationFormAction } from "../actions";
 import { CollectionForm } from "../collection-form";
+import { CollectionChecklist } from "../collection-status";
 import { LocationForm } from "../location-form";
 
 // Per-request render (session + nonce CSP); see the segment layout.
@@ -28,6 +32,9 @@ export default async function LocationPage({ params }: PageProps<"/admin/locatio
     listMovements(db, { locationId: location.id, limit: 20 }),
   ]);
   const refs = await movementReferences(db, ledger.rows);
+  const [row] = await db.select().from(locations).where(eq(locations.id, location.id));
+  if (!row) notFound();
+  const readiness = await collectionReadiness(db, row);
   const canBeDefault = location.active && location.fulfilsOrders && location.sellsOnline;
 
   return (
@@ -38,7 +45,11 @@ export default async function LocationPage({ params }: PageProps<"/admin/locatio
       badges={
         <>
           {location.isDefault ? <Badge tone="info">Default</Badge> : null}
-          {location.collectionPoint ? <Badge tone="info">Collection point</Badge> : null}
+          {location.collectionPoint ? (
+            <Badge tone={readiness.live ? "info" : "warning"}>
+              {readiness.live ? "Collection point" : "Collection not offered"}
+            </Badge>
+          ) : null}
           <Badge tone={location.active ? "success" : "neutral"}>
             {location.active ? "Active" : "Inactive"}
           </Badge>
@@ -64,11 +75,21 @@ export default async function LocationPage({ params }: PageProps<"/admin/locatio
       <PageColumns
         aside={
           <>
+            <div id="collection" className="scroll-mt-4">
+              <Section title="Click and collect">
+                <div className="flex flex-col gap-6">
+                  <CollectionChecklist r={readiness} />
+                  <CollectionForm
+                    action={saveCollectionFormAction}
+                    location={location}
+                    countryGuess={location.country ? null : countryFromAddress(location.addressLines)}
+                    markets={readiness.markets}
+                  />
+                </div>
+              </Section>
+            </div>
             <Section title="Details">
               <LocationForm action={updateLocationFormAction} submit="Save location" location={location} />
-            </Section>
-            <Section title="Click and collect">
-              <CollectionForm action={saveCollectionFormAction} location={location} />
             </Section>
           </>
         }

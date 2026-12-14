@@ -961,20 +961,22 @@ The index lists raw Markdown URLs. Fetch with WebFetch (or `curl -sL` in a shell
 
 For shops that make things to order or hand them over in person: a bakery, a florist, a maker. Customers can collect from one of your locations, choose the day (and time) their order is delivered or collected, and you can limit how much is due on one day. Everything here is off until you switch it on, so a shop that doesn't use it behaves exactly as before.
 
-Code: `src/lib/collection` (collection points), `src/lib/scheduling` (dates, slots, capacity, the Orders due list), `src/lib/checkout/fulfilment-options.ts` (what checkout offers). Migration `0021_dates_and_collection`.
+Code: `src/lib/collection` (collection points, and `readiness.ts` for what the admin shows), `src/lib/scheduling` (dates, slots, capacity, the Orders due list), `src/lib/checkout/fulfilment-options.ts` (what checkout offers). Migration `0021_dates_and_collection`.
 
 ## Click and collect
 
-Any stock location can be a collection point: in the admin, **Locations**, open a location, **Click and collect**.
+Any stock location can be a collection point. In the admin, **Settings → Click and collect** lists every location with its status (Off, Customers can collect, or Not offered) and what is missing, and **Set up** opens the location's **Click and collect** card. That card starts with a checklist of everything checkout needs (country, a fee in some market, stock at the location), then one form:
 
 | Setting | What it does |
 | --- | --- |
-| Customers can collect here | Turns it on. The location must have **Sells online** ticked and a country. |
+| Customers can collect here | Turns it on. The location must be active. Saving with this on also switches on **Sells online** and **Sends orders** for the location (a collection point sells its own stock online). |
+| Country, State (US only) | The location's country and state, saved with this form (and the same as under Details). Collected orders are taxed there; a US collection point needs its state, and its orders count towards that state's sales tax threshold. When the location has no country, the form fills it in from the address for you to check. |
+| Collection fee | Per market, typed in that market's currency (`1.50`, `€1.50`; `0` is free). Blank: collection isn't offered in that market. The location's country must also be one the market delivers to; the form says so when it isn't. |
 | Opening hours | Free text, as customers read it ("Mon to Fri 9:00 to 17:00"). Shown at checkout, on the order page and in the ready email. |
 | Collection instructions | What to do on arrival ("Ring the bell at the side door"). |
-| State or region | The location's state (US, needed for a US collection point) or region. US collection orders count towards that state's sales tax threshold. |
-| Ready in (hours) | Roughly how long an order takes to prepare. No collection day or time slot earlier than now plus this is offered, whatever the day. |
-| Collection fee | Per market, in that market's minor units (0 is free). Blank: collection isn't offered in that market. The point's country must also be one the market delivers to. |
+| Ready in (hours) | Roughly how long an order takes to prepare. Used with collection days: no collection day or time slot earlier than now plus this is offered. |
+
+The checklist also counts product options of live products whose stock is counted but has nothing free at the location: a cart with one of them isn't offered collection there. Code: `src/lib/collection/readiness.ts`, which follows the same rules as `listCollectionPoints`.
 
 At checkout the customer picks **Delivery** or **Collect** (and which point, when there are several). A point is only offered when it has every item in the cart available (on hand, less committed and held back). When collecting:
 
@@ -3065,7 +3067,7 @@ After any code change, run `pnpm check`. For anything visible, also run `pnpm de
 | A new page (about, FAQ) | `src/app/[market]/<name>/page.tsx` | A server component that reads text from `shop` where it can. Add it to `footerLinks`. | code | `/ie/<name>` |
 | Email wording | `src/lib/email/` (orders, shipping, returns, back-in-stock), `src/lib/auth/email.ts` (sign-in links), `src/lib/subscriptions/emails.ts`, `src/lib/newsletter/email.ts` | Edit the text. Keep `escapeHtml` on anything a customer typed. | code | With no `RESEND_API_KEY`, emails print in the `pnpm dev` terminal |
 | Newsletter | `src/lib/newsletter/text.ts` (consent wording); `src/components/layout/NewsletterSignup.tsx` (the footer form); `/admin/newsletter` (subscribers) | Change the wording in `text.ts` only: each consent stores the text shown. | code and admin | The footer form; `/admin/newsletter` |
-| Click and collect | `/admin/locations`, open a location: "Click and collect" | Tick "Customers can collect here", give opening hours, instructions, how long orders take to get ready and a fee per market (0 free, blank not offered). The location needs "Sells online" and a country. `docs/delivery-dates.md`. | admin | Checkout shows "Delivery or collection" |
+| Click and collect | `/admin/collection` (Settings, Click and collect), then **Set up** on a location | Tick "Customers can collect here", check the country, give a fee per market in its currency (`1.50`; 0 free, blank not offered), opening hours, instructions and how long orders take to get ready. Saving switches on "Sells online" for the location. The checklist on the card says what still stops checkout offering it (often: no stock at that location). `docs/delivery-dates.md`. | admin | `/admin/collection` shows "Customers can collect"; checkout shows "Delivery or collection" |
 | Delivery or collection days, time slots, cut-off, closed dates, daily capacity | `/admin/delivery-dates`; a product's notice and daily limit on its page ("Dates and capacity") or `noticeDays` / `dailyLimit` with `pnpm product add` | Per market and per method; "Not offered" by default. Times use `timeZone` in `src/shop.config.ts`. `docs/delivery-dates.md`. | admin | Checkout shows "When to deliver"; `/admin/due` lists orders by day |
 | Gift options, gift wrap, gift receipt | `/admin/gifts` | Per market: tick "Offer This is a gift", set the gift wrap price (minor units; empty no wrap, 0 free). Never offered with age-restricted items or medicines. Leave a product out of gift wrap on its page. `docs/returns-gifts-details.md`. | admin | Checkout shows "Gift" |
 | Items that can't be returned | The product's page in `/admin/catalogue`: "Returns and gift wrap"; or `returnRule` with `pnpm product add` | Perishable, personalised, sealed for hygiene or your own reason. Shown before payment; the returns policy page then mentions it. `docs/returns-gifts-details.md`. | admin | The product page and cart line |

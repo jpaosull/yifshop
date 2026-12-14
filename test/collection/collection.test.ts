@@ -12,6 +12,7 @@ import { checkoutFulfilmentOptions } from "@/lib/checkout/fulfilment-options";
 import { priceCart } from "@/lib/checkout/pricing";
 import { startPayment } from "@/lib/checkout/start-payment";
 import { listCollectionPoints } from "@/lib/collection/points";
+import { collectionReadiness, countryFromAddress } from "@/lib/collection/readiness";
 import { sendShipmentEmail } from "@/lib/email/shipment";
 import {
   deliverEverythingMutation,
@@ -67,7 +68,7 @@ async function point(fields: Record<string, string> = {}) {
     collectionHours: "Mon to Fri 9:00 to 17:00",
     collectionInstructions: "Ring the <b>side</b> bell",
     collectionReadyHours: "2",
-    fee_IE: "150",
+    fee_IE: "1.50",
     ...fields,
   });
   return id;
@@ -94,9 +95,11 @@ describe("collection points", () => {
     expect((await listCollectionPoints(db, uk)).find((p) => p.id === id)).toBeUndefined();
   });
 
-  it("need a location that sells online and a fee for some market", async () => {
+  it("need a country and a fee; turning one on makes the location sell online", async () => {
     const owner = await newAdmin("owner");
-    const offline = await newLocation(db, { fulfilsOrders: false });
+    // Not selling online, and no country yet: the form's country is saved with it.
+    const offline = await newLocation(db, { fulfilsOrders: false, country: null });
+    made.push(offline);
     await expect(
       run(owner, saveCollectionPointSpec, saveCollectionPointAction, {
         locationId: offline,
@@ -104,7 +107,26 @@ describe("collection points", () => {
         collectionReadyHours: "1",
         fee_IE: "0",
       }),
-    ).rejects.toThrow(/Sells online/i);
+    ).rejects.toThrow(/country/i);
+    await run(owner, saveCollectionPointSpec, saveCollectionPointAction, {
+      locationId: offline,
+      collectionPoint: "on",
+      country: "ie",
+      collectionReadyHours: "1",
+      fee_IE: "€2",
+    });
+    const [row] = await db.select().from(locations).where(eq(locations.id, offline));
+    expect(row).toMatchObject({
+      collectionPoint: true,
+      country: "IE",
+      sellsOnline: true,
+      fulfilsOrders: true,
+      collectionFees: { IE: 200 },
+    });
+    const [audit] = await auditRows("location.collection", offline);
+    expect(audit?.after).toMatchObject({ country: "IE", sellsOnline: true });
+    expect((await listCollectionPoints(db, ie)).find((p) => p.id === offline)?.feeMinor).toBe(200);
+
     const noFee = await newLocation(db, { country: "IE" });
     await expect(
       run(owner, saveCollectionPointSpec, saveCollectionPointAction, {
@@ -113,6 +135,15 @@ describe("collection points", () => {
         collectionReadyHours: "1",
       }),
     ).rejects.toThrow(/fee/);
+    // A fee in minor units by mistake reads as the amount typed; nonsense is refused.
+    await expect(
+      run(owner, saveCollectionPointSpec, saveCollectionPointAction, {
+        locationId: noFee,
+        collectionPoint: "on",
+        collectionReadyHours: "1",
+        fee_IE: "1.505",
+      }),
+    ).rejects.toThrow();
     // Staff without inventory:manage can't change it.
     await expect(
       run(await newAdmin("support"), saveCollectionPointSpec, saveCollectionPointAction, {
@@ -122,6 +153,34 @@ describe("collection points", () => {
         fee_IE: "0",
       }),
     ).rejects.toThrow();
+  });
+
+  it("say what stops a location being offered", async () => {
+    const id = await newLocation(db, {
+      country: null,
+      addressLines: ["1 Example Street", "Dublin, Ireland"],
+    });
+    made.push(id);
+    const [row] = await db.select().from(locations).where(eq(locations.id, id));
+    const before = await collectionReadiness(db, row!);
+    expect(before).toMatchObject({ switchedOn: false, live: false });
+    expect(before.checks.find((c) => !c.ok)?.label).toBe("No country");
+    expect(countryFromAddress(row!.addressLines)).toBe("IE");
+
+    const ready = await point();
+    const [readyRow] = await db.select().from(locations).where(eq(locations.id, ready));
+    const after = await collectionReadiness(db, readyRow!);
+    expect(after.live).toBe(true);
+    expect(after.markets.find((m) => m.key === "IE")).toMatchObject({ offered: true, detail: "€1.50" });
+    // A product counted elsewhere but not here can't be collected from here.
+    await trackedVariant(db, { [ready]: 0 });
+    expect((await collectionReadiness(db, readyRow!)).missingStock).toBeGreaterThan(0);
+  });
+
+  it("read a country from an address", () => {
+    expect(countryFromAddress(["10 High Street", "London", "United Kingdom"])).toBe("GB");
+    expect(countryFromAddress(["1 Main St, Springfield, USA"])).toBe("US");
+    expect(countryFromAddress(["Somewhere"])).toBeNull();
   });
 });
 
