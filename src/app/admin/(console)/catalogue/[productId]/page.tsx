@@ -25,6 +25,7 @@ import { DEFAULT_MARKET } from "@/lib/markets";
 import { datesOfferedAnywhere } from "@/lib/scheduling/data";
 import { env } from "@/lib/security/env";
 import { getSubscriptionSettings } from "@/lib/subscriptions/settings";
+import { TAX_CLASSES, toTaxClass } from "@/lib/tax/classes";
 import { ActionForm } from "../../_components/action-form";
 import { OptionalGroup, OptionalRow } from "../../_components/optional-row";
 import { Badge, DescriptionList, Page, Section, StatusBadge } from "../../_components/ui";
@@ -418,7 +419,20 @@ export default async function ProductPage({ params }: PageProps<"/admin/catalogu
                       required
                       maxLength={60}
                     />
-                    <FieldDescription>Your own grouping. It also picks the tax rate.</FieldDescription>
+                    <FieldDescription>Your own grouping, for you and for search.</FieldDescription>
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="taxClass">What kind of thing is it, for tax?</FieldLabel>
+                    <OptionSelect
+                      id="taxClass"
+                      name="taxClass"
+                      defaultValue={toTaxClass(product.taxClass)}
+                      options={TAX_CLASSES.map((c) => ({ value: c.key, label: c.label }))}
+                    />
+                    <FieldDescription>
+                      {TAX_CLASSES.find((c) => c.key === toTaxClass(product.taxClass))?.help} The shop picks
+                      the right rate for each country from this; you never type one. See Settings, Tax.
+                    </FieldDescription>
                   </Field>
                   <Field>
                     <FieldLabel htmlFor="sortOrder">Order in the shop</FieldLabel>

@@ -8,7 +8,7 @@ import { payments, products, productVariants, type StoreTx, subscriptionOrders, 
 import { writeAudit } from "@/lib/audit";
 import { variantSellable } from "@/lib/catalog/sellable";
 import type { CheckoutSnapshot } from "@/lib/checkout/start-payment";
-import { ukVatNumber } from "@/lib/checkout/uk";
+import { quoteSellerVatNumber } from "@/lib/checkout/uk";
 import { orderConfirmationEmail, orderLink } from "@/lib/email/order-confirmation";
 import { sendOrderEmail } from "@/lib/email/send";
 import { moduleClaimsMet } from "@/lib/modules/claims";
@@ -212,7 +212,7 @@ export async function createRenewalOrder(
         snapshot: result.snapshot,
         link: orderLink(result.snapshot.quote.market, result.number, result.token, deps.baseUrl),
         holdMinutes: 0,
-        sellerVatNumber: result.snapshot.quote.market === "GB" ? ukVatNumber() : null,
+        sellerVatNumber: quoteSellerVatNumber(result.snapshot.quote),
       }),
     deps.sendEmail,
   );

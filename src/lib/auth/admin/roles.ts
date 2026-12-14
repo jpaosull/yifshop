@@ -42,6 +42,8 @@ const CORE_PERMISSIONS = {
   "discounts:write": ["owner", "staff"],
   "shipping:write": ["owner", "staff"],
   "markets:write": ["owner"],
+  /** Say where the business is registered for tax, and enter a rate from an accountant (src/lib/tax). */
+  "tax:write": ["owner"],
   "exceptions:resolve": ["owner", "staff", "support"],
   /** See stock levels, locations, the movement ledger, transfers and low stock. */
   "inventory:read": ["owner", "staff", "support"],
@@ -184,6 +186,15 @@ export const ADMIN_SECTIONS = [
     area: "settings",
     icon: "globe",
     description: "Countries you sell to, and whether each is open.",
+  },
+  // Where the business is registered for tax and what each country is charged, in plain words (src/lib/tax).
+  {
+    slug: "tax",
+    title: "Tax",
+    permission: "tax:write",
+    area: "settings",
+    icon: "receipt-text",
+    description: "What the shop charges in each country and why, and what you need to do.",
   },
   {
     slug: "shipping",

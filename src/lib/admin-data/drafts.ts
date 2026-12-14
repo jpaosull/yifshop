@@ -73,7 +73,7 @@ import {
   type PrepareError,
   prepareCheckout,
 } from "@/lib/checkout/start-payment";
-import { ukVatNumber } from "@/lib/checkout/uk";
+import { quoteSellerVatNumber } from "@/lib/checkout/uk";
 import { collectionPointDetails, getCollectionPoint } from "@/lib/collection/points";
 import { draftPaymentLinkEmail } from "@/lib/email/draft-payment-link";
 import { orderConfirmationEmail, orderLink } from "@/lib/email/order-confirmation";
@@ -1260,7 +1260,7 @@ export async function afterDraftPaid(
           snapshot: snap,
           link: orderLink(snap.quote.market, paid.number, paid.guestToken, opts.baseUrl),
           holdMinutes: HOLD_MINUTES,
-          sellerVatNumber: snap.quote.market === "GB" ? ukVatNumber() : null,
+          sellerVatNumber: quoteSellerVatNumber(snap.quote),
           collectionPoint,
         }),
       opts.sender,

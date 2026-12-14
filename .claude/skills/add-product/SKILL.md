@@ -52,7 +52,8 @@ A full example is in `example-product.json` next to this file.
 | `title` | string, required | |
 | `summary` | string | One line under the title. Up to 200 characters. |
 | `description` | string | Plain text; a blank line starts a new paragraph. |
-| `category` | string | Picks the tax rate (`PRODUCT_TAX_CATEGORY` in `src/lib/tax/rates.ts`). Default `general`. |
+| `category` | string | The shop's own grouping. Default `general`. |
+| `taxClass` | string | What kind of thing it is for tax: `standard` (most things, the default), `books` (printed books), `food` (everyday groceries, not sweets or drinks), `childrens_clothing`, `zero` (only if the owner's accountant says no VAT applies). The shop picks each country's rate from it (`docs/tax.md`). Ask the owner if unsure; never guess a lower rate. |
 | `status` | `"live"` or `"draft"` | A new product defaults to `live`. Draft hides it. |
 | `availability` | `"available"`, `"preorder"`, `"coming_soon"` | |
 | `expected` | string or null | Read after "Expected": `"March 2027"`. For pre-order and coming soon. |
@@ -172,7 +173,7 @@ The older format, one `title` per variant and no `options`, still works: the tit
 }
 ```
 
-In Ireland 700 ml at 40% must cost at least EUR 22.10. Check the category's tax rate with the owner: alcohol is often not `general`.
+In Ireland 700 ml at 40% must cost at least EUR 22.10. Alcohol is taxed at the standard rate: leave `taxClass` out.
 
 **Medicines (non-prescription)** (the pharmacy module, `src/modules/pharmacy`; without it the key is refused). Set `medicine`: `category` is `"general_sale"` or `"pharmacy_only"`; prescription-only is refused and can't be sold. `ingredients` lists each active ingredient by name with its strength per unit (a tablet, a ml) and unit (`mg`, `mcg`, `g`, `ml`, `iu`, `percent`); new names join the shop's ingredient list. Optional: `unitsPerPack`, `doseForm`, `leafletUrl` (https), `warnings`, `questions` (asked at checkout; each answer leads to `allow`, `warn`, `block` or `review`) and `limits` (`days: null` per order, or a number of days per customer; `maxPacks`, or `maxMg` on an ingredient in the admin). Which medicines, questions and limits are a pharmacist's decision, not yours: ask the owner, and point them to `docs/medicines.md`. Don't switch the category on in `src/shop.config.ts` unasked. Medicines can't have `subscribe` or `restricted`. Never add them to the seed's sample products. Example file:
 

@@ -9,7 +9,8 @@ import { lineExcluded } from "@/lib/modules/exclusions";
 import type { QuoteLineExtensions } from "@/lib/modules/extensions";
 import { allocate, type Currency, money } from "@/lib/money";
 import { RETURN_RULES } from "@/lib/returns/rules";
-import { getTaxCalculator, type TaxableLine, taxCategoryFor } from "@/lib/tax";
+import { getTaxCalculator, type TaxableLine, type TaxContext, toTaxClass } from "@/lib/tax";
+import { TAX_SCHEMES } from "@/lib/tax/position";
 import { type DiscountDef, type DiscountRejection, evaluateDiscount } from "./discounts";
 
 const personalisationSchema = z.record(z.string(), z.string());
@@ -44,6 +45,8 @@ const quoteLineBase = z.object({
   /** The same as option names and values, kept on the order line. Quotes made before options: []. */
   variantOptions: z.array(z.object({ name: z.string(), value: z.string() })).default([]),
   productCategory: z.string(),
+  /** What kind of goods it is for tax (products.tax_class). Quotes made before it was kept: standard. */
+  taxClass: z.string().default("standard"),
   quantity: int.min(1),
   /** What one unit costs: the sale price while a sale is on (src/lib/catalog/pricing.ts). */
   unitPriceMinor: nonNeg,
@@ -101,7 +104,13 @@ export const quoteSchema = z.object({
   market: z.enum(MARKET_KEYS),
   /** Delivery country (ISO alpha-2); for the EU market it picks the VAT rate once OSS applies. */
   destinationCountry: z.string().length(2),
-  taxScheme: z.enum(["domestic", "oss_origin", "oss_destination", "uk_vat", "us_sales_tax"]).optional(),
+  /** Why this tax applies (TaxScheme in src/lib/tax/position.ts). */
+  taxScheme: z.enum(TAX_SCHEMES).optional(),
+  /**
+   * The seller's tax number for this sale, printed on the receipt. Null: none applies. Absent in quotes made
+   * before it was kept (quoteSellerVatNumber in uk.ts then falls back to the UK number for UK orders).
+   */
+  sellerVatNumber: z.string().nullable().optional(),
   currency: z.enum(["EUR", "GBP", "USD"]),
   taxInclusive: z.boolean(),
   provisionalTax: z.boolean(),
@@ -182,6 +191,7 @@ export type PricedLineInput = Pick<
       | "backorderExpected"
       | "returnRule"
       | "returnNote"
+      | "taxClass"
     >
   > &
   QuoteLineExtensions;
@@ -253,6 +263,11 @@ export type QuoteInput = {
   collection?: boolean;
   /** Gift wrap chosen, at the market's price (src/lib/gifts). Null or absent: none. */
   giftWrap?: { amountMinor: number } | null;
+  /**
+   * Where the business is based and registered for tax (loadTaxContext in src/lib/tax/context.ts). Left
+   * out: the home country from shop.config.ts with no answers, which charges its VAT as if registered.
+   */
+  taxContext?: TaxContext;
   now: Date;
 };
 
@@ -315,12 +330,12 @@ export async function buildQuote(input: QuoteInput): Promise<QuoteResult> {
   const taxable: TaxableLine[] = input.lines.map((l, i) => ({
     id: l.id,
     amountMinor: lineSubtotals[i]! - lineDiscounts[i]!,
-    category: taxCategoryFor(l.productCategory),
+    taxClass: toTaxClass(l.taxClass),
   }));
-  if (input.shipping) taxable.push({ id: "__shipping", amountMinor: shippingMinor, category: "shipping" });
+  if (input.shipping) taxable.push({ id: "__shipping", amountMinor: shippingMinor, taxClass: "shipping" });
   // Gift wrap is a service sold with the goods: the market's standard rate (never a discount code's target).
   const wrapMinor = input.giftWrap ? money(input.giftWrap.amountMinor, currency).amountMinor : 0;
-  if (input.giftWrap) taxable.push({ id: "__gift_wrap", amountMinor: wrapMinor, category: "standard" });
+  if (input.giftWrap) taxable.push({ id: "__gift_wrap", amountMinor: wrapMinor, taxClass: "standard" });
   // For the EU market "EU" means the delivery country isn't known yet (VAT shown is then an estimate).
   const destinationCountry = (input.destinationCountry ?? market).toUpperCase();
   const tax = await calc.calculate({
@@ -331,6 +346,7 @@ export async function buildQuote(input: QuoteInput): Promise<QuoteResult> {
     lines: taxable,
     euSales: input.euSales,
     collection: input.collection,
+    context: input.taxContext,
     // EUR market, VAT-inclusive: the sale's euro value doesn't depend on the rate chosen.
     saleEurMinor: market === "EU" ? merchandiseMinor + shippingMinor + wrapMinor : undefined,
   });
@@ -347,6 +363,7 @@ export async function buildQuote(input: QuoteInput): Promise<QuoteResult> {
       returnNote: l.returnNote ?? null,
       unitPriceBeforeSubscribeMinor: l.unitPriceBeforeSubscribeMinor ?? null,
       variantOptions: l.variantOptions ?? [],
+      taxClass: toTaxClass(l.taxClass),
       lineSubtotalMinor: lineSubtotals[i]!,
       discountMinor: lineDiscounts[i]!,
       lineTotalMinor: lineSubtotals[i]! - lineDiscounts[i]!,
@@ -390,6 +407,7 @@ export async function buildQuote(input: QuoteInput): Promise<QuoteResult> {
     market,
     destinationCountry,
     taxScheme: tax.scheme,
+    sellerVatNumber: tax.sellerTaxNumber,
     currency,
     taxInclusive: tax.inclusive,
     provisionalTax: tax.provisional,

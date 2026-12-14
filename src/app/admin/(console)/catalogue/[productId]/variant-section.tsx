@@ -51,7 +51,7 @@ function marginTone(m: Margin): "success" | "warning" | "critical" | "neutral" {
 export function VariantSection({
   productId,
   variant,
-  category,
+  taxClass,
   canWrite,
   levels = null,
   options = [],
@@ -61,7 +61,8 @@ export function VariantSection({
 }: {
   productId: string;
   variant: VariantData | null;
-  category: string;
+  /** The product's kind of goods for tax (products.tax_class): picks the VAT taken off for the margin. */
+  taxClass: string;
   canWrite: boolean;
   /** Stock per location for a counted variant; null when the viewer can't see inventory. */
   levels?: VariantLevel[] | null;
@@ -89,7 +90,7 @@ export function VariantSection({
           priceCurrency: m.currency,
           costMinor: v.costMinor,
           costCurrency: v.costCurrency,
-          taxRateBp: vatRateForProduct(m.country, category),
+          taxRateBp: vatRateForProduct(m.country, taxClass),
         });
         return [{ market: m, price, margin }];
       })

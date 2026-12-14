@@ -32,6 +32,7 @@ The links below are raw Markdown on the main branch of https://github.com/jpaosu
 - [Operations backend: inventory, fulfilment, returns, purchasing](https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/operations.md): Fulfilment, returns, stock, purchase orders, shipping labels and scheduled jobs.
 - [Age-restricted products: alcohol, tobacco, vapes](https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/restricted-products.md): Age-restricted products (alcohol, tobacco, vapes): the switches, age checks and payment providers.
 - [Returns rules, gift options and product details](https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/returns-gifts-details.md): Three things a shop can add to its products and checkout.
+- [Tax](https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/tax.md): Tax worked out from where the business is based and a few yes/no questions, explained in plain words; rates by kind of goods.
 - [Updating your shop](https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/updating.md): Taking new template releases into your shop with the update workflow.
 
 ## Skills (for Claude Code in a Yifshop repository)

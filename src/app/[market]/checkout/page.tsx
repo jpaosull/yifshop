@@ -23,7 +23,7 @@ import { DISCOUNT_MESSAGES } from "@/lib/checkout/discounts";
 import { checkoutFulfilmentOptions } from "@/lib/checkout/fulfilment-options";
 import { priceCart } from "@/lib/checkout/pricing";
 import { hasPreorder, hasSubscription } from "@/lib/checkout/quote";
-import { UK_OVER_LIMIT_MESSAGE, ukConsignmentAllowed, ukVatNumber } from "@/lib/checkout/uk";
+import { quoteSellerVatNumber, UK_OVER_LIMIT_MESSAGE, ukConsignmentAllowed } from "@/lib/checkout/uk";
 import { getDb } from "@/lib/db";
 import { giftBlockedReason } from "@/lib/gifts/blocked";
 import { getGiftSettings, unwrappableTitle } from "@/lib/gifts/settings";
@@ -300,7 +300,7 @@ export default async function CheckoutPage({ params, searchParams }: PageProps<"
               taxInclusive: q.taxInclusive,
               totalMinor: q.totalMinor,
               taxEstimate: q.destinationCountry === "EU",
-              sellerVatNumber: q.market === "GB" ? ukVatNumber() : null,
+              sellerVatNumber: quoteSellerVatNumber(q),
             }}
             publishableKey={paymentsConfigured() ? env.stripePublishableKey() : null}
             subscription={hasSubscription(q)}
