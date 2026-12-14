@@ -7,7 +7,8 @@ export type DiscoverabilitySettings = NonNullable<ShopConfig["discoverability"]>
 export const DISCOVERABILITY_DEFAULTS: DiscoverabilitySettings = {
   searchEngines: "allow",
   aiCrawlers: "allow",
-  googleFeed: { restricted: false, medicines: false },
+  // Each module's products are left out of the Google feed unless switched on (`restricted`, `medicines`).
+  googleFeed: {},
   indexNow: false,
   shoppingAgents: false,
 };

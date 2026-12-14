@@ -6,8 +6,8 @@ import { exceptions, orderLines, orders, type Personalisation, type PostalAddres
 import { sendRefund } from "@/lib/admin-data/orders";
 import { writeAudit } from "@/lib/audit";
 import { parsePersonalisation } from "@/lib/cart/personalisation";
+import type { ModuleDeps } from "@/lib/modules/extensions";
 import type { PaymentGateway } from "@/lib/payments/gateway";
-import type { RestrictedPaymentProvider } from "@/lib/payments/restricted/types";
 import { cancelStoppedSubscriptions } from "@/lib/subscriptions/core";
 import { getOrderByGuestToken, type OrderDetail } from "./access";
 import { recordFullRefunds } from "./checks";
@@ -148,7 +148,7 @@ export async function editHeldOrder(
  * Cancel during the hold and refund in full. The order is cancelled first (in a transaction, which also
  * stops any subscription it started, and records a refund row for each captured payment), then any such
  * subscription is cancelled in Stripe and the refunds are sent through sendRefund, which asks the provider
- * that took the payment (Stripe or the restricted-goods provider) with the refund row's idempotency key. A
+ * that took the payment (Stripe or a module's provider) with the refund row's idempotency key. A
  * refund failure is queued for support by sendRefund; the provider's refund webhook later records the
  * refunded amount.
  */
@@ -156,9 +156,7 @@ export async function cancelHeldOrder(
   deps: {
     db: StoreDb;
     gateway: PaymentGateway | null;
-    /** The restricted-goods provider; left out, the configured one (src/lib/payments/restricted). */
-    restricted?: RestrictedPaymentProvider | null;
-  },
+  } & ModuleDeps,
   a: Access,
 ): Promise<{ ok: true; refunded: boolean } | { ok: false; error: SelfServiceError }> {
   const { db } = deps;

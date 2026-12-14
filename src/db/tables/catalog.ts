@@ -59,13 +59,13 @@ export const productAvailability = pgEnum("product_availability", ["available", 
 export type ProductAvailability = (typeof productAvailability.enumValues)[number];
 
 /**
- * Age-restricted categories (src/lib/restricted): sold only in markets where the shop has switched the
+ * Age-restricted categories (src/modules/age-restricted): sold only in markets where the shop has switched the
  * category on, to buyers old enough, and paid with the restricted-goods provider rather than Stripe.
  */
 export const restrictedCategory = pgEnum("restricted_category", ["alcohol", "tobacco", "nicotine"]);
 
 /**
- * Non-prescription medicines (src/lib/medicines): sold only in markets where the shop has switched the
+ * Non-prescription medicines (src/modules/pharmacy): sold only in markets where the shop has switched the
  * category on. Prescription-only medicines are deliberately not a value: the template has no prescription
  * flow and refuses them.
  *   general_sale   general sales list / over the counter, sold without a pharmacist

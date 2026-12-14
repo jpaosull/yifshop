@@ -15,8 +15,8 @@ import { FIXED_FX_RATES, FX_RATE_SOURCE } from "../src/lib/checkout/fx";
 import { indexNowKeyLaunchFindings } from "../src/lib/discoverability/indexnow";
 import { CRON_SECRET_MIN_LENGTH } from "../src/lib/jobs/auth";
 import { MARKETS } from "../src/lib/markets";
-import { medicineLaunchFindings } from "../src/lib/medicines/launch";
-import { alcoholDetailsLaunchFindings, restrictedLaunchFindings } from "../src/lib/restricted/launch";
+import { shopModules } from "../src/lib/modules/registry";
+import { strandedModuleWorkFindings } from "../src/lib/modules/removal";
 import { env } from "../src/lib/security/env";
 import { turnstileTestKeyProblem } from "../src/lib/security/turnstile";
 import { shop } from "../src/shop.config";
@@ -231,17 +231,9 @@ for (const f of addressLookupLaunchFindings({
 // --- IndexNow (docs/discoverability.md) ---------------------------------------------------------------------
 for (const f of indexNowKeyLaunchFindings(env.indexNowKeySetting())) add(f.level, f.what, f.fix);
 
-// --- Age-restricted products (docs/restricted-products.md) ------------------------------------------------
-for (const f of restrictedLaunchFindings({
-  paymentProvider: env.restrictedPaymentProvider(),
-  ageVerificationProvider: env.ageVerificationProvider(),
-})) {
-  add(f.level, f.what, f.fix);
-}
-
-// --- Medicines (docs/medicines.md) --------------------------------------------------------------------------
-for (const f of medicineLaunchFindings({ interactionsProvider: env.medicineInteractionsProvider() })) {
-  add(f.level, f.what, f.fix);
+// --- Modules (src/modules: age-restricted products, medicines; docs/modules.md) ------------------------------
+for (const m of shopModules()) {
+  for (const f of m.launch?.settings?.() ?? []) add(f.level, f.what, f.fix);
 }
 
 // --- Opening the shop ------------------------------------------------------------------------------------
@@ -257,7 +249,11 @@ if (process.env.CHECKOUT_ENABLED !== "true") {
 async function catalogueChecks() {
   const db = createStoreDb(env.databaseUrl(), { max: 1 });
   try {
-    for (const f of await alcoholDetailsLaunchFindings(db)) add(f.level, f.what, f.fix);
+    for (const m of shopModules()) {
+      for (const f of (await m.launch?.catalogue?.(db)) ?? []) add(f.level, f.what, f.fix);
+    }
+    // Work a removed module left behind: checks nothing decides, payments nothing can follow or refund.
+    for (const f of await strandedModuleWorkFindings(db)) add(f.level, f.what, f.fix);
   } catch (err) {
     add(
       "warn",

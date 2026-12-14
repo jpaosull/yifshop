@@ -14,7 +14,7 @@ import {
   waitlist,
 } from "@/db";
 import type { MutationOutcome, MutationSpec } from "@/lib/auth/admin/mutations";
-import { healthAnswersForExport } from "@/lib/medicines/erase";
+import { moduleExportData, moduleOrderExportColumns } from "@/lib/modules/personal-data";
 import { newsletterDataForEmail } from "@/lib/newsletter/service";
 import { type ErasureCounts, eraseOrderPersonalData } from "@/lib/orders/erasure";
 import { likeTerm, UserError } from "./form";
@@ -98,8 +98,8 @@ export async function exportCustomer({ tx, input }: Ctx<typeof exportCustomerSpe
       totalMinor: orders.totalMinor,
       shippingAddress: orders.shippingAddress,
       placedAt: orders.placedAt,
-      birthDate: orders.birthDate,
-      ageDeclaredAt: orders.ageDeclaredAt,
+      // What modules keep on the order (a date of birth and declaration).
+      ...moduleOrderExportColumns(),
     })
     .from(orders)
     .where(eq(orders.customerId, input.customerId));
@@ -115,8 +115,9 @@ export async function exportCustomer({ tx, input }: Ctx<typeof exportCustomerSpe
     orders: customerOrders,
     newsletter: await newsletterDataForEmail(tx, profile.email),
     waitlist: await waitlistDataForEmail(tx, profile.email),
-    // Medicines: health questions and answers (special-category data; in the export, never in the audit row).
-    healthAnswers: await healthAnswersForExport(tx, input.customerId),
+    // What modules keep (health questions and answers: special-category data, in the export, never in the
+    // audit row).
+    ...(await moduleExportData(tx, input.customerId)),
   };
   return {
     target: { type: "customer", id: input.customerId },
@@ -192,8 +193,12 @@ export async function deleteCustomer({
     before: {
       ordersDetached: orderCount,
       waitlistDeleted: waitlistDeleted.length,
-      ...(erased.birthDates > 0 ? { birthDatesErased: erased.birthDates } : {}),
-      ...(erased.healthAnswers > 0 ? { healthAnswersErased: erased.healthAnswers } : {}),
+      // Counts only, never what was erased: `birthDatesErased`, `healthAnswersErased`.
+      ...Object.fromEntries(
+        Object.entries(erased)
+          .filter(([k, n]) => k !== "deferred" && n > 0)
+          .map(([k, n]) => [`${k}Erased`, n]),
+      ),
       ...(erased.deferred > 0 ? { erasureAfterChecks: erased.deferred } : {}),
     },
     result: undefined,

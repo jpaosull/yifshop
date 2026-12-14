@@ -13,7 +13,7 @@
 import { inArray, sql } from "drizzle-orm";
 import { indexNowProducts, type StoreExecutor } from "@/db";
 import { marketPath } from "@/lib/markets";
-import type { LaunchFinding } from "@/lib/restricted/launch";
+import type { LaunchFinding } from "@/lib/modules/types";
 import { INDEXNOW_KEY_RE } from "@/lib/security/env";
 import { catalogueIndex } from "./catalogue";
 

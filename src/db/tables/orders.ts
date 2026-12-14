@@ -24,7 +24,6 @@ import { customers } from "./auth";
 import {
   discounts,
   markets,
-  type medicineCategory,
   type ProductField,
   products,
   productVariants,
@@ -33,7 +32,6 @@ import {
   type VariantOptionSnapshot,
 } from "./catalog";
 import { locations } from "./inventory";
-import type { HealthQuestion, StrengthUnit } from "./medicines";
 import { fulfilmentMethod, fulfilmentSlots } from "./scheduling";
 
 const tz = { withTimezone: true } as const;
@@ -61,10 +59,10 @@ export type PostalAddress = {
  */
 export type OrderCheck = {
   /**
-   * "age": the buyer's age (src/lib/age-verification). "pharmacist_review": a pharmacist reviews a medicine
-   * order (src/lib/medicines/review.ts). New kinds are added here.
+   * What is checked. Each kind belongs to a module (src/modules): "age" (age-restricted, the buyer's age),
+   * "pharmacist_review" (pharmacy, a pharmacist reviews a medicine order).
    */
-  kind: "age" | "pharmacist_review";
+  kind: string;
   status: "pending" | "passed" | "failed";
   /** Who checks: a provider's name, or "declaration" (the checkout date of birth and declaration only). */
   provider: string;
@@ -81,14 +79,6 @@ export type OrderCheck = {
    * a customer's health answers.
    */
   reasons?: string[];
-};
-
-/** A medicine as it was sold (src/lib/medicines): kept on the order line so later edits don't rewrite it. */
-export type MedicineLineSnapshot = {
-  category: (typeof medicineCategory.enumValues)[number];
-  unitsPerPack: number;
-  doseForm: string;
-  ingredients: { ingredientId: string; name: string; strength: number; unit: StrengthUnit }[];
 };
 
 // ---------- Carts ----------
@@ -230,6 +220,7 @@ export const orders = pgTable(
     sellerVatNumber: text("seller_vat_number"),
     /** VAT rules used: domestic, oss_origin, oss_destination, uk_vat, us_sales_tax. */
     taxScheme: text("tax_scheme"),
+    // Columns kept for modules (src/modules), here since before modules existed. Core never reads them.
     /**
      * Age-restricted items: the date of birth the customer gave at checkout (personal data: in their export,
      * cleared when their account is erased), when they ticked the declaration, and the age it was checked
@@ -241,7 +232,7 @@ export const orders = pgTable(
     /** Checks the order must pass before it is prepared (OrderCheck). Empty for most orders. */
     checks: jsonb("checks").$type<OrderCheck[]>().notNull().default([]),
     /**
-     * Medicines (src/lib/medicines): who bought, for quantity limits over time. Hashes of the normalised
+     * Medicines (src/modules/pharmacy): who bought, for quantity limits over time. Hashes of the normalised
      * email and delivery address, so a guest can't dodge a limit by checking out twice. Null when the order
      * has no medicine.
      */
@@ -399,14 +390,15 @@ export const orderLines = pgTable(
     backordered: integer("backordered").notNull().default(0),
     /** What the customer was told about when backordered units are expected ("early March"), if anything. */
     backorderExpected: text("backorder_expected"),
+    // Columns kept for modules (src/modules), here since before modules existed. Core never reads them.
     /** Snapshot of the product's restricted category when bought (labels, packing slips, the queue). */
     restricted: restrictedCategory("restricted"),
     /** The minimum age that applied to this line when bought, if any. */
     minAge: smallint("min_age"),
     /** A medicine: its category, pack and ingredients as sold. Null for anything else. */
-    medicine: jsonb("medicine").$type<MedicineLineSnapshot>(),
+    medicine: jsonb("medicine").$type<Record<string, unknown>>(),
     /** The medicine's health questions as they were asked, so the answers keep their wording. */
-    healthQuestions: jsonb("health_questions").$type<HealthQuestion[]>().notNull().default([]),
+    healthQuestions: jsonb("health_questions").$type<Record<string, unknown>[]>().notNull().default([]),
     /**
      * The customer's answers, keyed by question key. Special-category personal data: shown only to staff
      * who may review medicines, in the customer's data export, erased with their account, never logged.

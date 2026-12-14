@@ -2,12 +2,12 @@ import { KeyRoundIcon } from "lucide-react";
 import { headers } from "next/headers";
 import { TableCell, TableRow } from "@/components/ui/table";
 import {
-  API_TOKEN_SCOPES,
+  apiTokenScopes,
   DEFAULT_TOKEN_DAYS,
   listApiTokens,
   MAX_TOKEN_DAYS,
-  SCOPE_INFO,
-  WRITE_SCOPES,
+  scopeInfo,
+  writeScopes,
 } from "@/lib/api-tokens";
 import { can } from "@/lib/auth/admin/roles";
 import { requireAdmin } from "@/lib/auth/admin/session";
@@ -88,7 +88,7 @@ export default async function ApiTokensPage() {
                     <Badge>Read</Badge>
                     {writes.map((s) => (
                       <Badge key={s} tone="warning">
-                        {SCOPE_INFO[s].label}
+                        {scopeInfo()[s]?.label ?? s}
                       </Badge>
                     ))}
                   </div>
@@ -126,7 +126,7 @@ export default async function ApiTokensPage() {
         <Section title="Make a token">
           <CreateTokenForm
             action={createApiTokenAction}
-            scopes={WRITE_SCOPES.map((s) => ({ value: s, ...SCOPE_INFO[s] }))}
+            scopes={writeScopes().map((s) => ({ value: s, ...scopeInfo()[s] }))}
             url={url}
             server={server}
             defaultDays={DEFAULT_TOKEN_DAYS}
@@ -144,8 +144,11 @@ export default async function ApiTokensPage() {
           </p>
           <SetupInstructions url={url} server={server} />
           <p className="text-muted-foreground">
-            Scopes: {API_TOKEN_SCOPES.map((s) => `${SCOPE_INFO[s].label} (${s})`).join(", ")}. See docs/mcp.md
-            for the full list of tools.
+            Scopes:{" "}
+            {apiTokenScopes()
+              .map((s) => `${scopeInfo()[s]?.label ?? s} (${s})`)
+              .join(", ")}
+            . See docs/mcp.md for the full list of tools.
           </p>
         </div>
       </Section>

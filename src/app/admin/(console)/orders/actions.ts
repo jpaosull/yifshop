@@ -40,7 +40,6 @@ import {
 import { emailShippedShipments } from "@/lib/fulfilment/notify";
 import { decideCheckMutation, decideCheckSpec, settleCheckDecision } from "@/lib/orders/checks";
 import { getPaymentGateway, paymentsConfigured } from "@/lib/payments";
-import { getRestrictedPaymentProvider } from "@/lib/payments/restricted/registry";
 import type { ActionState } from "@/lib/security/validation";
 import { cancelStoppedSubscriptions } from "@/lib/subscriptions/core";
 
@@ -62,7 +61,6 @@ const resumeRun = adminAction(resumeOrderSpec, resumeOrder, async (r) => {
     {
       db: getDb(),
       gateway: paymentsConfigured() ? getPaymentGateway() : null,
-      restricted: getRestrictedPaymentProvider(),
     },
     r,
   );
@@ -130,7 +128,6 @@ const decideCheckRun = adminAction(decideCheckSpec, decideCheckMutation, async (
     {
       db: getDb(),
       gateway: paymentsConfigured() ? getPaymentGateway() : null,
-      restricted: getRestrictedPaymentProvider(),
     },
     r,
   );

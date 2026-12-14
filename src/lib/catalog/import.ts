@@ -19,21 +19,8 @@ import { type AdminRole, can, type Permission } from "@/lib/auth/admin/roles";
 import { defaultLocationId, InventoryError, MAX_STOCK } from "@/lib/inventory";
 import { setHeldBackAction, setHeldBackSpec } from "@/lib/inventory/admin";
 import { DEFAULT_MARKET, MARKET_KEYS, MARKETS, type MarketKey, SHOP_MARKET_KEYS } from "@/lib/markets";
-import {
-  ingredientIdForName,
-  medicineLimitsSchema,
-  saveProductMedicine,
-  saveProductMedicineSpec,
-} from "@/lib/medicines/admin";
-import { STRENGTH_UNITS } from "@/lib/medicines/categories";
-import { healthQuestionsSchema } from "@/lib/medicines/questions";
-import {
-  setProductRestriction,
-  setProductRestrictionSpec,
-  setVariantAlcohol,
-  setVariantAlcoholSpec,
-} from "@/lib/restricted/admin";
-import { MIN_AGE_CEILING, MIN_AGE_FLOOR, RESTRICTED_CATEGORIES } from "@/lib/restricted/categories";
+import { shopModules } from "@/lib/modules/registry";
+import type { ProductFileContext } from "@/lib/modules/types";
 import { RETURN_RULES } from "@/lib/returns/rules";
 import {
   MAX_NOTICE_DAYS,
@@ -215,9 +202,6 @@ const variantSchema = z.strictObject({
   stock: z.number().int().min(0).max(MAX_STOCK).nullable().optional(),
   weightGrams: z.number().int().min(1).max(1_000_000).nullable().optional(),
   active: z.boolean().optional(),
-  /** Alcohol: one unit's volume in ml and its strength in % ABV (src/lib/restricted). */
-  volumeMl: z.number().int().min(1).max(100_000).nullable().optional(),
-  abv: z.number().min(0).max(100).nullable().optional(),
   /** What of it is offered for sale (src/lib/selling). Left out: kept; null: cleared. */
   sellLimit: z.number().int().min(1).max(MAX_STOCK).nullable().optional(),
   sellLimitName: z.string().trim().max(MAX_SELL_LIMIT_NAME).nullable().optional(),
@@ -233,29 +217,6 @@ const variantSchema = z.strictObject({
   attributes: z.array(z.unknown()).optional(),
 });
 
-/**
- * A non-prescription medicine (docs/medicines.md). Ingredients are named; a name the shop doesn't have yet is
- * added to its ingredient list. The category is checked by the admin spec, which refuses prescription-only.
- */
-const medicineSchema = z.strictObject({
-  category: z.string().trim().min(1),
-  ingredients: z
-    .array(
-      z.strictObject({
-        name: z.string().trim().min(1),
-        strength: z.number().positive(),
-        unit: z.enum(STRENGTH_UNITS),
-      }),
-    )
-    .min(1),
-  unitsPerPack: z.number().int().min(1).optional(),
-  doseForm: z.string().optional(),
-  leafletUrl: z.string().nullable().optional(),
-  warnings: z.string().optional(),
-  questions: healthQuestionsSchema.optional(),
-  limits: medicineLimitsSchema.optional(),
-});
-
 const subscribeSchema = z.strictObject({
   percentOff: z.number().min(0).max(90),
   intervals: z
@@ -263,59 +224,73 @@ const subscribeSchema = z.strictObject({
     .min(1),
 });
 
-/** The JSON a product file holds. Lengths and formats are checked again by the admin specs. */
-export const productFileSchema = z
-  .strictObject({
-    slug: z.string().trim().min(1),
-    title: z.string().trim().min(1),
-    summary: z.string().optional(),
-    description: z.string().optional(),
-    category: z.string().optional(),
-    status: z.enum(["draft", "live"]).optional(),
-    availability: z.enum(AVAILABILITIES).optional(),
-    expected: z.string().nullable().optional(),
-    photos: z.array(photoSchema).optional(),
-    fields: fieldsSchema.optional(),
-    searchText: z.string().optional(),
-    sortOrder: z.number().int().min(0).max(9999).optional(),
-    subscribe: subscribeSchema.nullable().optional(),
-    /** Age-restricted: "alcohol", "tobacco" or "nicotine" (src/lib/restricted); null for an ordinary product. */
-    restricted: z.enum(RESTRICTED_CATEGORIES).nullable().optional(),
-    /** The product's own minimum age (it can only raise the market's age). */
-    minimumAge: z.number().int().min(MIN_AGE_FLOOR).max(MIN_AGE_CEILING).nullable().optional(),
-    /** A non-prescription medicine (src/lib/medicines); null makes it an ordinary product again. */
-    medicine: medicineSchema.nullable().optional(),
-    /** Size, Colour: at most 3. Left out: the product keeps the options it has (or has none). */
-    options: z.array(optionSchema).max(MAX_OPTIONS).optional(),
-    variants: z.array(variantSchema).max(MAX_VARIANTS_PER_PRODUCT).default([]),
-    /** The SKU of the variant to show first. */
-    defaultSku: z.string().trim().min(1).nullable().optional(),
-    ...limitKeys,
-    /**
-     * Delivery and collection dates (docs/delivery-dates.md): the days' notice it needs, and the most units
-     * that can be due on one day. Left out: kept; null: none of its own.
-     */
-    noticeDays: z.number().int().min(0).max(MAX_NOTICE_DAYS).nullable().optional(),
-    dailyLimit: z.number().int().min(1).max(MAX_STOCK).nullable().optional(),
-    /**
-     * Returns and gift wrap (docs/returns-gifts-details.md): "standard", "perishable", "personalised",
-     * "hygiene" or "custom" (with returnNote), and whether it can be gift wrapped. Left out: kept.
-     */
-    returnRule: z.enum(RETURN_RULES).optional(),
-    returnNote: z.string().nullable().optional(),
-    giftWrap: z.boolean().optional(),
-    /** Details, questions and answers, food information (null: not food) and PDF downloads. Left out: kept. */
-    attributes: z.array(z.unknown()).optional(),
-    faqs: z.array(z.unknown()).optional(),
-    food: z.record(z.string(), z.unknown()).nullable().optional(),
-    downloads: z.array(z.unknown()).optional(),
-  })
-  .refine((p) => new Set(p.variants.map((v) => v.sku.toUpperCase())).size === p.variants.length, {
-    error: "Each variant needs its own SKU",
-    path: ["variants"],
-  });
+/**
+ * The JSON a product file holds. Lengths and formats are checked again by the admin specs. Modules add keys
+ * of their own (src/modules: `restricted`, `minimumAge`, `medicine`; on variants `volumeMl`, `abv`), checked
+ * by the schema productFileSchema() builds; with a module removed its keys are refused as unknown.
+ */
+const productFileShape = {
+  slug: z.string().trim().min(1),
+  title: z.string().trim().min(1),
+  summary: z.string().optional(),
+  description: z.string().optional(),
+  category: z.string().optional(),
+  status: z.enum(["draft", "live"]).optional(),
+  availability: z.enum(AVAILABILITIES).optional(),
+  expected: z.string().nullable().optional(),
+  photos: z.array(photoSchema).optional(),
+  fields: fieldsSchema.optional(),
+  searchText: z.string().optional(),
+  sortOrder: z.number().int().min(0).max(9999).optional(),
+  subscribe: subscribeSchema.nullable().optional(),
+  /** Size, Colour: at most 3. Left out: the product keeps the options it has (or has none). */
+  options: z.array(optionSchema).max(MAX_OPTIONS).optional(),
+  /** The SKU of the variant to show first. */
+  defaultSku: z.string().trim().min(1).nullable().optional(),
+  ...limitKeys,
+  /**
+   * Delivery and collection dates (docs/delivery-dates.md): the days' notice it needs, and the most units
+   * that can be due on one day. Left out: kept; null: none of its own.
+   */
+  noticeDays: z.number().int().min(0).max(MAX_NOTICE_DAYS).nullable().optional(),
+  dailyLimit: z.number().int().min(1).max(MAX_STOCK).nullable().optional(),
+  /**
+   * Returns and gift wrap (docs/returns-gifts-details.md): "standard", "perishable", "personalised",
+   * "hygiene" or "custom" (with returnNote), and whether it can be gift wrapped. Left out: kept.
+   */
+  returnRule: z.enum(RETURN_RULES).optional(),
+  returnNote: z.string().nullable().optional(),
+  giftWrap: z.boolean().optional(),
+  /** Details, questions and answers, food information (null: not food) and PDF downloads. Left out: kept. */
+  attributes: z.array(z.unknown()).optional(),
+  faqs: z.array(z.unknown()).optional(),
+  food: z.record(z.string(), z.unknown()).nullable().optional(),
+  downloads: z.array(z.unknown()).optional(),
+};
 
-export type ProductFile = z.input<typeof productFileSchema>;
+function buildSchema(variant: typeof variantSchema, extra: Record<string, z.ZodType>) {
+  return z
+    .strictObject({
+      ...productFileShape,
+      variants: z.array(variant).max(MAX_VARIANTS_PER_PRODUCT).default([]),
+      ...(extra as Record<string, z.ZodOptional<z.ZodUnknown>>),
+    })
+    .refine((p) => new Set(p.variants.map((v) => v.sku.toUpperCase())).size === p.variants.length, {
+      error: "Each variant needs its own SKU",
+      path: ["variants"],
+    });
+}
+const coreSchema = buildSchema(variantSchema, {});
+
+/** The product file's schema: core's keys and each installed module's own. */
+export function productFileSchema() {
+  const product = Object.assign({}, ...shopModules().map((m) => m.productFile?.product ?? {}));
+  const variant = Object.assign({}, ...shopModules().map((m) => m.productFile?.variant ?? {}));
+  return buildSchema(variantSchema.extend(variant) as unknown as typeof variantSchema, product);
+}
+
+/** A product file. Keys modules add are typed by their own schemas, not here. */
+export type ProductFile = z.input<typeof coreSchema> & { [moduleKey: string]: unknown };
 
 export type ProductImportReport = {
   slug: string;
@@ -339,8 +314,8 @@ function issuesText(issues: readonly z.core.$ZodIssue[]): string {
 }
 
 /** Parse a product file, or throw a ProductFileError listing every problem. */
-export function parseProductFile(raw: unknown): z.output<typeof productFileSchema> {
-  const r = productFileSchema.safeParse(raw);
+export function parseProductFile(raw: unknown): ParsedFile {
+  const r = productFileSchema().safeParse(raw);
   if (!r.success) throw new ProductFileError(issuesText(r.error.issues));
   const data = r.data;
   const problems: string[] = [];
@@ -366,7 +341,7 @@ export function parseProductFile(raw: unknown): z.output<typeof productFileSchem
   return data;
 }
 
-type ParsedFile = z.output<typeof productFileSchema>;
+type ParsedFile = z.output<typeof coreSchema> & { [moduleKey: string]: unknown };
 
 const lower = (t: string) => t.trim().toLowerCase();
 const valueLabel = (v: z.output<typeof optionValueSchema>) => (typeof v === "string" ? v : v.label).trim();
@@ -736,6 +711,18 @@ async function applyFood(
 }
 
 /** Validate with an admin spec, run its function, and write its audit row, inside the caller's transaction. */
+/** What a module's product file hooks are given: the transaction, and the same `apply` as core's steps. */
+function moduleContext(tx: StoreTx, actor: ImportActor): ProductFileContext {
+  return {
+    tx,
+    actor,
+    apply: (what, spec, raw, fn) => apply(tx, actor, what, spec, raw, fn),
+    fail: (message) => {
+      throw new ProductFileError(message);
+    },
+  };
+}
+
 async function apply<S extends z.ZodType, R>(
   tx: StoreTx,
   actor: AuditActor,
@@ -817,7 +804,12 @@ export async function importProduct(
     refuseUnlessAllowed(actor, "inventory:manage", "stock");
   if (data.variants.some((v) => v.heldBack !== undefined))
     refuseUnlessAllowed(actor, "inventory:manage", "heldBack");
-  if (data.medicine !== undefined) refuseUnlessAllowed(actor, "medicines:manage", "medicine");
+  // A module's keys may need a permission of their own (a medicine: medicines:manage).
+  for (const m of shopModules()) {
+    for (const [key, permission] of Object.entries(m.productFile?.permissions ?? {})) {
+      if (data[key] !== undefined) refuseUnlessAllowed(actor, permission as Permission, key);
+    }
+  }
   const slug = data.slug.trim().toLowerCase();
   try {
     return await db.transaction(async (tx) => {
@@ -907,23 +899,15 @@ export async function importProduct(
           },
           saveVariant,
         );
-        // Alcohol content before the prices: minimum unit pricing checks the prices against it, and a live
-        // alcohol product needs it where a minimum applies.
-        if (v.volumeMl !== undefined || v.abv !== undefined) {
-          const abvBp =
-            v.abv === undefined ? (before?.abvBp ?? null) : v.abv === null ? null : Math.round(v.abv * 100);
-          await apply(
-            tx,
-            actor,
-            `alcohol of ${sku}`,
-            setVariantAlcoholSpec,
-            {
-              variantId,
-              volumeMl: str(v.volumeMl === undefined ? before?.volumeMl : v.volumeMl),
-              abv: abvBp === null ? "" : String(abvBp / 100),
-            },
-            setVariantAlcohol,
-          );
+        // The modules' variant keys before the prices (alcohol's volume and strength: minimum unit pricing
+        // checks the prices against them).
+        for (const m of shopModules()) {
+          await m.productFile?.applyVariant?.(moduleContext(tx, actor), {
+            variantId,
+            sku,
+            data: v as Record<string, unknown>,
+            before: before ?? null,
+          });
         }
         // What of it is offered for sale: only when the file says something about it.
         if (SELLING_KEYS.some((k) => v[k] !== undefined)) {
@@ -1049,60 +1033,14 @@ export async function importProduct(
         }
       }
 
-      // After subscribe & save, which must be off for a restricted product.
-      if (data.restricted !== undefined || data.minimumAge !== undefined) {
-        await apply(
-          tx,
-          actor,
-          "restricted",
-          setProductRestrictionSpec,
-          {
-            productId,
-            restricted: (data.restricted === undefined ? row.restricted : data.restricted) ?? "",
-            minAge: str(data.minimumAge === undefined ? row.minAge : data.minimumAge),
-          },
-          setProductRestriction,
-        );
-      }
-      // After subscribe & save and the restriction, which a medicine can't have.
-      if (data.medicine !== undefined) {
-        const m = data.medicine;
-        const ingredients = [];
-        for (const ing of m?.ingredients ?? []) {
-          const { id, created } = await ingredientIdForName(tx, ing.name).catch((err: unknown) => {
-            if (err instanceof UserError) throw new ProductFileError(`medicine: ${err.message}`);
-            throw err;
-          });
-          if (created) {
-            await writeAudit(tx, {
-              actor,
-              action: "medicine.ingredient_save",
-              target: { type: "medicine_ingredient", id },
-              after: { name: ing.name },
-            });
-          }
-          ingredients.push({ ingredientId: id, strength: ing.strength, unit: ing.unit });
-        }
-        await apply(
-          tx,
-          actor,
-          "medicine",
-          saveProductMedicineSpec,
-          m === null
-            ? { productId, category: "" }
-            : {
-                productId,
-                category: m.category,
-                unitsPerPack: str(m.unitsPerPack),
-                doseForm: m.doseForm ?? "",
-                leafletUrl: m.leafletUrl ?? "",
-                warnings: m.warnings ?? "",
-                ingredients: JSON.stringify(ingredients),
-                questions: JSON.stringify(m.questions ?? []),
-                limits: JSON.stringify(m.limits ?? []),
-              },
-          saveProductMedicine,
-        );
+      // The modules' product keys, after subscribe & save (which a restricted product or a medicine can't
+      // have): the restriction first, then a medicine (which can't be restricted).
+      for (const m of shopModules()) {
+        await m.productFile?.applyProduct?.(moduleContext(tx, actor), {
+          productId,
+          data: data as Record<string, unknown>,
+          row,
+        });
       }
 
       if (

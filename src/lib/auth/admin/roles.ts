@@ -1,13 +1,16 @@
-// Admin roles and what each may do. Checked on the server for every admin page and action.
+// Admin roles and what each may do. Checked on the server for every admin page and action. Modules add
+// their own permissions and sections (src/modules; ShopModule.admin).
+import type { ModulePermissionKeys } from "@/lib/modules/extensions";
+import { mergeModuleKeys } from "@/lib/modules/registry";
 
 /**
- * owner, staff and support run the shop. pharmacist reviews medicine orders and keeps the medicine
- * catalogue (ingredients, clash rules, health questions); it reads orders and products but changes nothing
- * else (docs/medicines.md).
+ * owner, staff and support run the shop. pharmacist is for the pharmacy module (src/modules/pharmacy): it
+ * reviews medicine orders and keeps the medicine catalogue; it reads orders and products but changes nothing
+ * else (docs/medicines.md). Without that module the role holds only the read permissions below.
  */
 export type AdminRole = "owner" | "staff" | "support" | "pharmacist";
 
-export const PERMISSIONS = {
+const CORE_PERMISSIONS = {
   "dashboard:view": ["owner", "staff", "support", "pharmacist"],
   "catalogue:read": ["owner", "staff", "support", "pharmacist"],
   "catalogue:write": ["owner", "staff"],
@@ -49,19 +52,19 @@ export const PERMISSIONS = {
    * while the admin who made it still has this permission; anyone may revoke their own.
    */
   "api_tokens:manage": ["owner"],
-  /**
-   * Medicines (docs/medicines.md). Review: the Pharmacy queue, approve or reject an order waiting for a
-   * pharmacist, and read customers' health answers (special-category data: support never sees them).
-   * Manage: ingredients, clash rules and each medicine's details, questions and limits.
-   */
-  "medicines:review": ["owner", "staff", "pharmacist"],
-  "medicines:manage": ["owner", "staff", "pharmacist"],
 } as const satisfies Record<string, readonly AdminRole[]>;
 
-export type Permission = keyof typeof PERMISSIONS;
+/** Core's permissions, and each installed module's own (`"medicines:review"` with the pharmacy module). */
+export type Permission = keyof typeof CORE_PERMISSIONS | keyof ModulePermissionKeys;
+
+/** Every permission with the roles that hold it: core's and the installed modules'. */
+export function permissions(): Record<string, readonly AdminRole[]> {
+  return mergeModuleKeys<readonly AdminRole[]>("permission", CORE_PERMISSIONS, (m) => m.admin?.permissions);
+}
 
 export function can(role: AdminRole, permission: Permission): boolean {
-  return (PERMISSIONS[permission] as readonly AdminRole[]).includes(role);
+  const all = permissions();
+  return Object.hasOwn(all, permission) && (all[permission] ?? []).includes(role);
 }
 
 /** Admin sections shown in the nav, with the permission needed to open each. */
@@ -89,6 +92,23 @@ export const ADMIN_SECTIONS = [
   { slug: "suppliers", title: "Suppliers", permission: "purchasing:read" },
   { slug: "locations", title: "Locations", permission: "inventory:manage" },
   { slug: "api-tokens", title: "Connect Claude", permission: "api_tokens:manage" },
-  // Medicine orders waiting for a pharmacist, and the ingredients and clash rules (/admin/pharmacy/ingredients).
-  { slug: "pharmacy", title: "Pharmacy", permission: "medicines:review" },
 ] as const satisfies readonly { slug: string; title: string; permission: Permission }[];
+
+export type AdminSection = { slug: string; title: string; permission: Permission };
+
+/** Core's sections, then each installed module's (the pharmacy module's Pharmacy queue). */
+export function adminSections(): AdminSection[] {
+  // A module's section slug may not repeat core's (its static route would win) or another module's.
+  const bySlug = mergeModuleKeys(
+    "admin section",
+    Object.fromEntries(ADMIN_SECTIONS.map((s) => [s.slug, s as AdminSection])),
+    (m) =>
+      Object.fromEntries(
+        (m.admin?.sections ?? []).map((s) => [
+          s.slug,
+          { slug: s.slug, title: s.title, permission: s.permission as Permission },
+        ]),
+      ),
+  );
+  return Object.values(bySlug);
+}

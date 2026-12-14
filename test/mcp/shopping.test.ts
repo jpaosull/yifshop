@@ -202,10 +202,10 @@ describe("check_availability", () => {
   });
 
   it("says when an assistant can't add a product", async () => {
-    const wine = await richProduct(db, { restricted: "alcohol" });
-    const data = await ok("check_availability", { market: "ie", sku: wine.sku });
+    const soon = await richProduct(db, { availability: "coming_soon" });
+    const data = await ok("check_availability", { market: "ie", sku: soon.sku });
     expect(data.assistantCanAddToCart).toBe(false);
-    expect(data.assistantCartNote).toMatch(/age-restricted/);
+    expect(data.assistantCartNote).toMatch(/isn't on sale yet/);
   });
 });
 
@@ -313,24 +313,6 @@ describe("create_cart", () => {
       ok: false,
       reason: "expired",
     });
-  });
-
-  it("refuses age-restricted products and medicines with a plain reason, and makes nothing", async () => {
-    const plain = await richProduct(db);
-    const wine = await richProduct(db, { restricted: "alcohol" });
-    const pills = await richProduct(db, { medicine: "general_sale" });
-    const before = await db.select({ id: carts.id }).from(carts);
-    const r = await call("create_cart", {
-      market: "ie",
-      items: [{ sku: plain.sku }, { sku: wine.sku }, { sku: pills.sku }],
-    });
-    expect(r.ok).toBe(false);
-    if (r.ok) return;
-    const details = r.details as { sku: string; message: string }[];
-    expect(details.find((d) => d.sku === wine.sku)?.message).toMatch(/age-restricted.*website/);
-    expect(details.find((d) => d.sku === pills.sku)?.message).toMatch(/medicine.*website/);
-    expect(details.find((d) => d.sku === wine.sku)?.message).toContain(`/ie/p/${wine.slug}`);
-    expect((await db.select({ id: carts.id }).from(carts)).length).toBe(before.length);
   });
 
   it("enforces the cart's checks: limits, stock and personalisation, rolling everything back", async () => {

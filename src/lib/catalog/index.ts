@@ -3,8 +3,8 @@
 import { and, asc, eq, exists, ilike, inArray, or, sql } from "drizzle-orm";
 import { prices, products, productVariants, type StoreExecutor } from "@/db";
 import type { Market } from "@/lib/markets";
-import { medicineSaleCheck } from "@/lib/medicines/rules";
-import { restrictedSaleCheck } from "@/lib/restricted/rules";
+import { sellRefusal } from "@/lib/modules/products";
+import { moduleProductColumns } from "@/lib/modules/registry";
 import { sellLimits } from "@/lib/selling/data";
 import {
   combinedLimits,
@@ -133,9 +133,7 @@ async function loadProducts(
       photos: products.photos,
       fields: products.fields,
       category: products.category,
-      restricted: products.restricted,
-      minAge: products.minAge,
-      medicine: products.medicine,
+      ...moduleProductColumns(),
       availability: products.availability,
       expected: products.expected,
       defaultVariantId: products.defaultVariantId,
@@ -230,11 +228,9 @@ async function loadProducts(
   const out: ShopProduct[] = [];
   for (const r of rows) {
     const options = optionsOf.get(r.id) ?? [];
-    // Not orderable where the shop doesn't sell its restricted category (src/lib/restricted/rules.ts): shown,
-    // but with nothing to add to a cart.
-    // Medicines likewise where the shop doesn't sell their category here (src/lib/medicines/rules.ts).
-    const orderable =
-      r.availability !== "coming_soon" && restrictedSaleCheck(market, r).ok && medicineSaleCheck(market, r);
+    // Not orderable where a module says it can't be sold here (an age-restricted category or a medicine the
+    // shop doesn't sell in this market): shown, but with nothing to add to a cart.
+    const orderable = r.availability !== "coming_soon" && sellRefusal(r, market) === null;
     const valueById = new Map(options.flatMap((o) => o.values.map((x) => [x.id, x] as const)));
     const own: ShopVariant[] = (variantsOf.get(r.id) ?? []).flatMap((v) => {
       const price = priceOf.get(v.id);

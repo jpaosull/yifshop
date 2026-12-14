@@ -7,7 +7,8 @@ import { shop } from "./src/shop.config";
 config({ path: [".env.local", ".env"], quiet: true });
 
 export default defineConfig({
-  schema: "./src/db/schema.ts",
+  // Core's tables, and each installed module's own (src/modules/<name>/tables.ts).
+  schema: ["./src/db/schema.ts", "./src/modules/*/tables.ts"],
   out: "./drizzle",
   dialect: "postgresql",
   dbCredentials: {

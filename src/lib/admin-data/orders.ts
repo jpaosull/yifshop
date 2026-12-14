@@ -21,6 +21,8 @@ import type { MutationOutcome, MutationSpec } from "@/lib/auth/admin/mutations";
 import type { AdminIdentity } from "@/lib/auth/admin/service";
 import { stopFulfilment } from "@/lib/fulfilment/core";
 import { MARKET_KEYS } from "@/lib/markets";
+import type { ModuleDeps } from "@/lib/modules/extensions";
+import { modulePaymentProvider } from "@/lib/modules/payments";
 import { type CheckDecided, reevaluateChecks } from "@/lib/orders/checks";
 import { returnToStock, startFulfilment } from "@/lib/orders/create-from-payment";
 import { OFFLINE_PROVIDER } from "@/lib/orders/offline";
@@ -31,8 +33,6 @@ import {
   moveOrder as recordMove,
 } from "@/lib/orders/status";
 import { type PaymentGateway, PaymentGatewayError, type RefundInfo } from "@/lib/payments/gateway";
-import { getRestrictedPaymentProvider } from "@/lib/payments/restricted/registry";
-import { providerPaymentId, type RestrictedPaymentProvider } from "@/lib/payments/restricted/types";
 import { cancelStoppedSubscriptions } from "@/lib/subscriptions/core";
 import { likeTerm, UserError, zMinor, zOptUuid, zText, zUuid } from "./form";
 
@@ -193,7 +193,7 @@ export async function getOrderAdmin(db: StoreExecutor, id: string) {
   return {
     order,
     // Medicines' health answers are special-category data: never part of the order screen's data. Staff
-    // who may review medicines read them through src/lib/medicines/review.ts.
+    // who may review medicines read them through src/modules/pharmacy/review.ts.
     lines: lines.map(({ healthAnswers: _answers, ...l }) => l),
     taxLines: tax,
     payments: pays.map((p) => ({
@@ -637,9 +637,7 @@ export async function sendRefund(
   deps: {
     db: StoreDb;
     gateway: PaymentGateway | null;
-    /** The restricted-goods provider; left out, the configured one (src/lib/payments/restricted). */
-    restricted?: RestrictedPaymentProvider | null;
-  },
+  } & ModuleDeps,
   intent: RefundIntent,
 ): Promise<RefundSent> {
   const { db } = deps;
@@ -683,8 +681,8 @@ export async function sendRefund(
     return { sent: false, reason: "offline" };
   }
   // A card payment always has its Stripe reference. Without one (or without Stripe) nothing was sent, so
-  // this is a definite failure instead of marking the books refunded. A restricted-goods payment is refunded
-  // by the provider that took it (its reference is stored as "<provider>:<id>").
+  // this is a definite failure instead of marking the books refunded. A payment taken by a module's provider
+  // (the restricted-goods one) is refunded by that provider (its reference is stored as "<provider>:<id>").
   const piId = intent.stripePaymentIntentId;
   let refund: ((p: { amountMinor: number; idempotencyKey: string }) => Promise<RefundInfo>) | null = null;
   let missing: string;
@@ -694,14 +692,13 @@ export async function sendRefund(
     missing = !gateway ? "Stripe isn't set up" : "This payment has no Stripe reference";
     if (gateway && piId) refund = (p) => gateway.refund({ paymentIntentId: piId, ...p, metadata });
   } else {
-    const provider = deps.restricted !== undefined ? deps.restricted : getRestrictedPaymentProvider();
-    const id = providerPaymentId(intent.provider, piId);
-    missing =
-      provider?.name !== intent.provider
-        ? `The payment provider "${intent.provider}" isn't set up`
-        : "This payment has no provider reference";
-    if (provider?.name === intent.provider && id)
-      refund = (p) => provider.refund({ paymentId: id, ...p, metadata });
+    const { db: _db, gateway: _gateway, ...moduleDeps } = deps;
+    const provider = modulePaymentProvider(intent.provider, moduleDeps);
+    const ref = piId?.startsWith(`${intent.provider}:`) ? piId : null;
+    missing = !provider
+      ? `The payment provider "${intent.provider}" isn't set up`
+      : "This payment has no provider reference";
+    if (provider && ref) refund = (p) => provider.refund({ reference: ref, ...p, metadata });
   }
   if (!refund) {
     console.error("Refund failed", intent.orderId, missing);

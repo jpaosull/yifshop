@@ -40,7 +40,7 @@ export type ShipmentLabel = {
   carrier: string | null;
   trackingNumber: string | null;
   shippedAt: Date | null;
-  /** Holds age-restricted items (src/lib/restricted): the courier checks ID / takes an adult signature. */
+  /** Holds age-restricted items (src/modules/age-restricted): the courier checks ID / takes an adult signature. */
   ageCheck: { minimumAge: number | null } | null;
 };
 

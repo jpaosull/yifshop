@@ -9,8 +9,6 @@ import {
   orderLines,
   orders,
   payments,
-  priceHistory,
-  prices,
   productSubscriptionSettings,
   products,
   subscriptionOrders,
@@ -24,13 +22,11 @@ import {
   sendRefund,
 } from "@/lib/admin-data/orders";
 import { can } from "@/lib/auth/admin/roles";
-import type { OutboundEmail } from "@/lib/auth/email";
 import { addLine, removeLine } from "@/lib/cart/cart";
 import { checkoutDetailsSchema } from "@/lib/checkout/details";
 import { priceCart } from "@/lib/checkout/pricing";
 import { startPayment } from "@/lib/checkout/start-payment";
 import { getMarket } from "@/lib/markets";
-import { saveProductMedicine, saveProductMedicineSpec } from "@/lib/medicines/admin";
 import { issueGuestAccessToken } from "@/lib/orders/access";
 import { createOrderFromPayment } from "@/lib/orders/create-from-payment";
 import { cancelHeldOrder } from "@/lib/orders/self-service";
@@ -51,9 +47,9 @@ import {
 } from "@/lib/subscriptions";
 import { getSubscribeOffer } from "@/lib/subscriptions/settings";
 import { newAdmin, run } from "../admin/helpers";
-import { ADDRESS, alnum, fakeGateway, intentEvent, makeCart, makeProduct } from "../checkout/helpers";
-import { ingredient } from "../medicines/helpers";
+import { ADDRESS, alnum, fakeGateway, intentEvent, makeCart } from "../checkout/helpers";
 import { makeCustomer, testDb } from "../support/db";
+import { deps, invoice, putOnSale, subscribableProduct, subscribe } from "./helpers";
 
 const db = testDb();
 const GUEST_SECRET = "test-guest-secret-0123456789abcdef";
@@ -65,118 +61,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
 });
-
-function deps(stripe: ReturnType<typeof fakeGateway>) {
-  const sent: OutboundEmail[] = [];
-  return {
-    sent,
-    deps: {
-      db,
-      gateway: stripe.gateway,
-      guestSecret: GUEST_SECRET,
-      baseUrl: "http://localhost:3000",
-      sendEmail: async (m: OutboundEmail) => {
-        sent.push(m);
-      },
-    },
-  };
-}
-
-/** A product offering subscribe & save 10% every 2 weeks or monthly, EUR 39.00 in IE. */
-async function subscribableProduct() {
-  const p = await makeProduct(db);
-  await db.insert(productSubscriptionSettings).values({
-    productId: p.productId,
-    enabled: true,
-    discountBp: 1000,
-    intervals: [
-      { unit: "week", count: 2 },
-      { unit: "month", count: 1 },
-    ],
-  });
-  return p;
-}
-
-/**
- * Put the product's IE price on sale at `saleMinor`, after its regular price (39.00) has been charged for
- * 60 days (price history, as the admin writes it), so the EU was-price rule shows it as a reduction.
- */
-async function putOnSale(variantId: string, saleMinor: number) {
-  await db.insert(priceHistory).values([
-    {
-      variantId,
-      currency: "EUR",
-      country: "IE",
-      amountMinor: 3900,
-      changedAt: new Date(Date.now() - 60 * DAY),
-    },
-    { variantId, currency: "EUR", country: "IE", amountMinor: 3900, saleAmountMinor: saleMinor },
-  ]);
-  await db
-    .update(prices)
-    .set({ saleAmountMinor: saleMinor })
-    .where(and(eq(prices.variantId, variantId), eq(prices.country, "IE")));
-}
-
-/** Buy 2 on a fortnightly subscription (and pay), as a signed-in customer. */
-async function subscribe(opts: { quantity?: number; saleMinor?: number } = {}) {
-  const stripe = fakeGateway();
-  const { sent, deps: d } = deps(stripe);
-  const p = await subscribableProduct();
-  if (opts.saleMinor) await putOnSale(p.variantId, opts.saleMinor);
-  const customer = await makeCustomer(db, "sub");
-  const { cart } = await makeCart(db, "IE", customer.id);
-  const added = await addLine(db, cart, {
-    productSlug: p.slug,
-    sku: p.sku,
-    quantity: opts.quantity ?? 2,
-    answers: { date: "2019-03-14" },
-    subscription: { unit: "week", count: 2 },
-  });
-  if (!added.ok) throw new Error(added.error);
-  const pay = await startPayment(
-    { db, gateway: stripe.gateway },
-    {
-      cart,
-      details: checkoutDetailsSchema(getMarket("ie")!).parse({ ...ADDRESS.IE, email: customer.email }),
-      customer: { id: customer.id, emailVerified: true },
-    },
-  );
-  if (!pay.ok) throw new Error(pay.message);
-  const paid = stripe.succeed(pay.paymentIntentId);
-  await handleStripeEvent(d, intentEvent("payment_intent.succeeded", paid));
-  const [order] = await db
-    .select()
-    .from(orders)
-    .innerJoin(payments, eq(payments.orderId, orders.id))
-    .where(eq(payments.stripePaymentIntentId, pay.paymentIntentId));
-  const [sub] = await db.select().from(subscriptions).where(eq(subscriptions.firstOrderId, order!.orders.id));
-  return { stripe, sent, deps: d, p, customer, cart, pay, order: order!.orders, sub: sub! };
-}
-
-function invoice(
-  type: string,
-  sub: { stripeSubscriptionId: string | null },
-  o: { amountPaid: number; id?: string; attempt?: number; periodEnd?: number },
-) {
-  return {
-    id: `evt_${alnum(16)}`,
-    type,
-    data: {
-      object: {
-        id: o.id ?? `in_${alnum(16)}`,
-        object: "invoice",
-        billing_reason: "subscription_cycle",
-        amount_paid: o.amountPaid,
-        currency: "eur",
-        attempt_count: o.attempt ?? 1,
-        hosted_invoice_url: "https://invoice.stripe.com/i/test",
-        parent: { subscription_details: { subscription: sub.stripeSubscriptionId, metadata: {} } },
-        lines: { data: [{ period: { start: 1_900_000_000, end: o.periodEnd ?? 1_901_209_600 } }] },
-      } as Record<string, unknown>,
-    },
-  };
-}
 
 describe("first order", () => {
   it("charges the subscriber's price on a saved card and starts a Stripe subscription after the order", async () => {
@@ -965,43 +849,6 @@ describe("what can be subscribed to", () => {
     expect(e).toMatchObject({ kind: "renewal_needs_check", orderId: link!.orderId, status: "open" });
     expect(e!.message).toContain("no longer live");
     expect(e!.message).toContain("every 2 weeks");
-  });
-});
-
-describe("subscriptions and medicines", () => {
-  it("won't make a subscribed product a medicine, and a renewal of one that became one makes no order", async () => {
-    const t = await subscribe();
-    const owner = await newAdmin("owner");
-    await db
-      .update(productSubscriptionSettings)
-      .set({ enabled: false })
-      .where(eq(productSubscriptionSettings.productId, t.p.productId));
-    const ing = await ingredient(db);
-    await expect(
-      run(owner, saveProductMedicineSpec, saveProductMedicine, {
-        productId: t.p.productId,
-        category: "general_sale",
-        ingredients: JSON.stringify([{ ingredientId: ing.id, strength: 10, unit: "mg" }]),
-      }),
-    ).rejects.toThrow("still running");
-    // Made a medicine some other way: the renewal is refused and staff are told to refund it.
-    await db.update(products).set({ medicine: "general_sale" }).where(eq(products.id, t.p.productId));
-    const ev = invoice("invoice.paid", t.sub, { amountPaid: 2 * 3510 + 495 });
-    expect(await handleStripeEvent(t.deps, ev)).toBe("processed");
-    const invoiceId = (ev.data.object as { id: string }).id;
-    const links = await db
-      .select()
-      .from(subscriptionOrders)
-      .where(eq(subscriptionOrders.stripeInvoiceId, invoiceId));
-    expect(links).toHaveLength(0);
-    const [s] = await db.select().from(subscriptions).where(eq(subscriptions.id, t.sub.id));
-    expect(s!.status).toBe("canceled");
-    const [e] = await db
-      .select()
-      .from(exceptions)
-      .where(eq(exceptions.dedupeKey, `renewal_refused_medicine:${invoiceId}`));
-    expect(e).toMatchObject({ kind: "renewal_refused_medicine", status: "open" });
-    await db.update(products).set({ medicine: null }).where(eq(products.id, t.p.productId));
   });
 });
 

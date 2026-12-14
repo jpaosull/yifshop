@@ -13,7 +13,6 @@ import { listShippingOptions } from "@/lib/checkout/pricing";
 import { getDb } from "@/lib/db";
 import { organizationJsonLd, websiteJsonLd } from "@/lib/discoverability/jsonld";
 import { alternatesFor, getMarket, type Market, marketPath } from "@/lib/markets";
-import { loadMedicines } from "@/lib/medicines/data";
 import { getSubscribeOffer } from "@/lib/subscriptions/settings";
 import { shop } from "@/shop.config";
 
@@ -131,10 +130,9 @@ async function FeaturedProduct({
       </div>
     );
   }
-  const [subscribe, query, medicines, shipping] = await Promise.all([
+  const [subscribe, query, shipping] = await Promise.all([
     getSubscribeOffer(db, product.id),
     searchParams,
-    product.medicine ? loadMedicines(db, [product.id]) : null,
     listShippingOptions(db, market.key, market.currency),
   ]);
   const variant = resolveVariant(product, query);
@@ -145,7 +143,6 @@ async function FeaturedProduct({
       open={avail.open}
       subscribe={subscribe}
       variantId={variant?.id ?? null}
-      medicine={medicines?.get(product.id) ?? null}
       shipping={shipping}
     />
   );

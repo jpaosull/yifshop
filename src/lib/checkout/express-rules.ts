@@ -5,14 +5,15 @@
 // an express payment for any cart these rule out (the server decides; hiding the buttons is only courtesy).
 //
 // Hidden, and refused, when the cart has:
-// - age-restricted items (a date of birth and declaration are needed, and they never go through Stripe);
-// - medicines (health questions);
+// - a line a module keeps from express checkout (src/modules: age-restricted items need a date of birth and
+//   never go through Stripe; medicines need their health questions answered);
 // - a subscription (it must be bought from a signed-in account with a confirmed email);
 // - a delivery date the customer must choose (checked by the page with dueOptions; Pay refuses it anyway);
 // - a UK order over the low-value limit.
 // Express orders are always delivered (never click and collect) and carry no gift options.
+import { linesExcluded } from "@/lib/modules/exclusions";
 import type { Quote } from "./quote";
-import { hasMedicine, hasRestricted, hasSubscription } from "./quote";
+import { hasSubscription } from "./quote";
 import { UK_OVER_LIMIT_MESSAGE, ukConsignmentAllowed } from "./uk";
 
 export const EXPRESS_AMOUNT_CHANGED_MESSAGE =
@@ -22,8 +23,8 @@ export const EXPRESS_UNAVAILABLE_MESSAGE = "Please use the checkout to pay for t
 
 /** Why this cart can't be paid with the express buttons, or null when it can. */
 export function expressBlockedReason(quote: Quote): string | null {
-  if (hasRestricted(quote)) return "Age-restricted items need the checkout, to confirm your age";
-  if (hasMedicine(quote)) return "Medicines need the checkout, to answer a few questions";
+  const excluded = linesExcluded(quote.lines, "express", { market: quote.market });
+  if (excluded) return excluded;
   if (hasSubscription(quote)) return "Subscriptions need the checkout, signed in to your account";
   if (quote.market === "GB" && !ukConsignmentAllowed(quote)) {
     return UK_OVER_LIMIT_MESSAGE;

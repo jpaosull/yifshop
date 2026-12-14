@@ -20,19 +20,19 @@ import {
   type StoreTx,
   taxLines,
 } from "@/db";
-import type { AgeVerificationProvider } from "@/lib/age-verification/types";
 import type { AuditActor } from "@/lib/audit";
 import { writeAudit } from "@/lib/audit";
 import type { EmailSender } from "@/lib/auth/email";
 import { lineTitle } from "@/lib/catalog";
 import { HOLD_MINUTES } from "@/lib/checkout/config";
 import { eurBooks } from "@/lib/checkout/fx";
-import { type CheckoutSnapshot, snapshotSchema } from "@/lib/checkout/start-payment";
+import { type CheckoutSnapshot, parseSnapshot } from "@/lib/checkout/start-payment";
 import { ukVatNumber } from "@/lib/checkout/uk";
 import { stopFulfilment } from "@/lib/fulfilment/core";
 import { allocateOrder } from "@/lib/inventory";
-import { dropSnapshotAnswers } from "@/lib/medicines/erase";
-import { medicineLineValues, planMedicineOrder } from "@/lib/medicines/order";
+import type { ModuleDeps } from "@/lib/modules/extensions";
+import { shopModules } from "@/lib/modules/registry";
+import type { OrderPlan } from "@/lib/modules/types";
 import {
   NEWSLETTER_CONSENT_TEXT,
   type NewsletterConfirmation,
@@ -40,13 +40,11 @@ import {
   sendNewsletterConfirmation,
 } from "@/lib/newsletter";
 import type { IntentInfo, PaymentGateway } from "@/lib/payments/gateway";
-import type { RestrictedPaymentProvider } from "@/lib/payments/restricted/types";
-import { dropSnapshotBirthDate } from "@/lib/restricted/erase";
 import { planCapacity, raiseDueDatePassed, raiseOverCapacity } from "@/lib/scheduling/order";
 import { planSellingOrder, raiseOverLimit } from "@/lib/selling/order";
 import { recordSubscriptionsForOrder, type SubscribedLine } from "@/lib/subscriptions/core";
 import { issueGuestAccessToken } from "./access";
-import { holdForChecks, initialChecks } from "./checks";
+import { holdForChecks } from "./checks";
 import { moveOrder, nextOrderNumber } from "./status";
 
 export type FulfilOutcome =
@@ -56,6 +54,7 @@ export type FulfilOutcome =
   | { outcome: "not_succeeded" }
   | { outcome: "mismatch"; reason: string };
 
+/** What order creation needs; modules may take their own (a provider, a fake: ModuleDeps). */
 export type FulfilDeps = {
   db: StoreDb;
   actor: AuditActor;
@@ -67,11 +66,7 @@ export type FulfilDeps = {
   baseUrl?: string;
   /** Stripe, to start the order's subscriptions once it exists. */
   gateway?: PaymentGateway | null;
-  /** The restricted-goods payment provider, for refunds after a failed check. Left out: the configured one. */
-  restricted?: RestrictedPaymentProvider | null;
-  /** The age-verification provider. Left out: the configured one (src/lib/age-verification). */
-  ageVerification?: AgeVerificationProvider | null;
-};
+} & ModuleDeps;
 
 type IntentForOrder = Pick<
   IntentInfo,
@@ -100,18 +95,18 @@ export async function createOrderFromPayment(
     if (!pay) return { outcome: "not_found" } as const;
     if (pay.order_id) return { outcome: "exists", orderId: pay.order_id } as const;
 
-    const parsed = snapshotSchema.safeParse(pay.quote);
-    const mismatch = !parsed.success
+    const parsed = parseSnapshot(pay.quote);
+    const mismatch = !parsed
       ? "snapshot missing or invalid"
-      : intent.currency.toUpperCase() !== parsed.data.quote.currency
-        ? `currency ${intent.currency} != ${parsed.data.quote.currency}`
-        : intent.amountReceivedMinor !== parsed.data.quote.totalMinor
-          ? `paid ${intent.amountReceivedMinor} != quoted ${parsed.data.quote.totalMinor}`
-          : Number(pay.amount_minor) !== parsed.data.quote.totalMinor
-            ? `payment row ${pay.amount_minor} != quoted ${parsed.data.quote.totalMinor}`
+      : intent.currency.toUpperCase() !== parsed.quote.currency
+        ? `currency ${intent.currency} != ${parsed.quote.currency}`
+        : intent.amountReceivedMinor !== parsed.quote.totalMinor
+          ? `paid ${intent.amountReceivedMinor} != quoted ${parsed.quote.totalMinor}`
+          : Number(pay.amount_minor) !== parsed.quote.totalMinor
+            ? `payment row ${pay.amount_minor} != quoted ${parsed.quote.totalMinor}`
             : null;
 
-    if (mismatch || !parsed.success) {
+    if (mismatch || !parsed) {
       await tx
         .update(payments)
         .set({ status: "succeeded", stripeChargeId: intent.latestChargeId, updatedAt: now })
@@ -134,7 +129,7 @@ export async function createOrderFromPayment(
       return { outcome: "mismatch", reason: mismatch ?? "invalid" } as const;
     }
 
-    const snap = parsed.data;
+    const snap = parsed;
     const { orderId, number, newsletterConfirmation, otherOrderId } = await insertOrderFromSnapshot(
       tx,
       snap,
@@ -240,8 +235,13 @@ export async function insertOrderFromSnapshot(
   otherOrderId: string | null;
 }> {
   const q = snap.quote;
-  // Medicines: the buyer's keys for limits over time, re-checked under a lock (src/lib/medicines/order.ts).
-  const med = await planMedicineOrder(tx, snap, opts.now);
+  // The modules' part of the order (src/modules): medicines take the buyer's keys and re-check their limits
+  // under a lock; each says what the order and its lines keep, and the checks the order starts with.
+  const plans: OrderPlan[] = [];
+  for (const m of shopModules()) {
+    const plan = await m.orders?.plan?.(tx, snap, opts.now);
+    if (plan) plans.push(plan);
+  }
   // Limited runs and purchase limits, re-checked under a lock (src/lib/selling/order.ts).
   const selling = await planSellingOrder(tx, snap, opts.now, { renewal: opts.recordSubscriptions === false });
   // The delivery or collection day's capacity, re-checked under the day's lock (src/lib/scheduling/order.ts).
@@ -303,16 +303,9 @@ export async function insertOrderFromSnapshot(
       taxRegion: collection ? pointRegion : (snap.shippingAddress.region ?? null),
       sellerVatNumber: q.market === "GB" ? ukVatNumber() : null,
       taxScheme: q.taxScheme ?? null,
-      // Age-restricted items: what the customer declared, and the checks the order must pass.
-      birthDate: snap.age?.birthDate ?? null,
-      ageDeclaredAt: snap.age ? new Date(snap.age.declaredAt) : null,
-      minimumAge: snap.age?.minimumAge ?? null,
-      checks: initialChecks(
-        med ? { ...snap, medicine: { answers: snap.medicine?.answers ?? {}, review: med.review } } : snap,
-        opts.now,
-      ),
-      medicineEmailKey: med?.emailKey ?? null,
-      medicineAddressKey: med?.addressKey ?? null,
+      // The checks the order must pass before it is prepared (an age check, a pharmacist's review).
+      checks: plans.flatMap((p) => p.checks ?? []),
+      ...Object.assign({}, ...plans.map((p) => p.order ?? {})),
       buyerEmailKey: selling.emailKey,
       buyerAddressKey: selling.addressKey,
       placedAt: opts.now,
@@ -354,11 +347,9 @@ export async function insertOrderFromSnapshot(
         expected: l.expected,
         backordered: Math.min(l.backordered, l.quantity),
         backorderExpected: l.backorderExpected,
-        restricted: l.restricted,
-        minAge: l.minimumAge,
         returnRule: l.returnRule,
         returnNote: l.returnNote,
-        ...medicineLineValues(l, snap),
+        ...Object.assign({}, ...plans.map((p) => p.line?.(l) ?? {})),
         subscriptionIntervalUnit: l.subscription?.unit ?? null,
         subscriptionIntervalCount: l.subscription?.count ?? null,
       })
@@ -445,10 +436,8 @@ export async function insertOrderFromSnapshot(
   }
 
   await tx.update(payments).set({ orderId, updatedAt: opts.now }).where(eq(payments.id, opts.paymentId));
-  // Medicines: the health answers now live on the order lines only (one copy, erasable there).
-  if (med) await dropSnapshotAnswers(tx, opts.paymentId);
-  // Likewise the date of birth: the order holds it now (erased with the account there).
-  if (snap.age) await dropSnapshotBirthDate(tx, opts.paymentId);
+  // What the order now holds needn't stay in the payment's snapshot too (a date of birth, health answers).
+  for (const p of plans) await p.written?.(tx, { orderId, paymentId: opts.paymentId });
   // A subscription renewal has no cart (cartId ""). A cart that already became another order keeps that
   // one: this order then paid for the same cart twice (the caller raises it for a refund).
   let cartOrderId: string | null = null;

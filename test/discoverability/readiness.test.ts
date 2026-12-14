@@ -44,7 +44,9 @@ describe("readiness report", () => {
     expect(percentText(0, 0)).toBe("nothing to check");
   });
 
-  it("is also an MCP read tool", async () => {
+  // The MCP tool reports on every live product, and this shared test database keeps every product earlier
+  // runs made (tests never truncate), so locally this can take well over the default 20 seconds.
+  it("is also an MCP read tool", { timeout: 90_000 }, async () => {
     const t = await tokenContext();
     const r = await t.call("discoverability_report");
     expect(r.liveProducts).toBeGreaterThan(0);

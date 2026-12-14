@@ -8,6 +8,17 @@ products work as before, and a shop that never switches anything on is unaffecte
 > by region. Talk to an adviser in each country you sell to before you switch anything on. See
 > [Before you switch it on](#before-you-switch-it-on).
 
+## The module
+
+All of this is the **age-restricted module**, `src/modules/age-restricted` (see [modules.md](modules.md)): its
+rules, the date of birth step, the entry gate, the restricted-goods payment provider, the age-verification
+provider, its admin cards and its tests (`test/modules/age-restricted`). Core knows none of it by name; it
+asks the module through the hooks in `src/lib/modules`. A shop that will never sell these goods can delete the
+folder and its line in `src/modules/index.ts` (`pnpm modules:check age-restricted` proves the rest still
+builds). The product columns (`restricted`, `min_age`, a variant's `volume_ml` and `abv_bp`) and the order
+columns (`birth_date`, `age_declared_at`, `minimum_age`) stay on core's tables; with the module gone, a product
+still marked restricted is simply not sold.
+
 ## What you get
 
 - **A category per product**: `alcohol`, `tobacco` or `nicotine` (Catalogue > product > Age restriction, or
@@ -15,7 +26,7 @@ products work as before, and a shop that never switches anything on is unaffecte
   market's age but never lower it. Alcohol variants have a **volume (ml)** and **strength (% ABV)**, used for
   minimum unit pricing.
 - **Rules per market**: whether each category is sold there and from what age. Legal defaults are in
-  `src/lib/markets.ts` (18 in Ireland, the UK and the EU; 21 in the US). Your choices are in
+  `src/modules/age-restricted/markets.ts` (18 in Ireland, the UK and the EU; 21 in the US). Your choices are in
   `src/shop.config.ts` under `restricted`.
 - **Storefront**:
   - Where a category isn't sold, its products show as "Not available in this country" with no add to cart button.
@@ -79,8 +90,8 @@ restricted: {
 | Setting | Where | Default |
 | --- | --- | --- |
 | Category sold per market, own higher age | `shop.config.ts` `restricted.markets` | off everywhere |
-| Legal minimum age per market and category | `src/lib/markets.ts` `restricted.minimumAge` | 18 (IE, UK, EU), 21 (US) |
-| Alcohol minimum unit price | `src/lib/markets.ts` `restricted.alcoholMinimumPrice` | Ireland only |
+| Legal minimum age per market and category | `src/modules/age-restricted/markets.ts` `minimumAge` | 18 (IE, UK, EU), 21 (US) |
+| Alcohol minimum unit price | `src/modules/age-restricted/markets.ts` `alcoholMinimumPrice` | Ireland only |
 | Entry age gate | `restricted.ageGate` | on |
 | Warning text on product pages | `restricted.warnings` | none |
 | Categories excluded from discounts | `restricted.noDiscounts` | none |
@@ -105,7 +116,7 @@ Other rules that come with these settings:
 
 Stripe's restricted businesses list excludes tobacco, e-cigarettes and e-liquid, and alcohol needs its prior
 approval. Carts with restricted items therefore go to a second provider. The contract is
-`RestrictedPaymentProvider` in `src/lib/payments/restricted/types.ts`. The template has `none` and a `fake`
+`RestrictedPaymentProvider` in `src/modules/age-restricted/payments/types.ts`. The template has `none` and a `fake`
 for tests and local trials (refused in production). It has no real adapter yet.
 
 An adapter must:
@@ -126,7 +137,7 @@ An adapter must:
    - `refund.updated`: carries the cumulative amount refunded.
    - Each event needs a unique id; it is processed once.
 
-Register it in `src/lib/payments/restricted/registry.ts` under a short lower-case name, and set
+Register it in `src/modules/age-restricted/payments/registry.ts` under a short lower-case name, and set
 `RESTRICTED_PAYMENT_PROVIDER` to that name. Its webhook URL is `/api/webhooks/payments/<name>`.
 
 What the shared code does for every adapter:
@@ -143,7 +154,7 @@ Two things the adapter must handle itself:
 
 ## Age-verification provider interface
 
-`AgeVerificationProvider` in `src/lib/age-verification/types.ts`. The template has `none` (the default) and
+`AgeVerificationProvider` in `src/modules/age-restricted/age-verification/types.ts`. The template has `none` (the default) and
 `fake` (tests only, refused in production).
 
 - **`start`** opens a check for an order. It gets the order reference, name, email, date of birth, address
