@@ -43,6 +43,7 @@ import {
   saveSubscriptionSettings,
   saveSubscriptionSettingsSpec,
 } from "@/lib/subscriptions/settings";
+import { TAX_CLASS_KEYS } from "@/lib/tax/classes";
 import {
   createProduct,
   createProductSpec,
@@ -235,6 +236,8 @@ const productFileShape = {
   summary: z.string().optional(),
   description: z.string().optional(),
   category: z.string().optional(),
+  /** What kind of goods it is for tax: "standard" (most things), "books", "food", "childrens_clothing", "zero". */
+  taxClass: z.enum(TAX_CLASS_KEYS).optional(),
   status: z.enum(["draft", "live"]).optional(),
   availability: z.enum(AVAILABILITIES).optional(),
   expected: z.string().nullable().optional(),
@@ -846,6 +849,7 @@ export async function importProduct(
           availability: data.availability ?? row.availability,
           expected: data.expected === undefined ? (row.expected ?? "") : (data.expected ?? ""),
           category: data.category ?? row.category,
+          ...(data.taxClass ? { taxClass: data.taxClass } : {}),
           sortOrder: String(data.sortOrder ?? row.sortOrder),
         },
         updateProduct,

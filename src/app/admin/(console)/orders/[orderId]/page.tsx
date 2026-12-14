@@ -24,6 +24,8 @@ import { dueLabel } from "@/lib/scheduling/time";
 import { orderLabelPanel } from "@/lib/shipping-labels/core";
 import { getLabelProvider } from "@/lib/shipping-labels/registry";
 import { subscriptionForOrder } from "@/lib/subscriptions/admin";
+import { taxClassLabel } from "@/lib/tax/classes";
+import { countryName, explainScheme } from "@/lib/tax/explain";
 import { shop } from "@/shop.config";
 import { ActionForm } from "../../_components/action-form";
 import {
@@ -539,11 +541,23 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[or
             />
           </div>
           <Separator />
+          {order.taxScheme ? (
+            // Why this order was taxed the way it was, in plain words (src/lib/tax/explain.ts).
+            <p className="px-4 py-3 text-sm text-muted-foreground">
+              <span className="font-medium text-foreground">Why this tax: </span>
+              {explainScheme({
+                scheme: order.taxScheme,
+                home: shop.seller.country,
+                country: order.taxCountry,
+              })}
+              {order.sellerVatNumber ? ` Tax number on the receipt: ${order.sellerVatNumber}.` : ""}
+            </p>
+          ) : null}
           <Table>
             <TableHeader className="bg-muted/60">
               <TableRow className="hover:bg-transparent">
-                <TableHead className="px-4 text-xs text-muted-foreground">Jurisdiction</TableHead>
-                <TableHead className="text-xs text-muted-foreground">Type</TableHead>
+                <TableHead className="px-4 text-xs text-muted-foreground">Whose tax</TableHead>
+                <TableHead className="text-xs text-muted-foreground">On</TableHead>
                 <TableHead className="text-xs text-muted-foreground">Rate</TableHead>
                 <TableHead className="text-right text-xs text-muted-foreground">Taxable</TableHead>
                 <TableHead className="px-4 text-right text-xs text-muted-foreground">Tax</TableHead>
@@ -552,8 +566,13 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[or
             <TableBody>
               {taxLines.map((t) => (
                 <TableRow key={t.id}>
-                  <TableCell className="px-4">{t.jurisdiction}</TableCell>
-                  <TableCell>{t.taxType}</TableCell>
+                  <TableCell className="px-4">
+                    {/^[A-Z]{2}$/.test(t.jurisdiction) ? countryName(t.jurisdiction) : t.jurisdiction}{" "}
+                    {t.taxType === "sales_tax" ? "sales tax" : "VAT"}
+                  </TableCell>
+                  <TableCell>
+                    {t.taxClass ? taxClassLabel(t.taxClass) : t.orderLineId ? "Goods" : "Delivery"}
+                  </TableCell>
                   <TableCell>{displayBp(t.rateBp)}</TableCell>
                   <TableCell className="text-right tabular-nums">
                     {displayMinor(t.taxableMinor, t.currency)}

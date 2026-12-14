@@ -38,6 +38,7 @@ import { DEFAULT_MARKET, MARKET_KEYS, MARKETS, type MarketKey } from "@/lib/mark
 import { holdMediaInUse } from "@/lib/media/in-use";
 import { checkModulePrices } from "@/lib/modules/catalogue";
 import { divRound } from "@/lib/money";
+import { TAX_CLASS_KEYS } from "@/lib/tax/classes";
 import { AVAILABILITIES, MAX_EXPECTED_LENGTH } from "./availability";
 import {
   checkOptionRules,
@@ -274,6 +275,8 @@ export const updateProductSpec = {
       .max(MAX_EXPECTED_LENGTH)
       .transform((v) => v || null),
     category: zText(60),
+    /** What kind of goods it is for tax (src/lib/tax/classes.ts). Left out: unchanged. */
+    taxClass: z.enum(TAX_CLASS_KEYS).optional(),
     sortOrder: zInt(0, 9999),
   }),
 } satisfies Spec<z.ZodType>;
@@ -284,7 +287,8 @@ export async function updateProduct({
 }: Ctx<typeof updateProductSpec.input>): Promise<MutationOutcome<void>> {
   const [before] = await tx.select().from(products).where(eq(products.id, input.id)).for("update");
   if (!before) throw new UserError("Product not found");
-  const { id, ...fields } = input;
+  const { id, taxClass = before.taxClass, ...rest } = input;
+  const fields = { ...rest, taxClass };
   // Its uploads can't be cleaned up while this is saved (src/lib/media/in-use.ts).
   await holdMediaInUse(
     tx,
@@ -313,6 +317,7 @@ export async function updateProduct({
     availability: p.availability,
     expected: p.expected,
     category: p.category,
+    taxClass: p.taxClass,
     sortOrder: p.sortOrder,
   });
   return { target: { type: "product", id }, before: pick(before), after: pick(fields), result: undefined };

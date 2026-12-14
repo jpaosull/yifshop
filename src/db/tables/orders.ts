@@ -218,7 +218,7 @@ export const orders = pgTable(
     taxRegion: text("tax_region"),
     /** The seller's VAT number that applies to this sale (UK orders: the UK VAT number), for the invoice. */
     sellerVatNumber: text("seller_vat_number"),
-    /** VAT rules used: domestic, oss_origin, oss_destination, uk_vat, us_sales_tax. */
+    /** Why this tax was charged (TaxScheme in src/lib/tax/position.ts): domestic, oss_origin, not_registered, ... */
     taxScheme: text("tax_scheme"),
     // Columns kept for modules (src/modules), here since before modules existed. Core never reads them.
     /**
@@ -476,6 +476,8 @@ export const taxLines = pgTable(
     /** e.g. vat, sales_tax. */
     taxType: text("tax_type").notNull(),
     rateBp: integer("rate_bp").notNull(),
+    /** The kind of goods the rate was for (src/lib/tax/classes.ts). Null on rows written before it was kept. */
+    taxClass: text("tax_class"),
     taxableMinor: integer("taxable_minor").notNull(),
     amountMinor: integer("amount_minor").notNull(),
     currency: char("currency", { length: 3 }).notNull(),

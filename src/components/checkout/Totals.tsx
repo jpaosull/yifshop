@@ -66,7 +66,8 @@ export function Totals(p: TotalsProps) {
           <dd className="text-right font-semibold">{fmt((p.saleSavingsMinor ?? 0) + p.discountMinor)}</dd>
         </>
       ) : null}
-      {p.taxInclusive ? (
+      {/* Nothing is said about VAT when none is in the price (a seller that isn't VAT registered). */}
+      {p.taxInclusive && p.taxMinor > 0 ? (
         <dd className="col-span-2 pl-0! text-sm text-muted-foreground">
           Includes {p.taxEstimate ? "about " : ""}
           {fmt(p.taxMinor)} VAT{p.sellerVatNumber ? ` (VAT number ${p.sellerVatNumber})` : ""}

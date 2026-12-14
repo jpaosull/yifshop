@@ -3,7 +3,9 @@
 import { eq } from "drizzle-orm";
 import { markets, type StoreExecutor } from "@/db";
 import { getMarket, type Market, type MarketKey } from "@/lib/markets";
-import { ukVatRegistered } from "./uk";
+import { loadTaxContext } from "@/lib/tax/context";
+import { answerFor } from "@/lib/tax/position";
+import { shop } from "@/shop.config";
 
 /**
  * Kill switch. CHECKOUT_ENABLED=true opens the cart and checkout; anything else closes them. When unset it
@@ -45,7 +47,7 @@ export type CheckoutAvailability =
 
 /**
  * All switches together: the env kill switch, the per-market switch, and for the UK the VAT registration
- * gate (lib/checkout/uk.ts: UK orders ship from abroad, so UK VAT registration must be in place first).
+ * gate (lib/checkout/uk.ts: a shop outside the UK must be registered for UK VAT before it sells there).
  */
 export async function checkoutAvailability(
   db: StoreExecutor,
@@ -55,6 +57,13 @@ export async function checkoutAvailability(
   if (!market) return { open: false, reason: "unknown_market", market: null };
   if (!checkoutEnabled()) return { open: false, reason: "switched_off", market };
   if (!(await isMarketOpen(db, market.key))) return { open: false, reason: "market_closed", market };
-  if (market.key === "GB" && !ukVatRegistered()) return { open: false, reason: "uk_vat_pending", market };
+  // Selling to the UK from outside it needs a UK VAT registration: the owner's answer in the admin (Tax),
+  // or UK_VAT_REGISTERED and UK_VAT_NUMBER while the admin holds no answer (src/lib/tax/context.ts).
+  if (market.key === "GB") {
+    const tax = await loadTaxContext(db);
+    if (tax.home !== "GB" && answerFor(tax, "GB").answer !== "registered") {
+      return { open: false, reason: "uk_vat_pending", market };
+    }
+  }
   return { open: true, market };
 }

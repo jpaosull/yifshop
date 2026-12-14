@@ -99,9 +99,10 @@ Non-prescription medicines (general sale and pharmacy-only) can be sold, off in 
 
 These are assumptions built into the code. They are marked in the source, and they are yours to confirm.
 
-- **Rates** in `src/lib/tax/rates.ts` are the standard, reduced and zero VAT rates for Ireland and the UK. A product's `category` picks its rate; everything is standard-rated unless you map a category there.
-- **EU sales** are charged Irish VAT until your cross-border sales in a year pass the EU's €10,000 one-stop-shop threshold. After that the shop charges the buyer's country's standard rate, which you then declare through an OSS registration. Click and collect orders are a domestic sale in the point's country and don't count towards the threshold (see `docs/delivery-dates.md`; check with your accountant).
-- **UK sales** stay closed until `UK_VAT_REGISTERED` and `UK_VAT_NUMBER` are set, and orders over £135 are refused (see `src/lib/checkout/uk.ts`).
-- **US sales** charge no sales tax; `src/lib/tax/us-nexus.ts` watches each state's threshold and warns in the exceptions queue. The thresholds there need checking against each state.
+- **Tax** is worked out from where the business is based (`seller.country` in `src/shop.config.ts`), the owner's answers in the admin under Settings, Tax (is the business registered for VAT, has it joined the EU One Stop Shop, does it have a UK VAT number) and what kind of thing each product is. Nobody types a rate, and the Tax page says in plain words what each country is charged, why, and what needs doing. [`docs/tax.md`](tax.md) has all of it, and what isn't done yet.
+- **Rates** in `src/lib/tax/rates.ts` are the standard VAT rates for the EU and the UK and the lower rates for printed books, everyday food and children's clothes where a country has one. Where the shop has no rate on file it charges the standard rate and asks you to get the right one from your accountant.
+- **EU sales** are charged the home country's VAT until your sales to other EU countries in a year pass the EU's €10,000 limit, or you say you have joined the One Stop Shop. After that the shop charges the buyer's country's rate. Click and collect orders are a sale in the point's country and don't count towards the limit (see `docs/delivery-dates.md`; check with your accountant).
+- **UK sales** stay closed until you answer yes to "Do you have a UK VAT number?" (or `UK_VAT_REGISTERED` and `UK_VAT_NUMBER` are set), and orders over £135 are refused (see `src/lib/checkout/uk.ts`).
+- **US sales** charge no sales tax; `src/lib/tax/us-nexus.ts` watches each state's threshold and warns in the exceptions queue and on the Tax page. The thresholds there need checking against each state.
 - **Exchange rates** for the euro value of pound and dollar orders are fixed placeholders in `src/lib/checkout/fx.ts`. Replace them before a non-euro market takes real orders.
 

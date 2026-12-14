@@ -20,6 +20,7 @@ import { evaluatePurchaseLimits, sellLimits } from "@/lib/selling/data";
 import { backorderedUnits, onlyLeftMessage } from "@/lib/selling/rules";
 import { offers, subscribePriceMinor } from "@/lib/subscriptions/plan";
 import { getSubscribeOffers } from "@/lib/subscriptions/settings";
+import { loadTaxContext } from "@/lib/tax/context";
 import { euCrossBorderSales } from "@/lib/tax/eu-oss";
 import { countRedemptionsByEmail, type DiscountRejection, findDiscountByCode } from "./discounts";
 import { buildQuote, type PricedLineInput, type Quote, type ShippingOption } from "./quote";
@@ -284,6 +285,7 @@ export async function priceCart(
       variantTitle: r.variantTitle,
       variantOptions: r.variantOptions,
       productCategory: r.productCategory,
+      taxClass: r.taxClass,
       ...Object.assign({}, ...sessions.map((s) => s.lineFields?.(row) ?? {})),
       quantity: r.quantity,
       // A subscriber's first delivery is the effective price (sale included) less the subscribe & save %;
@@ -405,6 +407,7 @@ export async function priceCart(
     destinationCountry,
     collection: point !== null && point !== undefined,
     euSales: market === "EU" ? await euCrossBorderSales(db, now) : undefined,
+    taxContext: await loadTaxContext(db, now),
     giftWrap,
     now,
   });

@@ -204,6 +204,13 @@
       "when": 1797249506414,
       "tag": "0028_shop_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797254233438,
+      "tag": "0029_tax_registrations_and_classes",
+      "breakpoints": true
     }
   ]
 }

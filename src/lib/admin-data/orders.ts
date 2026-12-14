@@ -157,6 +157,8 @@ export async function getOrderAdmin(db: StoreExecutor, id: string) {
       giftReceipt: orders.giftReceipt,
       taxCountry: orders.taxCountry,
       taxRegion: orders.taxRegion,
+      taxScheme: orders.taxScheme,
+      sellerVatNumber: orders.sellerVatNumber,
       carrier: orders.carrier,
       trackingNumber: orders.trackingNumber,
       trackingUrl: orders.trackingUrl,

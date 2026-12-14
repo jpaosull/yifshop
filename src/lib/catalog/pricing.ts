@@ -7,7 +7,9 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { priceHistory, prices, type StoreExecutor } from "@/db";
 import { MARKET_CODES, MARKETS, type MarketKey, marketForKey } from "@/lib/markets";
 import { divRound, formatMoney, isCurrency, money } from "@/lib/money";
-import { EU_STANDARD_VAT_BP, GB_VAT, IE_VAT, type TaxCategory, taxCategoryFor } from "@/lib/tax/rates";
+import { type TaxClass, toTaxClass } from "@/lib/tax/classes";
+import { rateFor } from "@/lib/tax/rates";
+import { shop } from "@/shop.config";
 
 /** The markets this shop sets prices for (shop.config.ts), as the catalogue screens need them. */
 export const PRICE_MARKETS = MARKET_CODES.map((code) => {
@@ -46,18 +48,18 @@ export function displayBp(bp: number): string {
 }
 
 /**
- * VAT inside a shelf price, in basis points, for a market and tax category. The EU market is estimated at
- * the Irish rate (what is charged until the OSS threshold is passed). US sales tax is added on top: 0.
+ * VAT inside a shelf price, in basis points, for a market key (or a country) and a kind of goods, for the
+ * margin shown beside prices in the admin. The EU market is estimated at the home country's rate (what is
+ * charged until the EU's €10,000 limit is passed). US sales tax is added on top: 0.
  */
-export function vatRateBp(country: string, category: TaxCategory = "standard"): number {
-  if (country === "IE" || country === "EU") return IE_VAT.rates[category];
-  if (country === "GB") return GB_VAT.rates[category];
-  return EU_STANDARD_VAT_BP[country] ?? 0;
+export function vatRateBp(country: string, taxClass: TaxClass = "standard"): number {
+  const c = country === "EU" ? shop.seller.country.toUpperCase() : country;
+  return rateFor(c, taxClass).rateBp;
 }
 
-/** The same, from a product's category (products.category). */
-export function vatRateForProduct(country: string, productCategory: string): number {
-  return vatRateBp(country, taxCategoryFor(productCategory));
+/** The same, from a product's stored tax class (products.tax_class). */
+export function vatRateForProduct(country: string, taxClass: string): number {
+  return vatRateBp(country, toTaxClass(taxClass));
 }
 
 export type MarginStatus = "ok" | "below_floor" | "loss" | "currency_mismatch" | "no_price" | "no_cost";

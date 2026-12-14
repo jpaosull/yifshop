@@ -2,7 +2,7 @@
 // actually created the order). An email failure never undoes the order; it is queued as an exception.
 
 import { hasSubscription } from "@/lib/checkout/quote";
-import { ukVatNumber } from "@/lib/checkout/uk";
+import { quoteSellerVatNumber } from "@/lib/checkout/uk";
 import { collectionPointDetails } from "@/lib/collection/points";
 import { orderConfirmationEmail, orderLink } from "@/lib/email/order-confirmation";
 import { sendOrderEmail } from "@/lib/email/send";
@@ -40,7 +40,7 @@ export async function fulfilPayment(
         snapshot: result.snapshot,
         link: orderLink(result.snapshot.quote.market, result.number, result.guestToken, deps.baseUrl),
         holdMinutes,
-        sellerVatNumber: result.snapshot.quote.market === "GB" ? ukVatNumber() : null,
+        sellerVatNumber: quoteSellerVatNumber(result.snapshot.quote),
         collectionPoint,
       }),
     deps.sendEmail,
