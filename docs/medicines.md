@@ -13,7 +13,7 @@ from the law where you sell and from your regulator, and they change. Before you
 
 - Register as an online seller of medicines with the national regulator of each country you sell to (in
   Ireland the HPRA, with the pharmacy registered with the PSI; in the UK the MHRA and the GPhC; elsewhere in
-  the EU your national competent authority). `src/lib/markets.ts` names them per market.
+  the EU your national competent authority). `src/modules/pharmacy/markets.ts` names them per market.
 - Have a pharmacist decide your product list, the health questions, the limits and the clash rules, and
   review orders. Nothing here replaces their judgement.
 - Check your payment provider accepts medicines (Stripe takes these orders like any other).
@@ -21,6 +21,16 @@ from the law where you sell and from your regulator, and they change. Before you
 
 Nothing in this document or the code is medical or legal advice. If in doubt, ask your regulator and a
 lawyer.
+
+## The module
+
+All of this is the **pharmacy module**, `src/modules/pharmacy` (see [modules.md](modules.md)): its rules, the
+health questions, the pharmacist's queue (`/admin/pharmacy`, pages in `src/modules/pharmacy/admin`), its
+tables (`src/modules/pharmacy/tables.ts`), the EU common logo, and its tests (`test/modules/pharmacy`). Core
+knows none of it by name; it asks the module through the hooks in `src/lib/modules`. A shop that will never
+sell medicines can delete the folder and its line in `src/modules/index.ts` (`pnpm modules:check pharmacy`
+proves the rest still builds). Its tables then sit unused, and the product's `medicine` column stays on core's
+table: a product still marked as a medicine is simply not sold.
 
 ## What you get
 
@@ -121,8 +131,8 @@ clash rules (`block` or `review`). Set `MEDICINE_INTERACTIONS_PROVIDER`:
 - `none` (the default): only your rules.
 - `fake`: for tests and local trials; it knows only the pairs a test gives it. Ignored in production, and
   `pnpm launch:check` fails on it.
-- A real adapter: implement `InteractionProvider` (`src/lib/medicines/interactions/types.ts`), register it
-  in `src/lib/medicines/interactions/registry.ts` and read its keys in `src/lib/security/env.ts`.
+- A real adapter: implement `InteractionProvider` (`src/modules/pharmacy/interactions/types.ts`), register it
+  in `src/modules/pharmacy/interactions/registry.ts` and read its keys in `src/lib/security/env.ts`.
 
 The provider is told the products and their ingredients, never anything about the customer. If it fails or
 takes over 8 seconds the order goes to a pharmacist instead.

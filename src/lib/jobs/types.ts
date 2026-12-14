@@ -3,8 +3,8 @@
 import type { StoreDb } from "@/db";
 import type { EmailSender } from "@/lib/auth/email";
 import type { MediaStorage } from "@/lib/media/storage";
+import type { ModuleDeps } from "@/lib/modules/extensions";
 import type { PaymentGateway } from "@/lib/payments/gateway";
-import type { RestrictedPaymentProvider } from "@/lib/payments/restricted/types";
 
 /** A time budget: a job checks it between items and stops cleanly when it is spent. */
 export type Deadline = {
@@ -20,7 +20,8 @@ export function deadlineIn(budgetMs: number, clock: () => number = Date.now): De
   };
 }
 
-export type JobContext = {
+/** What a job is given. Modules may take their own (a provider, a fake: ModuleDeps). */
+export type JobContext = ModuleDeps & {
   db: StoreDb;
   /** Stripe, or null when it isn't set up (the jobs that need it then do nothing and say so). */
   gateway: PaymentGateway | null;
@@ -37,8 +38,6 @@ export type JobContext = {
   baseUrl?: string;
   /** Where uploaded photos are kept (the cleanup deletes unused ones). Left out: the configured storage. */
   media?: MediaStorage | null;
-  /** The restricted-goods payment provider (the payments job looks up its payments). Left out: the configured one. */
-  restricted?: RestrictedPaymentProvider | null;
   /** Outbound HTTP for the indexnow job. Left out: fetch. Tests pass a fake. */
   http?: (url: string, init: RequestInit) => Promise<{ ok: boolean; status: number }>;
   /** Overrides shop.config.ts discoverability.indexNow (tests). */

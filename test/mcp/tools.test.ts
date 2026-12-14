@@ -336,7 +336,7 @@ describe("write tools", () => {
     expect(bad.ok).toBe(false);
   });
 
-  it("upsert_product needs the stock and medicines scopes for those keys, and the role for each step", async () => {
+  it("upsert_product needs the stock scope for those keys, and the role for each step", async () => {
     const t = await tokenContext(["catalogue:write"]);
     const id = uid();
     const base = { slug: `mcp-scope-${id}`, title: `Scoped ${id}`, summary: "A thing" };
@@ -344,14 +344,7 @@ describe("write tools", () => {
       product: { ...base, variants: [{ sku: `SC-${id.toUpperCase()}`, prices: { IE: 900 }, stock: 5 }] },
     });
     expect(!stock.ok && stock.error).toContain('"inventory:write" scope');
-    const medicine = await callShopTool(t.ctx, "upsert_product", {
-      product: {
-        ...base,
-        variants: [{ sku: `SC-${id.toUpperCase()}`, prices: { IE: 900 } }],
-        medicine: null,
-      },
-    });
-    expect(!medicine.ok && medicine.error).toContain('"medicines:write" scope');
+    // A module's keys need its scope too (a medicine: test/modules/pharmacy/core-hooks.test.ts).
     // The import checks each step against the admin's role, whatever the caller.
     const product = { ...base, variants: [{ sku: `SC-${id.toUpperCase()}`, prices: { IE: 900 } }] };
     const actor = { type: "admin" as const, id: t.admin.id };

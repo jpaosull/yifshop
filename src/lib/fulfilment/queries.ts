@@ -187,7 +187,7 @@ export type QueueRow = {
   short: number;
   preorderWaiting: number;
   ready: boolean;
-  /** Holds age-restricted items: ID check / adult signature on delivery (src/lib/restricted). */
+  /** Holds age-restricted items: ID check / adult signature on delivery (src/modules/age-restricted). */
   ageCheck: boolean;
 };
 

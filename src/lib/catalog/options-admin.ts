@@ -36,7 +36,7 @@ import type { AdminIdentity } from "@/lib/auth/admin/service";
 import { setAvailable } from "@/lib/inventory";
 import { MARKET_KEYS, type MarketKey } from "@/lib/markets";
 import { holdMediaInUse } from "@/lib/media/in-use";
-import { assertAlcoholPricesAllowed } from "@/lib/restricted/admin";
+import { checkModulePrices, moduleVariantCopy } from "@/lib/modules/catalogue";
 import {
   auditPrice,
   MARKETS_BY_KEY,
@@ -993,9 +993,9 @@ export async function generateVariants({
         costMinor: template?.costMinor ?? null,
         costCurrency: template?.costMinor == null ? null : template.costCurrency,
         weightGrams: template?.weightGrams ?? null,
-        // Alcohol: the template's volume and strength, so the copied prices are held to minimum unit pricing.
-        volumeMl: template?.volumeMl ?? null,
-        abvBp: template?.abvBp ?? null,
+        // The modules' own columns from the template (alcohol's volume and strength, so the copied prices
+        // are held to minimum unit pricing).
+        ...moduleVariantCopy(template),
         position: position++,
         active: !input.inactive,
       })
@@ -1033,8 +1033,8 @@ export async function generateVariants({
     }
     created.push({ id: row.id, sku: skus[i]!, title, valueIds: combo });
   }
-  // Minimum unit pricing for alcohol (src/lib/restricted/admin.ts): refused, and rolled back, if too low.
-  await assertAlcoholPricesAllowed(tx, { variantIds: created.map((c) => c.id) });
+  // A module's rules on prices (alcohol's minimum unit price): refused, and rolled back, if they fail.
+  await checkModulePrices(tx, { variantIds: created.map((c) => c.id) });
   await recordPriceHistory(tx, history, admin, now);
   await touchProduct(tx, product.id);
   await checkOptionRules(tx);
@@ -1297,8 +1297,8 @@ export async function bulkEditVariants({
     }
   }
   if (problems.length > 0) throw new UserError(problems.join("; "));
-  // Minimum unit pricing for alcohol (src/lib/restricted/admin.ts): refused, and rolled back, if too low.
-  if (touchesPrices) await assertAlcoholPricesAllowed(tx, { variantIds: rows.map((r) => r.id) });
+  // A module's rules on prices (alcohol's minimum unit price): refused, and rolled back, if they fail.
+  if (touchesPrices) await checkModulePrices(tx, { variantIds: rows.map((r) => r.id) });
   await recordPriceHistory(tx, history, admin, now);
   await touchProduct(tx, product.id);
   return {

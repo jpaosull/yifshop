@@ -5,6 +5,7 @@
 //
 // Every tool but create_cart only reads. create_cart makes a new guest cart, never reads an existing one,
 // and returns a checkout link the customer opens to give their details and pay (src/lib/cart/link.ts).
+
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { products, productVariants, type StoreDb, type StoreExecutor } from "@/db";
@@ -22,6 +23,8 @@ import { listCollectionPoints } from "@/lib/collection/points";
 import { shopPolicies } from "@/lib/discoverability/public-api";
 import { publicMoney } from "@/lib/discoverability/public-product";
 import { DEFAULT_MARKET, getMarket, MARKET_CODES, MARKETS, type Market, marketPath } from "@/lib/markets";
+import { listInWords, moduleProductNouns, modulePublicFacts } from "@/lib/modules/discoverability";
+import { productExcluded } from "@/lib/modules/exclusions";
 import { isCurrency, parseDecimal } from "@/lib/money";
 import { dueOptions } from "@/lib/scheduling/data";
 import { isRateLimited, RATE_LIMITS, rateLimit } from "@/lib/security/rate-limit";
@@ -195,8 +198,8 @@ const getProduct = defineTool({
       listShippingOptions(ctx.db, m.key, m.currency),
       listCollectionPoints(ctx.db, m),
     ]);
-    // Age-restricted goods and medicines are never collected (src/lib/checkout/pricing.ts).
-    const collectable = p.restricted === null && p.medicine === null;
+    // A module's products (age-restricted goods, medicines) are never collected (src/lib/checkout/pricing.ts).
+    const collectable = productExcluded(p, "collection") === null;
     return {
       market: marketInfo(m),
       takingOrders: await takingOrders(ctx.db, m),
@@ -243,8 +246,7 @@ const compareProducts = defineTool({
           canBuyNow: s.canBuyNow,
           variants: p.variants.length,
           returnable: p.returnRule === "standard",
-          ageRestricted: s.ageRestricted,
-          medicine: s.medicine,
+          ...modulePublicFacts(p),
           ...merchantProvided({
             title: p.title,
             summary: p.summary,
@@ -448,7 +450,7 @@ const getDeliveryOptions = defineTool({
       deliveryDates: dates(deliveryDates),
       collection,
       notes: [
-        "Collection isn't offered for age-restricted products, medicines or subscriptions.",
+        `Collection isn't offered for ${listInWords([...moduleProductNouns(), "subscriptions"], "or")}.`,
         "Products made to order can need more notice, and pre-orders have no date: checkout shows the dates for the actual cart.",
       ],
     };

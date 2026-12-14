@@ -9,6 +9,12 @@ import type { ShopProduct } from "@/lib/catalog";
 import { allergenText, attributeValue } from "@/lib/catalog/knowledge";
 import type { ShippingOption } from "@/lib/checkout/quote";
 import { formatMoney, MARKET_CODES, MARKETS, type Market, type MarketCode, marketPath } from "@/lib/markets";
+import {
+  listInWords,
+  moduleCheckoutChecks,
+  moduleLlmsNotes,
+  moduleProductNouns,
+} from "@/lib/modules/discoverability";
 import { RATE_LIMITS } from "@/lib/security/rate-limit";
 import { shop } from "@/shop.config";
 import {
@@ -188,9 +194,7 @@ function productSection(origin: string, p: ProductAcrossMarkets): string[] {
     product.variants.length === 1 && product.options.length === 0 ? product.variants[0] : undefined;
   if (only) out.push(`- SKU: ${only.sku}${only.barcode ? ` (GTIN ${only.barcode})` : ""}`);
   out.push(`- Returns: ${pub.returns.note ?? "can be returned under the returns policy"}`);
-  if (pub.ageRestricted) out.push("- Age-restricted: the buyer's age is checked at checkout.");
-  if (pub.medicine)
-    out.push("- Medicine: checkout asks health questions and may hold the order for a pharmacist.");
+  for (const note of moduleLlmsNotes(product)) out.push(`- ${note}`);
   if (product.summary) out.push("", line(product.summary));
   if (product.description) out.push("", product.description.trim());
   if (product.attributes.length > 0) {
@@ -288,8 +292,7 @@ ${settings.shoppingAgents ? `- The shopping MCP server allows ${RATE_LIMITS.shop
 - Purchases are completed by a person at checkout. Help someone find the right product and send them its page${settings.shoppingAgents ? " (or a cart made with the shopping MCP server's create_cart)" : ""}; they give their details and pay themselves.
 - Don't fill in checkout, sign-in, newsletter or waiting-list forms for anyone, and never enter payment details. Forms are protected by a bot check.
 - Prices are per market and include or exclude tax as the market says. Quote the price on the page at the time; it can change, and a sale can end.
-- Age-restricted products and medicines are checked at checkout (date of birth, health questions); some markets can't buy them at all.
-
+${moduleCheckedLine()}
 ## Not available to agents
 
 Customers' accounts, orders and personal data are never in the public API, feeds or these files. The shop's own MCP server (\`/api/mcp\`) is for the shop's staff only and needs a token they make in the shop's admin.${settings.shoppingAgents ? ` The shopping MCP server never shows a customer's account, orders or existing cart.` : ""}
@@ -298,4 +301,13 @@ Customers' accounts, orders and personal data are never in the public API, feeds
 
 Something wrong or out of date (a price, a broken link, a feed that doesn't parse)? Email ${shop.supportEmail} with the address you were reading. Security problems: the same address, with "Security" in the subject.
 `;
+}
+
+/** "- Age-restricted products and medicines are checked at checkout (...)", for the modules installed. */
+function moduleCheckedLine(): string {
+  const nouns = moduleProductNouns();
+  if (nouns.length === 0) return "";
+  const what = listInWords(nouns, "and");
+  const checks = moduleCheckoutChecks().map((c) => c.what);
+  return `- ${what.charAt(0).toUpperCase()}${what.slice(1)} are checked at checkout (${checks.join(", ")}); some markets can't buy them at all.\n`;
 }

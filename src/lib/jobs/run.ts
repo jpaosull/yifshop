@@ -3,8 +3,8 @@
 import type { StoreDb } from "@/db";
 import type { EmailSender } from "@/lib/auth/email";
 import type { MediaStorage } from "@/lib/media/storage";
+import type { ModuleDeps } from "@/lib/modules/extensions";
 import type { PaymentGateway } from "@/lib/payments/gateway";
-import type { RestrictedPaymentProvider } from "@/lib/payments/restricted/types";
 import { cleanupJob } from "./cleanup";
 import { indexNowJob } from "./indexnow";
 import { withJobLock } from "./lock";
@@ -34,7 +34,8 @@ export const JOBS: Record<JobName, JobDefinition> = {
 
 export const DEFAULT_BATCH_SIZE = 100;
 
-export type RunOptions = {
+/** How to run jobs. Modules may take their own deps too (a provider, a fake: ModuleDeps). */
+export type RunOptions = ModuleDeps & {
   db: StoreDb;
   gateway: PaymentGateway | null;
   /** Total time for the whole call, shared by the jobs left to run. Default 45 seconds. */
@@ -46,8 +47,6 @@ export type RunOptions = {
   baseUrl?: string;
   /** Photo storage for the cleanup; left out, the configured one. Tests pass a fake. */
   media?: MediaStorage | null;
-  /** The restricted-goods payment provider; left out, the configured one. Tests pass a fake. */
-  restricted?: RestrictedPaymentProvider | null;
   /** For tests: a fake clock for the budget. */
   clock?: () => number;
   /** Outbound HTTP for the indexnow job; left out, fetch. Tests pass a fake. */
@@ -60,19 +59,21 @@ export async function runJob(name: JobName, opts: RunOptions & { deadline?: Dead
   const job = JOBS[name];
   const started = Date.now();
   const base = { job: name, counts: {}, errors: 0, more: false, notes: [] as string[] };
+  const {
+    budgetMs: _budget,
+    clock: _clock,
+    deadline: _deadline,
+    batchSize: _batch,
+    now: _now,
+    ...rest
+  } = opts;
   const ctx: JobContext = {
-    db: opts.db,
-    gateway: opts.gateway,
+    ...rest,
     now: opts.now ?? new Date(),
     batchSize: Math.max(1, opts.batchSize ?? DEFAULT_BATCH_SIZE),
     deadline: opts.deadline ?? deadlineIn(opts.budgetMs ?? 45_000, opts.clock),
-    sendEmail: opts.sendEmail,
-    baseUrl: opts.baseUrl,
-    media: opts.media,
-    restricted: opts.restricted,
-    http: opts.http,
-    indexNow: opts.indexNow,
   };
+
   try {
     const locked = await withJobLock(opts.db, name, () => job.run(ctx));
     if (!locked.locked) {

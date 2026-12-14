@@ -1,6 +1,7 @@
 import { siteUrl } from "@/app/_brand/site";
 import { AddToCartForm, type ProductExpress } from "@/components/cart/AddToCartForm";
 import { WaitlistForm } from "@/components/cart/WaitlistForm";
+import { ModuleProductPanels } from "@/components/modules/slots";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Separator } from "@/components/ui/separator";
@@ -11,17 +12,16 @@ import { defaultVariant, photoIndexFor, selectionOf, variantById } from "@/lib/c
 import { HOLD_MINUTES } from "@/lib/checkout/config";
 import type { ShippingOption } from "@/lib/checkout/quote";
 import type { Market } from "@/lib/markets";
-import type { MedicineDetails } from "@/lib/medicines/data";
+import { productExcluded } from "@/lib/modules/exclusions";
+import { sellRefusal } from "@/lib/modules/products";
 import { returnRuleText } from "@/lib/returns/rules";
 import { env } from "@/lib/security/env";
 import type { SubscribeOffer } from "@/lib/subscriptions/plan";
 import { shop } from "@/shop.config";
 import { Gallery } from "./Gallery";
-import { MedicineNotice, medicineNotSoldHere } from "./MedicineNotice";
 import { Price } from "./Price";
 import { FoodAllergens, ProductDetails } from "./ProductDetails";
 import { ProductImage } from "./ProductImage";
-import { notSoldHere, RestrictedNotice } from "./RestrictedNotice";
 import { type PickableProduct, VariantProvider } from "./VariantContext";
 
 // A quiet notice panel (pre-order, coming soon): informational, so not announced like an error.
@@ -45,7 +45,6 @@ export function ProductView({
   open,
   subscribe = null,
   variantId = null,
-  medicine = null,
   express = null,
   shipping,
 }: {
@@ -57,8 +56,6 @@ export function ProductView({
   open: boolean;
   /** Subscribe & save, when the product offers it. */
   subscribe?: SubscribeOffer | null;
-  /** A medicine's details (src/lib/medicines/data.ts loadMedicines); null for anything else. */
-  medicine?: MedicineDetails | null;
   /** Express checkout buttons for this item (the product page decides; src/lib/checkout/express.ts). */
   express?: ProductExpress | null;
   /** The market's delivery rates, for the structured data's shippingDetails. Left out: not given. */
@@ -70,9 +67,9 @@ export function ProductView({
     .filter(Boolean);
   const comingSoon = product.availability === "coming_soon";
   const preorder = product.availability === "preorder";
-  // Alcohol, tobacco or nicotine where the shop doesn't sell it: shown, never addable.
-  // Medicines the same, where the shop doesn't sell their category.
-  const blocked = notSoldHere(market, product) || medicineNotSoldHere(market, product);
+  // Something a module says can't be sold in this market (alcohol where the shop doesn't sell it, a medicine
+  // whose category isn't sold here): shown, never addable.
+  const blocked = sellRefusal(product, market) !== null;
   const noReturns = returnRuleText(product.returnRule, product.returnNote);
   const initial = variantById(product, variantId) ?? defaultVariant(product);
   const firstPhoto = (initial && photoIndexFor(product, selectionOf(product, initial))) ?? 0;
@@ -125,13 +122,11 @@ export function ProductView({
               {product.fromPrice === null ? null : (
                 <Price price={product.fromPrice} market={market} size="lg" from={product.priceVaries} />
               )}
-              <RestrictedNotice market={market} product={product} />
-              {medicine ? <MedicineNotice market={market} medicine={medicine} /> : null}
+              <ModuleProductPanels product={product} market={market} />
             </section>
           ) : (
             <>
-              <RestrictedNotice market={market} product={product} />
-              {medicine ? <MedicineNotice market={market} medicine={medicine} /> : null}
+              <ModuleProductPanels product={product} market={market} />
               {preorder ? (
                 <Alert role="note" className={NOTE}>
                   <AlertTitle className="text-lg font-semibold">{preorderLabel(product.expected)}</AlertTitle>
@@ -148,9 +143,9 @@ export function ProductView({
                 open={open}
                 preorder={preorder}
                 // A pre-order can't be subscribed to (getSubscribeOffer already says so; kept here too).
-                // Nor can anything age-restricted: subscriptions renew on Stripe Billing.
-                // Nor a medicine: each order is checked on its own (limits, a pharmacist).
-                subscribe={preorder || product.restricted || product.medicine ? null : subscribe}
+                // Nor anything a module keeps off subscriptions (age-restricted goods: they renew on Stripe
+                // Billing; medicines: each order is checked on its own).
+                subscribe={preorder || productExcluded(product, "subscription") ? null : subscribe}
                 express={express}
               />
               <Separator />

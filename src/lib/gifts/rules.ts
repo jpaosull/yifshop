@@ -1,9 +1,8 @@
 // Gift options at checkout (docs/returns-gifts-details.md): "This is a gift", a message, gift wrap and a gift
 // receipt. Pure: the checkout form and the server share the message rules; the server decides everything.
 //
-// Not offered for orders with age-restricted items (alcohol, tobacco, nicotine) or medicines: those are sold
-// to the buyer, whose age or answers were checked, and an age-restricted delivery may need the buyer to show
-// ID at the door. A gift for someone else would hand them to a person nobody checked.
+// A module may keep some lines from being sent as a gift (./blocked.ts): age-restricted items and medicines
+// are sold to the buyer, whose age or answers were checked; a gift would hand them to someone nobody checked.
 import { z } from "zod";
 import { checkCustomerText } from "@/lib/cart/abuse";
 import { UNPRINTABLE } from "@/lib/cart/limits";
@@ -55,13 +54,4 @@ export function giftChoiceFromForm(
     ok: true,
     choice: { gift: true, message: m.data, wrap: on(raw.giftWrap), receipt: on(raw.giftReceipt) },
   };
-}
-
-/** Why gifts can't be chosen for this cart, or null when they can. */
-export function giftBlockedReason(
-  lines: readonly { restricted?: unknown; medicine?: unknown }[],
-): string | null {
-  if (lines.some((l) => l.restricted)) return "Age-restricted items can't be sent as a gift";
-  if (lines.some((l) => l.medicine)) return "Medicines can't be sent as a gift";
-  return null;
 }

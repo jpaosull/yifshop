@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { LogoMark } from "@/app/_brand/logo";
+import { ModuleFooterSlots } from "@/components/modules/slots";
 import { Separator } from "@/components/ui/separator";
 import { MARKET_CODES, MARKETS, type MarketCode, marketPath } from "@/lib/markets";
 import { env } from "@/lib/security/env";
 import { cn } from "@/lib/utils";
 import { shop } from "@/shop.config";
-import { CommonLogo } from "./CommonLogo";
 import { NewsletterSignup } from "./NewsletterSignup";
 
 const link = "inline-block py-1.5 text-foreground no-underline underline-offset-4 hover:underline";
@@ -108,7 +108,8 @@ export function SiteFooter({ market }: { market: MarketCode }) {
             Shopping in {m.name}. {m.taxNote}.
           </p>
         </div>
-        <CommonLogo market={market} />
+        {/* The modules' part of the footer: the EU common logo for medicines. */}
+        <ModuleFooterSlots market={m} />
       </div>
     </footer>
   );

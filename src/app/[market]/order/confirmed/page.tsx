@@ -17,12 +17,11 @@ import { HOLD_MINUTES } from "@/lib/checkout/config";
 import { orderSaleSavings } from "@/lib/checkout/quote";
 import { getDb } from "@/lib/db";
 import { getMarket, marketForKey, marketPath } from "@/lib/markets";
+import { moduleConfirmation } from "@/lib/modules/payments";
 import { formatMoney, money } from "@/lib/money";
 import { lookupConfirmation } from "@/lib/orders/confirmation";
 import { formatTimestamp } from "@/lib/orders/format";
 import { getPaymentGateway, type PaymentGateway, paymentsConfigured } from "@/lib/payments";
-import { lookupRestrictedConfirmation } from "@/lib/payments/restricted/checkout";
-import { getRestrictedPaymentProvider } from "@/lib/payments/restricted/registry";
 import { returnRuleText } from "@/lib/returns/rules";
 
 /** What the page says for each outcome that isn't a confirmed order (src/lib/orders/confirmation.ts). */
@@ -85,19 +84,12 @@ export default async function OrderConfirmedPage({
   const secret = typeof sp.payment_intent_client_secret === "string" ? sp.payment_intent_client_secret : "";
   let gateway: PaymentGateway | null = null;
   if (paymentsConfigured()) gateway = getPaymentGateway();
-  // A restricted-goods payment comes back as ?payment=<id>&token=... (src/lib/payments/restricted).
-  const restrictedPayment = typeof sp.payment === "string" ? sp.payment : "";
-  const restrictedToken = typeof sp.token === "string" ? sp.token : "";
+  // A module's own provider (the restricted-goods one) comes back with its own query (?payment=&token=).
   const result =
-    restrictedPayment && restrictedToken
-      ? await lookupRestrictedConfirmation(
-          { db: getDb(), gateway, provider: getRestrictedPaymentProvider() },
-          restrictedPayment,
-          restrictedToken,
-        )
-      : pi && secret
-        ? await lookupConfirmation({ db: getDb(), gateway }, pi, secret)
-        : { state: "not_found" as const };
+    (await moduleConfirmation({ db: getDb(), gateway }, sp)) ??
+    (pi && secret
+      ? await lookupConfirmation({ db: getDb(), gateway }, pi, secret)
+      : { state: "not_found" as const });
 
   if (result.state !== "confirmed") {
     const view = NOT_CONFIRMED[result.state];

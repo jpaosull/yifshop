@@ -183,6 +183,22 @@ export const COMMANDS: Command[] = [
     example: "pnpm yifshop launch:check --env-file .env.production.local",
   },
   {
+    name: "modules:check",
+    group: "Launch",
+    script: "modules:check",
+    summary: "Prove each module (src/modules) can be removed: types, and with --test the tests",
+    usage: "pnpm yifshop modules:check [<module> ...] [--all] [--test] [--dir <folder>] [--keep]",
+    details: [
+      "Copies the shop to a scratch folder, deletes the module, its tests and its line in src/modules/index.ts,",
+      "and type-checks the copy. With no module named: each one alone, then all of them. See docs/modules.md.",
+      "  --all            only the case with every module removed",
+      "  --test           also run the tests in each copy (needs the test database)",
+      "  --dir <folder>   where the copies go (default: the system's temp folder)",
+      "  --keep           keep the copies afterwards",
+    ],
+    example: "pnpm yifshop modules:check pharmacy --test",
+  },
+  {
     name: "stripe:setup",
     group: "Launch",
     script: "stripe:setup",

@@ -5,8 +5,11 @@
  * Pure data: safe to import from server and client code. No secrets here (those are in .env).
  */
 import type { MarketCode } from "@/lib/markets";
-import type { MedicineCategory } from "@/lib/medicines/categories";
-import type { RestrictedCategory } from "@/lib/restricted/categories";
+
+// The modules' categories, written out here so this file stands alone when a module is removed (the modules
+// check their own lists against these: src/modules/age-restricted/categories.ts, src/modules/pharmacy/).
+type RestrictedCategory = "alcohol" | "tobacco" | "nicotine";
+type MedicineCategory = "general_sale" | "pharmacy_only";
 
 /** One category in one market: whether it is sold there, and an optional higher minimum age. */
 export type RestrictedSale = {
@@ -185,7 +188,7 @@ export interface ShopConfig {
      * The Google Merchant Center feed (/feeds/google/<market>.xml) leaves out age-restricted products and
      * medicines unless switched on here: Google has its own policies for them, by country.
      */
-    googleFeed: { restricted: boolean; medicines: boolean };
+    googleFeed: Record<string, boolean>;
     /**
      * IndexNow: tell Bing, Yandex, Seznam, Naver and others when a product is published, changed or taken
      * down, through the `indexnow` job. Off by default; the key is made for you (INDEXNOW_KEY sets your own).

@@ -54,7 +54,7 @@ const REDACT = new Set([
   "password",
   // A date of birth given at checkout for age-restricted items: kept on the order only, erasable there.
   "birthDate",
-  // Medicines: health answers are special-category data, kept on the order lines only (src/lib/medicines).
+  // Medicines: health answers are special-category data, kept on the order lines only (src/modules/pharmacy).
   "healthAnswers",
   "answers",
 ]);

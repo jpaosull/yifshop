@@ -1,6 +1,6 @@
 // What `pnpm launch:check` says about address lookup (scripts/launch-check.ts). Pure, so it can be tested
 // with any settings.
-import type { LaunchFinding } from "@/lib/restricted/launch";
+import type { LaunchFinding } from "@/lib/modules/types";
 
 export function addressLookupLaunchFindings(input: {
   /** env.addressLookupProvider(): "none", "google", "fake" or something unknown. */

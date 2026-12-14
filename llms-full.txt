@@ -208,7 +208,7 @@ A reusable template for small online shops. A single Next.js 16 app (App Router,
 - `pnpm yifshop` lists every command below in one place (`pnpm yifshop <command> --help`); the old script names still work. Commands are in `scripts/yifshop-commands.ts`. `docs/ai-tools.md` covers it, `create-yifshop/` (not part of the app) and the plugin in `plugins/yifshop/`. After adding or changing a doc or skill, run `pnpm yifshop docs` to refresh `llms.txt` (repository root; a running shop serves its own `/llms.txt` about what it sells, `docs/discoverability.md`).
 - `pnpm quickstart` sets up a fresh copy (database, test database, first admin). `pnpm db:setup` creates, migrates and seeds the local database and prepares the test one; tests need it. `pnpm db:start` runs Postgres in Docker.
 - After changing `src/db/tables/*`, run `pnpm db:generate` and commit the new file in `drizzle/`. Never edit an applied migration.
-- `pnpm admin dev-login --email ...` gets into `/admin` locally (local database only). On a deployed shop with no admin yet, `/admin/setup` creates the owner (guarded by `SETUP_TOKEN`).
+- `pnpm admin dev-login --email ...` prints a link that signs you in to `/admin` locally (local database only; add `--base http://localhost:3001` if the dev server is on another port). On a deployed shop with no admin yet, `/admin/setup` creates the owner (guarded by `SETUP_TOKEN`).
 - `pnpm jobs run <job|all>` runs the scheduled jobs (`src/lib/jobs`, also called by Vercel Cron); `pnpm launch:check` lists what blocks going live.
 - `pnpm product add --file product.json [--dry-run]` adds or updates one product by slug through the admin's catalogue functions (`src/lib/catalog/import.ts`). Format: the `add-product` skill.
 
@@ -220,8 +220,9 @@ A reusable template for small online shops. A single Next.js 16 app (App Router,
 - **Order status** changes only through `moveOrder` (`src/lib/orders/status.ts`), which enforces the allowed steps and writes the status log. The status log and the audit log are append-only (database triggers).
 - **Input** from forms and webhooks is validated with zod before use. Admin changes go through the `MutationSpec` pattern in `src/lib/auth/admin/mutations.ts`, which checks the role and writes the audit log.
 - **Customer data** is always read scoped to its owner (signed-in customer, or the guest token for that order).
-- **Age-restricted products** (alcohol, tobacco, nicotine; `src/lib/restricted`) are always checked server-side per market (`restrictedSaleCheck`, the date of birth at checkout, minimum unit pricing) and never paid through Stripe. Off everywhere until `restricted` in `src/shop.config.ts` switches a category on: `docs/restricted-products.md`.
-- **Medicines** (general sale and pharmacy-only; never prescription-only; `src/lib/medicines`): every medicine check (market, duplicate ingredients, clash rules, limits, health answers) runs on the server at cart, checkout, payment and order creation, never trusting the browser. Health answers are special-category personal data: stored only on order lines, shown only with `medicines:review`, never logged or audited in clear, included in export and erasure. Off everywhere until `medicines` in `src/shop.config.ts`: `docs/medicines.md`.
+- **Modules** (`src/modules`, `docs/modules.md`): features a shop may not want (age-restricted goods, medicines) are modules. Core never imports from `src/modules/<name>`: it asks every module through the hooks in `src/lib/modules` (registry, types), and the one list of installed modules is `src/modules/index.ts`. Removing one is deleting its folder and its line there; `pnpm modules:check` proves core still type-checks (and with `--test` passes its tests) without each.
+- **Age-restricted products** (alcohol, tobacco, nicotine; `src/modules/age-restricted`) are always checked server-side per market (`restrictedSaleCheck`, the date of birth at checkout, minimum unit pricing) and never paid through Stripe. Off everywhere until `restricted` in `src/shop.config.ts` switches a category on: `docs/restricted-products.md`.
+- **Medicines** (general sale and pharmacy-only; never prescription-only; `src/modules/pharmacy`): every medicine check (market, duplicate ingredients, clash rules, limits, health answers) runs on the server at cart, checkout, payment and order creation, never trusting the browser. Health answers are special-category personal data: stored only on order lines, shown only with `medicines:review`, never logged or audited in clear, included in export and erasure. Off everywhere until `medicines` in `src/shop.config.ts`: `docs/medicines.md`.
 - **Secrets and settings** are read only in `src/lib/security/env.ts`. The app must build and run locally with no env file.
 - **MCP tools** (`src/lib/mcp`, the shop's MCP server at `/api/mcp`, see `docs/mcp.md`) call the same lib functions and permission checks as the admin screen they mirror (writes run the admin's `MutationSpec`), never their own business logic, and return customer-typed text only inside `customer_provided`.
 - **Colours** use the shadcn theme tokens only (`background`, `foreground`, `primary`, `muted`, `muted-foreground`, `accent`, `border`, `input`, `ring`, `destructive`, ...; hover on primary is `bg-primary/90`), never raw palette classes, so a new shop can be re-themed in one place. UI is built from shadcn/ui in `src/components/ui` (Base UI, lucide icons).
@@ -254,7 +255,7 @@ Code changes that come up often:
 
 - **Add a page**: `src/app/[market]/<name>/page.tsx`, text from `shop` where it applies, then a `footerLinks` entry in `src/shop.config.ts`.
 - **Add a product field type**: the `ProductField` type in `src/db/tables/catalog.ts` (jsonb, no migration), `fieldSchema` in `src/lib/catalog/admin.ts`, the field schema in `src/lib/checkout/quote.ts`, the check in `src/lib/cart/personalisation.ts`, the inputs in `src/components/cart/AddToCartForm.tsx` and `src/components/checkout/SelfServiceForms.tsx`. Test in `test/checkout/`.
-- **Add a market** (a new country): a `MarketCode`, `MarketKey` and entry in `MARKETS` in `src/lib/markets.ts`, a tax calculator in `src/lib/tax/`, its `SHIPPING` row in `src/db/seed.ts`, then list it in `markets` in `src/shop.config.ts`. Prices and the admin switch per market follow from the key.
+- **Add a market** (a new country): a `MarketCode`, `MarketKey` and entry in `MARKETS` in `src/lib/markets.ts`, a tax calculator in `src/lib/tax/`, its `SHIPPING` row in `src/db/seed.ts`, each module's rules for it (`src/modules/age-restricted/markets.ts`, `src/modules/pharmacy/markets.ts`), then list it in `markets` in `src/shop.config.ts`. Prices and the admin switch per market follow from the key.
 - **Change an email**: the text is in `src/lib/email/*`, `src/lib/auth/email.ts`, `src/lib/subscriptions/emails.ts` and `src/lib/newsletter/email.ts`. Escape anything a customer typed with `escapeHtml`.
 - **Add an admin screen**: a page in `src/app/admin/(console)/<slug>/` that calls `requireAdmin(permission)`, an entry in `ADMIN_SECTIONS` (`src/lib/auth/admin/roles.ts`), and each change as a `MutationSpec` plus function wired with `adminAction` (`src/lib/admin-data/action.ts`). Test with `run` from `test/admin/helpers.ts`.
 
@@ -333,7 +334,7 @@ pnpm check
 pnpm dev
 ```
 
-`pnpm check` runs types, lint and the tests. Then open http://localhost:3000 for the shop, and sign in to the admin with `pnpm yifshop admin dev-login --email <their email>` (this works on the local database only).
+`pnpm check` runs types, lint and the tests. Then open http://localhost:3000 for the shop, and sign in to the admin by opening the link that `pnpm yifshop admin dev-login --email <their email>` prints (this works on the local database only).
 
 ## 6. Tell the user where things stand
 
@@ -1540,7 +1541,7 @@ from the law where you sell and from your regulator, and they change. Before you
 
 - Register as an online seller of medicines with the national regulator of each country you sell to (in
   Ireland the HPRA, with the pharmacy registered with the PSI; in the UK the MHRA and the GPhC; elsewhere in
-  the EU your national competent authority). `src/lib/markets.ts` names them per market.
+  the EU your national competent authority). `src/modules/pharmacy/markets.ts` names them per market.
 - Have a pharmacist decide your product list, the health questions, the limits and the clash rules, and
   review orders. Nothing here replaces their judgement.
 - Check your payment provider accepts medicines (Stripe takes these orders like any other).
@@ -1548,6 +1549,16 @@ from the law where you sell and from your regulator, and they change. Before you
 
 Nothing in this document or the code is medical or legal advice. If in doubt, ask your regulator and a
 lawyer.
+
+## The module
+
+All of this is the **pharmacy module**, `src/modules/pharmacy` (see [modules.md](modules.md)): its rules, the
+health questions, the pharmacist's queue (`/admin/pharmacy`, pages in `src/modules/pharmacy/admin`), its
+tables (`src/modules/pharmacy/tables.ts`), the EU common logo, and its tests (`test/modules/pharmacy`). Core
+knows none of it by name; it asks the module through the hooks in `src/lib/modules`. A shop that will never
+sell medicines can delete the folder and its line in `src/modules/index.ts` (`pnpm modules:check pharmacy`
+proves the rest still builds). Its tables then sit unused, and the product's `medicine` column stays on core's
+table: a product still marked as a medicine is simply not sold.
 
 ## What you get
 
@@ -1648,8 +1659,8 @@ clash rules (`block` or `review`). Set `MEDICINE_INTERACTIONS_PROVIDER`:
 - `none` (the default): only your rules.
 - `fake`: for tests and local trials; it knows only the pairs a test gives it. Ignored in production, and
   `pnpm launch:check` fails on it.
-- A real adapter: implement `InteractionProvider` (`src/lib/medicines/interactions/types.ts`), register it
-  in `src/lib/medicines/interactions/registry.ts` and read its keys in `src/lib/security/env.ts`.
+- A real adapter: implement `InteractionProvider` (`src/modules/pharmacy/interactions/types.ts`), register it
+  in `src/modules/pharmacy/interactions/registry.ts` and read its keys in `src/lib/security/env.ts`.
 
 The provider is told the products and their ingredients, never anything about the customer. If it fails or
 takes over 8 seconds the order goes to a pharmacist instead.
@@ -1667,6 +1678,145 @@ seed accepts the same in `src/db/seed.ts` (`medicine` on a product); the default
 `pnpm launch:check` lists what's missing. In short: registration with the regulator, a pharmacist for
 pharmacy medicines, the EU logo and its link in EU markets, a real (or no) interaction provider, a privacy
 notice that covers health questions, and a pharmacist's sign-off on every product's questions and limits.
+
+---
+
+<!-- source: https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/modules.md -->
+
+# Modules
+
+Some features only some shops want. Selling alcohol, tobacco and vapes, or non-prescription medicines, needs
+licences, rules per market, extra checkout steps and its own admin screens. A shop that never sells them
+should not have to carry that code. So each of these features is a **module**: a folder in `src/modules`
+holding all of its code, pages, tables and tests. Core (everything else) never names a module. Instead it asks
+every installed module through a small set of hooks.
+
+| Module | Folder | What it is | Docs |
+| --- | --- | --- | --- |
+| Age-restricted goods | `src/modules/age-restricted` | Alcohol, tobacco and nicotine: rules per market, the date of birth step, the entry age gate, the restricted-goods payment provider, age verification | [restricted-products.md](restricted-products.md) |
+| Pharmacy | `src/modules/pharmacy` | Non-prescription medicines: ingredients and clash rules, health questions, limits, the pharmacist's review queue, the EU common logo | [medicines.md](medicines.md) |
+
+Both are installed in the template, and both are **off everywhere** until switched on in
+`src/shop.config.ts`. Installed but switched off, a module changes nothing a customer sees.
+
+## Before you remove a module
+
+Checks and payments name their module's kind or provider, so once the module is gone nothing in the shop
+can decide those checks or follow and refund those payments. Drain it first, with the module still installed
+and switched off in `src/shop.config.ts` (no new orders for it):
+
+1. **Finish pending checks.** Decide every waiting age check or pharmacist review (the order page, or
+   `/admin/pharmacy`). One left over can still be decided by hand afterwards, but only by staff.
+2. **Wait for open payments.** Payments through the module's provider (the age-restricted module's
+   restricted-goods provider) that are still to be paid or confirming need the provider's webhooks and the
+   `payments` job, which go with the module.
+3. **Keep the provider's credentials while refunds are likely.** The shop refunds a payment through the
+   provider that took it. Once the module is gone a refund of one of those fails (a `refund_failed`
+   exception): refund it in the provider's own dashboard instead, and note it on the order.
+
+`pnpm launch:check` (with the shop's database) reports what is left: orders waiting for a check no installed
+module decides (warning), open payments under a provider nothing can reach (failure) and paid ones that
+can't be refunded from the shop (warning). `src/lib/modules/removal.ts` works it out.
+
+## Removing a module
+
+A shop that will never sell what a module is for can delete it:
+
+1. Delete its folder, `src/modules/<name>`, and its tests, `test/modules/<name>`.
+2. Delete its line (and its import) in `src/modules/index.ts`.
+3. Run `pnpm check`.
+
+`pnpm modules:check` does this on a scratch copy of the shop for each module, and for all of them together,
+and type-checks each copy. `pnpm modules:check --test` also runs the tests in each copy. Nothing in the real
+shop changes. Use it before you delete a module, and after you change one.
+
+What stays:
+
+- **Its tables.** No migration is needed, and existing migrations in `drizzle/` never change. The pharmacy's
+  tables (`product_medicines`, `medicine_ingredients`, ...) simply sit unused.
+- **Its columns on core's tables.** Products keep `restricted`, `min_age` and `medicine`, variants keep
+  `volume_ml` and `abv_bp`, and orders and their lines keep the columns the modules wrote. These were on
+  core's tables before modules existed, and moving them would need a migration that breaks existing shops.
+- **Personal data it wrote.** Dates of birth (`orders.birth_date`, `age_declared_at`) and health answers
+  (`order_lines.health_answers`), and their copies in payments' checkout snapshots, are still in the
+  customer's export and erased with their account or by email. That is core's job, not the module's
+  (`src/lib/modules/personal-data.ts`, the one place core names these columns), so it never depends on what
+  is installed. Health answers are only ever counted in the audit log.
+- **Products still marked for it.** They are **never sold**. A product with `restricted` or `min_age` set, with
+  the age-restricted module gone, or with `medicine` set, with the pharmacy gone, has no sellable variant
+  (`src/lib/modules/claims.ts`, used by `variantSellable`). It can't be added to a cart, a cart that already
+  holds it can't be paid for, and the shop doesn't show it. `test/modules/removed.test.ts` proves this.
+
+To put a module back, restore its folder and its line from git.
+
+## How core asks the modules
+
+Core reads the list in `src/modules/index.ts` only through `src/lib/modules/registry.ts` (`shopModules()`).
+It reads it lazily, never when a file is imported. A module is a `ShopModule` (`src/lib/modules/types.ts`):
+an id, a name, and whichever of these hooks it needs.
+
+| Hook | What the module answers | Where core asks |
+| --- | --- | --- |
+| `productColumns`, `variantColumns` | Its own product and variant columns, read with the product | `src/lib/catalog`, the cart, pricing |
+| `canSell` | May this product be sold in this market (and why not) | the product page, adding to a cart (`src/lib/cart/cart.ts`) |
+| `canAdd` | May this line join this cart (subscriptions, mixing) | adding to a cart |
+| `pricing` | Checks per line before and after the price, the line's own fields, checks over the whole cart (limits, clashes, minimum unit price) | `priceCart` (`src/lib/checkout/pricing.ts`): the cart page, checkout, payment, order creation |
+| `lineExclusion` | This line can't be sent as a gift, paid with express buttons, or discounted | gifts, express checkout, discount codes |
+| `productExclusion` | This product can't have subscribe & save, a renewal, collection, express buttons, or be put in a cart by a shopper's AI assistant | subscriptions, renewals, collection, the product page, the shopping MCP server |
+| `checkout` | Its form fields (`argsFromForm`), their server-side check and what is stored (`prepare`, into the payment's snapshot), and whether the card may take the order (`cardRefusal`) | `src/lib/checkout/actions.ts`, `start-payment.ts` |
+| `payment` | Its own payment provider: start a payment, refund, webhook (`/api/webhooks/payments/<name>`), the confirmation page, the payments job | checkout, refunds, `src/app/api/webhooks/payments/[provider]`, `order/confirmed` |
+| `orders` | Columns and checks for the new order, what to do once it is written (in the same transaction) and after (`afterCreate`), check labels, which checks staff may decide (a kind named in `checkLabels` or `staffDecides` is the module's) | `src/lib/orders/create-from-payment.ts`, `fulfil.ts`, `checks.ts` |
+| `jobs` | Its part of the `orders` and `payments` jobs | `src/lib/jobs` |
+| `launch` | What `pnpm launch:check` says about its settings and catalogue | `scripts/launch-check.ts` |
+| `discoverability` | Facts on the public product, a line in its llms text, why the Google feed leaves it out, and the words core uses about all modules' products | `src/lib/discoverability`, the shopping MCP server |
+| `catalogue` | Price checks when staff change prices, what a new variant copies | `src/lib/catalog/admin.ts`, `options-admin.ts` |
+| `productFile` | Its keys in a product file (zod schemas), the permission and API scope each needs, and how each is saved (through its own `MutationSpec`) | `src/lib/catalog/import.ts` (`pnpm product add`, `upsert_product`) |
+| `seedProduct` | Its details of a seeded product | `src/db/seed.ts` |
+| `admin` | Its permissions, API token scopes, and admin sections with pages. None may repeat a key core or another module already has: `permissions()`, `scopeInfo()` and `adminSections()` throw (`mergeModuleKeys` in the registry) | `src/lib/auth/admin/roles.ts`, `src/lib/api-tokens`, the admin nav |
+| `messages` | The words for its own error codes | the cart and checkout |
+| `ui` | Its parts of core's pages (below), loaded only when a page needs them | `src/components/modules/slots.tsx` |
+
+A module's `ui` can fill these slots:
+
+| Slot | Where it shows |
+| --- | --- |
+| `ProductPanel` | The product page, under the price |
+| `CheckoutFields` | Inside the checkout form. Fields read the form's state with `useCheckoutFields()` (`src/components/checkout/module-fields.tsx`) |
+| `MarketOverlay` | Once on every page of a market section, in its own Suspense (the entry age gate) |
+| `FooterSlot` | The foot of the footer (the EU common logo) |
+| `AdminProductPanel` | A card on the admin product page, in the main or side column |
+| `AdminOrderCard` | A card on the admin order page |
+| `AdminMarketsCard` | A card on the admin Markets page |
+| `pages` | Storefront pages at `/m/<module id>/<path>` (the age-restricted module's `/m/age-restricted`) |
+
+Admin pages of a module section are served by `src/app/admin/(console)/[section]/[[...path]]/page.tsx`, which
+checks the section's permission before rendering any of its pages (a page may check a stricter one). Both
+catch-all routes look pages up by own keys only (`src/lib/modules/pages.ts`).
+`/admin/pharmacy`, `/admin/pharmacy/ingredients` and `/admin/pharmacy/<order id>` are the pharmacy's `""`,
+`ingredients` and `:id` pages. Core's own admin screens are static routes, which Next.js matches first.
+
+### Types a module adds to
+
+Core's types have empty interfaces in `src/lib/modules/extensions.ts` that a module fills in from its own
+`extensions.ts` (TypeScript declaration merging). For example, the age-restricted module adds `restricted` to a
+quote line and `age` to the checkout's arguments. Delete the module and those fields leave core's types with
+it, so anything that still used them fails the type check. That is what `pnpm modules:check` relies on.
+
+## Writing a module
+
+1. Make `src/modules/<name>/index.ts` exporting a `ShopModule`, and add it to `src/modules/index.ts`.
+2. Keep everything in the folder: rules, components, admin pages, emails, `tables.ts` for its own tables
+   (`drizzle.config.ts` reads `src/modules/*/tables.ts`, so `pnpm db:generate` sees them), `extensions.ts`
+   for the types it adds. Its tests go in `test/modules/<name>`.
+3. A module may import core. Core must never import a module: if core needs something, add the smallest
+   hook that answers it to `ShopModule` and ask `shopModules()`.
+4. The same rules hold as everywhere else (`CLAUDE.md`): check everything on the server, validate input with
+   zod, make admin changes through a `MutationSpec`, read secrets only in `src/lib/security/env.ts` (a module's
+   provider choice through `env.providerChoice("<NAME>_PROVIDER")`), and never log or audit personal data in
+   clear.
+5. Files a module's `index.ts` imports also run in `tsx` scripts (`pnpm product`, `launch:check`), so keep
+   React components behind `ui: () => import("./ui")`.
+6. Run `pnpm modules:check --test` and `pnpm check`.
 
 ---
 
@@ -2207,6 +2357,17 @@ products work as before, and a shop that never switches anything on is unaffecte
 > by region. Talk to an adviser in each country you sell to before you switch anything on. See
 > [Before you switch it on](#before-you-switch-it-on).
 
+## The module
+
+All of this is the **age-restricted module**, `src/modules/age-restricted` (see [modules.md](modules.md)): its
+rules, the date of birth step, the entry gate, the restricted-goods payment provider, the age-verification
+provider, its admin cards and its tests (`test/modules/age-restricted`). Core knows none of it by name; it
+asks the module through the hooks in `src/lib/modules`. A shop that will never sell these goods can delete the
+folder and its line in `src/modules/index.ts` (`pnpm modules:check age-restricted` proves the rest still
+builds). The product columns (`restricted`, `min_age`, a variant's `volume_ml` and `abv_bp`) and the order
+columns (`birth_date`, `age_declared_at`, `minimum_age`) stay on core's tables; with the module gone, a product
+still marked restricted is simply not sold.
+
 ## What you get
 
 - **A category per product**: `alcohol`, `tobacco` or `nicotine` (Catalogue > product > Age restriction, or
@@ -2214,7 +2375,7 @@ products work as before, and a shop that never switches anything on is unaffecte
   market's age but never lower it. Alcohol variants have a **volume (ml)** and **strength (% ABV)**, used for
   minimum unit pricing.
 - **Rules per market**: whether each category is sold there and from what age. Legal defaults are in
-  `src/lib/markets.ts` (18 in Ireland, the UK and the EU; 21 in the US). Your choices are in
+  `src/modules/age-restricted/markets.ts` (18 in Ireland, the UK and the EU; 21 in the US). Your choices are in
   `src/shop.config.ts` under `restricted`.
 - **Storefront**:
   - Where a category isn't sold, its products show as "Not available in this country" with no add to cart button.
@@ -2278,8 +2439,8 @@ restricted: {
 | Setting | Where | Default |
 | --- | --- | --- |
 | Category sold per market, own higher age | `shop.config.ts` `restricted.markets` | off everywhere |
-| Legal minimum age per market and category | `src/lib/markets.ts` `restricted.minimumAge` | 18 (IE, UK, EU), 21 (US) |
-| Alcohol minimum unit price | `src/lib/markets.ts` `restricted.alcoholMinimumPrice` | Ireland only |
+| Legal minimum age per market and category | `src/modules/age-restricted/markets.ts` `minimumAge` | 18 (IE, UK, EU), 21 (US) |
+| Alcohol minimum unit price | `src/modules/age-restricted/markets.ts` `alcoholMinimumPrice` | Ireland only |
 | Entry age gate | `restricted.ageGate` | on |
 | Warning text on product pages | `restricted.warnings` | none |
 | Categories excluded from discounts | `restricted.noDiscounts` | none |
@@ -2304,7 +2465,7 @@ Other rules that come with these settings:
 
 Stripe's restricted businesses list excludes tobacco, e-cigarettes and e-liquid, and alcohol needs its prior
 approval. Carts with restricted items therefore go to a second provider. The contract is
-`RestrictedPaymentProvider` in `src/lib/payments/restricted/types.ts`. The template has `none` and a `fake`
+`RestrictedPaymentProvider` in `src/modules/age-restricted/payments/types.ts`. The template has `none` and a `fake`
 for tests and local trials (refused in production). It has no real adapter yet.
 
 An adapter must:
@@ -2325,7 +2486,7 @@ An adapter must:
    - `refund.updated`: carries the cumulative amount refunded.
    - Each event needs a unique id; it is processed once.
 
-Register it in `src/lib/payments/restricted/registry.ts` under a short lower-case name, and set
+Register it in `src/modules/age-restricted/payments/registry.ts` under a short lower-case name, and set
 `RESTRICTED_PAYMENT_PROVIDER` to that name. Its webhook URL is `/api/webhooks/payments/<name>`.
 
 What the shared code does for every adapter:
@@ -2342,7 +2503,7 @@ Two things the adapter must handle itself:
 
 ## Age-verification provider interface
 
-`AgeVerificationProvider` in `src/lib/age-verification/types.ts`. The template has `none` (the default) and
+`AgeVerificationProvider` in `src/modules/age-restricted/age-verification/types.ts`. The template has `none` (the default) and
 `fake` (tests only, refused in production).
 
 - **`start`** opens a check for an order. It gets the order reference, name, email, date of birth, address
@@ -2742,7 +2903,7 @@ The older format, one `title` per variant and no `options`, still works: the tit
 
 **Subscribe & save.** `"subscribe": { "percentOff": 10, "intervals": [...] }`. The intervals offered are a fixed list (`INTERVAL_CHOICES` in `src/lib/subscriptions/settings.ts`): every 1, 2, 3, 4, 6 or 8 weeks, or 1, 2, 3 or 6 months. Live renewals need Stripe Billing set up (`docs/operations.md`, "Subscriptions").
 
-**Alcohol, tobacco, vapes.** Set `restricted` (and for alcohol each variant's `volumeMl` and `abv`). The product shows as "Not available in this country" until the owner switches the category on for a market in `restricted.markets` in `src/shop.config.ts`, which is a legal decision for them, not you: point them to `docs/restricted-products.md` and don't switch it on unasked. Where a market has minimum unit pricing (Ireland: 10c per gram of alcohol), a price below it is refused. Restricted products can't have `subscribe`. Never add them to the seed's sample products (the demo stays neutral). Example file:
+**Alcohol, tobacco, vapes** (the age-restricted module, `src/modules/age-restricted`; without it these keys are refused). Set `restricted` (and for alcohol each variant's `volumeMl` and `abv`). The product shows as "Not available in this country" until the owner switches the category on for a market in `restricted.markets` in `src/shop.config.ts`, which is a legal decision for them, not you: point them to `docs/restricted-products.md` and don't switch it on unasked. Where a market has minimum unit pricing (Ireland: 10c per gram of alcohol), a price below it is refused. Restricted products can't have `subscribe`. Never add them to the seed's sample products (the demo stays neutral). Example file:
 
 ```json
 {
@@ -2760,7 +2921,7 @@ The older format, one `title` per variant and no `options`, still works: the tit
 
 In Ireland 700 ml at 40% must cost at least EUR 22.10. Check the category's tax rate with the owner: alcohol is often not `general`.
 
-**Medicines (non-prescription).** Set `medicine`: `category` is `"general_sale"` or `"pharmacy_only"`; prescription-only is refused and can't be sold. `ingredients` lists each active ingredient by name with its strength per unit (a tablet, a ml) and unit (`mg`, `mcg`, `g`, `ml`, `iu`, `percent`); new names join the shop's ingredient list. Optional: `unitsPerPack`, `doseForm`, `leafletUrl` (https), `warnings`, `questions` (asked at checkout; each answer leads to `allow`, `warn`, `block` or `review`) and `limits` (`days: null` per order, or a number of days per customer; `maxPacks`, or `maxMg` on an ingredient in the admin). Which medicines, questions and limits are a pharmacist's decision, not yours: ask the owner, and point them to `docs/medicines.md`. Don't switch the category on in `src/shop.config.ts` unasked. Medicines can't have `subscribe` or `restricted`. Never add them to the seed's sample products. Example file:
+**Medicines (non-prescription)** (the pharmacy module, `src/modules/pharmacy`; without it the key is refused). Set `medicine`: `category` is `"general_sale"` or `"pharmacy_only"`; prescription-only is refused and can't be sold. `ingredients` lists each active ingredient by name with its strength per unit (a tablet, a ml) and unit (`mg`, `mcg`, `g`, `ml`, `iu`, `percent`); new names join the shop's ingredient list. Optional: `unitsPerPack`, `doseForm`, `leafletUrl` (https), `warnings`, `questions` (asked at checkout; each answer leads to `allow`, `warn`, `block` or `review`) and `limits` (`days: null` per order, or a number of days per customer; `maxPacks`, or `maxMg` on an ingredient in the admin). Which medicines, questions and limits are a pharmacist's decision, not yours: ask the owner, and point them to `docs/medicines.md`. Don't switch the category on in `src/shop.config.ts` unasked. Medicines can't have `subscribe` or `restricted`. Never add them to the seed's sample products. Example file:
 
 ```json
 {
@@ -2871,8 +3032,9 @@ After any code change, run `pnpm check`. For anything visible, also run `pnpm de
 | Search engines and AI crawlers, the Google feed, IndexNow | `src/shop.config.ts`: `discoverability` | `searchEngines`: `"allow"` or `"block"`. `aiCrawlers`: `"allow"`, `"search-only"` (AI search, not training) or `"block"`. `googleFeed.restricted` / `.medicines` put age-restricted products or medicines in the Google feed (check Google's rules first). `indexNow: true` tells search engines about product changes (`INDEXNOW_KEY` optional). `docs/discoverability.md`. | code | `/robots.txt`, `/llms.txt`, `/feeds/google/ie.xml`; `/admin/discoverability` lists what's missing |
 | Let customers' AI assistants (Claude) shop the store | `src/shop.config.ts`: `discoverability.shoppingAgents` | `true` turns on the shopping MCP server at `/api/mcp/shop` (no sign-in; search, compare, availability, delivery, policies, and a cart link the customer opens to pay; age-restricted products and medicines can't be added). Limits in `src/lib/security/rate-limit.ts` (`shoppingMcp*`). `docs/mcp.md`, "For shoppers' AI assistants". | code | `/agents.md` lists it; `/admin/discoverability` shows On |
 | Turn a market on or off | `/admin/markets` | The switch per market. The UK also stays closed until `UK_VAT_REGISTERED` and `UK_VAT_NUMBER` are set (`src/lib/checkout/uk.ts`). | admin | Checkout in that market |
-| Sell alcohol, tobacco or vapes | `src/shop.config.ts`: `restricted` (`markets`, `ageGate`, `warnings`, `noDiscounts`); legal ages and minimum unit prices in `src/lib/markets.ts`; `RESTRICTED_PAYMENT_PROVIDER` and `AGE_VERIFICATION_PROVIDER` in the environment | Off everywhere by default. Switch a category on per market only once the owner confirms they are licensed there; Stripe won't take these orders, so they also need a restricted-goods provider or `offlinePayment`. Read `docs/restricted-products.md` with them first (it is not legal advice). Mark products with the `add-product` skill. | code and environment | `/admin/markets` (Age-restricted products); the age gate and a product page in that market; `pnpm launch:check` |
-| Sell non-prescription medicines | `src/shop.config.ts`: `medicines` (`markets`, `pharmacyOnlyReview`, `noDiscounts`, `commonLogo`); regulators per market in `src/lib/markets.ts`; `MEDICINE_INTERACTIONS_PROVIDER` in the environment | Off everywhere by default. Switch a category on per market only once the owner confirms they are registered with the medicines regulator there; pharmacy-only needs a pharmacist (an admin with the pharmacist role). In EU and Irish markets set `commonLogo.registerUrl` and the official logo image the regulator issued (never draw one). Read `docs/medicines.md` with them first (it is not medical or legal advice). Mark products with the `add-product` skill. | code and environment | a medicine's product page and the footer logo in that market; `/admin/pharmacy`; `pnpm launch:check` |
+| Sell alcohol, tobacco or vapes | `src/shop.config.ts`: `restricted` (`markets`, `ageGate`, `warnings`, `noDiscounts`); legal ages and minimum unit prices in `src/modules/age-restricted/markets.ts`; `RESTRICTED_PAYMENT_PROVIDER` and `AGE_VERIFICATION_PROVIDER` in the environment | Needs the age-restricted module (`src/modules/age-restricted`, on by default). Off everywhere by default. Switch a category on per market only once the owner confirms they are licensed there; Stripe won't take these orders, so they also need a restricted-goods provider or `offlinePayment`. Read `docs/restricted-products.md` with them first (it is not legal advice). Mark products with the `add-product` skill. | code and environment | `/admin/markets` (Age-restricted products); the age gate and a product page in that market; `pnpm launch:check` |
+| Sell non-prescription medicines | `src/shop.config.ts`: `medicines` (`markets`, `pharmacyOnlyReview`, `noDiscounts`, `commonLogo`); regulators per market in `src/modules/pharmacy/markets.ts`; `MEDICINE_INTERACTIONS_PROVIDER` in the environment | Needs the pharmacy module (`src/modules/pharmacy`, on by default). Off everywhere by default. Switch a category on per market only once the owner confirms they are registered with the medicines regulator there; pharmacy-only needs a pharmacist (an admin with the pharmacist role). In EU and Irish markets set `commonLogo.registerUrl` and the official logo image the regulator issued (never draw one). Read `docs/medicines.md` with them first (it is not medical or legal advice). Mark products with the `add-product` skill. | code and environment | a medicine's product page and the footer logo in that market; `/admin/pharmacy`; `pnpm launch:check` |
+| Never sell age-restricted goods or medicines: remove the feature | `src/modules/index.ts` and the module's folder (`src/modules/age-restricted`, `src/modules/pharmacy`) with its tests (`test/modules/<name>`) | Only when the owner says they will never sell these. Delete the folder, its tests and its line in `src/modules/index.ts`; nothing else changes (its tables stay, unused). A product still marked for it is no longer sold. See `docs/modules.md`. | code | `pnpm modules:check` before, `pnpm check` after |
 | Parcel size for labels | `src/shop.config.ts`: `parcel` | Used when a variant has no weight. | code | Buying a label in `/admin/fulfilment` |
 | Limits on product options | `src/shop.config.ts`: `variantLimits` | `maxValuesPerOption` (default 100) and `maxVariantsPerProduct` (default 250). At most 3 options per product is a database rule. Adding options and values to products: the `add-product` skill. | code | Generating variants in `/admin/catalogue` |
 | Most products on the home grid | `src/shop.config.ts`: `productGridLimit` | Default 500, in shop order. Only matters for a very large catalogue. | code | The home page |
@@ -3071,6 +3233,8 @@ We appreciate responsible disclosure. If you report a valid vulnerability, we ar
 
 ## Unreleased
 
+- Age-restricted goods and medicines are now **removable modules** (`docs/modules.md`): `src/modules/age-restricted` and `src/modules/pharmacy` hold all of their code, pages, admin screens and tests (`test/modules/<name>`), and core asks them through a small set of hooks in `src/lib/modules`, listed once in `src/modules/index.ts`. A shop that will never sell them can delete a module's folder and its line there; `pnpm modules:check` (`--test` to run the tests too) proves core still builds without each one. A product still marked for a removed module is never sold. Moved paths: `src/lib/restricted`, `src/lib/age-verification` and `src/lib/payments/restricted` are in `src/modules/age-restricted`; `src/lib/medicines`, `src/db/tables/medicines.ts` and the Pharmacy admin pages are in `src/modules/pharmacy`; legal ages, minimum unit prices and medicine regulators per market moved from `src/lib/markets.ts` into each module's `markets.ts`. The page an under-age visitor is sent to is now `/m/age-restricted`; `discoverability.googleFeed` in `src/shop.config.ts` is keyed by module (`restricted`, `medicines`, as before). The command-line scripts that load the modules (`db:seed`, `db:setup`, `product`, `admin`, `launch:check`, `llms`, `quickstart`) run with `tsx --conditions=react-server`. No migration.
+- Fixes from the review of the modules refactor. Dates of birth and health answers (and their copies in payments' checkout snapshots) are exported and erased by core (`src/lib/modules/personal-data.ts`), so they still are with a module removed; the `personalData` module hook is gone. A pending check whose module was removed can be decided by staff with `orders:update` (with a note, audited) under **Checks to decide by hand** on the order page. `pnpm launch:check` reports checks and payments a removed module left behind, and `docs/modules.md` has a "Before you remove a module" checklist. A subscription renewal of a product marked for a removed module makes no order. Module pages are looked up by own keys only, and the admin route checks the section's permission first. A module can no longer redefine a core (or another module's) permission, API scope or admin section: loading them throws. No migration.
 - Fixes from the review of these features. A cart whose bank debit is still confirming can't be paid offline or through the age-checked checkout, and the visitor gets a fresh cart meanwhile; a cart paid twice anyway still makes the second order, with a `duplicate_payment` exception to refund it. A slow payment that clears after the chosen day, or inside its notice, raises `due_date_passed`. A collection point's preparation time applies to every day and slot. Click and collect is taxed as a domestic sale in the point's country, left out of the OSS threshold, and a US collection order counts in the point's state (locations get a **State or region**). An oversold order on a backorder variant is flagged when it was priced as in stock. A refunded order still counts the units it sent towards limited runs and purchase limits. Every per-IP limit treats an IPv6 address by its /64. A cart link stops working on the first change after it's opened, and a cart the visitor already had is kept to switch back to. More of the shop's text is inside `merchant_provided` (and in the owner MCP's `get_product`). The Google feed strips characters XML can't hold from every value; the heavy feeds and `llms-full.txt` redirect unknown queries and are limited per IP. The IndexNow key is an HMAC of the auth secret, and `pnpm launch:check` warns about a malformed `INDEXNOW_KEY`. Migration `0025_review_fixes`.
 - A shopping MCP server for customers' AI assistants (`docs/mcp.md`, "For shoppers' AI assistants"), off unless `discoverability.shoppingAgents` is true in `src/shop.config.ts`. At `/api/mcp/shop` (Streamable HTTP, stateless, no sign-in, CORS open), separate from the owner's `/api/mcp`. Tools, all per market: `search_products` (words in the name, summary, description, details and questions; category, price range, availability; paged), `get_product`, `compare_products`, `check_availability` (yes or no and limits, never a stock count beyond the page's "Only N left"), `get_delivery_options` (methods, free-delivery threshold, collection points, earliest dates), `get_policies` and `create_cart`, which makes a new guest cart through `addLine` with every check and returns a checkout link (`/<market>/cart/open/<token>`, 24 hours, only a hash stored; it stops working once checkout details, a payment or a customer account are on the cart). Age-restricted products and medicines are refused by `create_cart` with the product's link. The shop's text comes back inside `merchant_provided`, marked as data. Limits per IP (an IPv6 address by its /64), carts per IP and carts in total. Listed in `/llms.txt`, `/agents.md` and the Search and AI page while on; the public API's `/policies` adds each page's description. Migration `0024_assistant_cart_links`.
 - Easy to find for search engines and AI assistants (`docs/discoverability.md`), from live data and per market. The shop serves its own `/llms.txt`, `/llms-full.txt` (products in full with details, allergens, questions and returns rules, and the policy text) and `/agents.md` (what agents may do; purchases are completed by a person). Product pages get a ProductGroup with an offer per variant (pre-order and backorder, GTIN, brand, details, return policy and delivery per market), the home page Organization and WebSite, product and policy pages a BreadcrumbList with a visible breadcrumb; all JSON-LD is escaped. Canonical and `hreflang` (with `x-default`) only for the markets a product is sold in; the sitemap covers every market with alternates and real `lastmod`. Google Merchant Center feeds per market (`/feeds/google/<market>.xml`, one item per variant, sale dates, shipping, product details; age-restricted products and medicines left out unless allowed) and `/feeds/products.json`. A read-only public API, version 1 (`/api/public/products`, `/products/<slug>`, `/policies`; CORS for GET, 60 a minute per IP). Crawler settings (`discoverability` in `src/shop.config.ts`: search engines, and AI crawlers allow, search-only or block) shape `robots.txt`. Optional IndexNow through a new `indexnow` job, off by default. An admin Search and AI page (`/admin/discoverability`) and the MCP tool `discoverability_report`. The template's developer docs index moved from `public/llms.txt` to `llms.txt` at the repository root, since `/llms.txt` now describes the shop. Migration `0023_discoverability`.

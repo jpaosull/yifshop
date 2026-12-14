@@ -10,16 +10,18 @@ import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { carts, type PostalAddress, payments, type StoreDb, type StoreExecutor } from "@/db";
 import { type CartRow, saveCheckoutDetails } from "@/lib/cart/cart";
-import { type GiftChoice, giftBlockedReason, giftMessageSchema } from "@/lib/gifts/rules";
+import { giftBlockedReason } from "@/lib/gifts/blocked";
+import { type GiftChoice, giftMessageSchema } from "@/lib/gifts/rules";
 import { getGiftSettings } from "@/lib/gifts/settings";
-import { getInteractionProvider } from "@/lib/medicines/interactions/registry";
-import { runInteractionCheck } from "@/lib/medicines/interactions/run";
-import type { InteractionProvider } from "@/lib/medicines/interactions/types";
-import { checkHealthAnswers } from "@/lib/medicines/questions";
+import type {
+  CheckoutArgsExtensions,
+  CheckoutSnapshotExtensions,
+  ModuleDeps,
+} from "@/lib/modules/extensions";
+import { firstAnswer, shopModules } from "@/lib/modules/registry";
+import type { ModuleCheckoutError } from "@/lib/modules/types";
 import type { PaymentGateway } from "@/lib/payments/gateway";
 import { PaymentGatewayError } from "@/lib/payments/gateway";
-import { shopToday } from "@/lib/restricted/age";
-import { type AgeAnswer, checkAgeAnswer, declarationText } from "@/lib/restricted/checkout";
 import { checkDueChoice } from "@/lib/scheduling/data";
 import { sha256Hex } from "@/lib/security/tokens";
 import { ensureStripeCustomer } from "@/lib/subscriptions/core";
@@ -29,14 +31,7 @@ import { type CheckoutDetails, toPostalAddress } from "./details";
 import { DISCOUNT_MESSAGES } from "./discounts";
 import type { FulfilmentChoice } from "./fulfilment-choice";
 import { type LineProblem, priceCart } from "./pricing";
-import {
-  hasMedicine,
-  hasRestricted,
-  hasSubscription,
-  orderMinimumAge,
-  type Quote,
-  quoteSchema,
-} from "./quote";
+import { hasSubscription, type Quote, quoteSchema } from "./quote";
 
 export const SIGN_IN_TO_SUBSCRIBE_MESSAGE =
   "Please sign in to subscribe: subscriptions are managed from your account, and your email needs to be confirmed";
@@ -44,8 +39,12 @@ export const SIGN_IN_TO_SUBSCRIBE_MESSAGE =
 import { EXPRESS_AMOUNT_CHANGED_MESSAGE, expressBlockedReason } from "./express-rules";
 import { UK_OVER_LIMIT_MESSAGE, ukConsignmentAllowed } from "./uk";
 
-/** What is stored on payments.quote: the priced cart plus who and where. */
-export const snapshotSchema = z.object({
+/**
+ * What is stored on payments.quote: the priced cart plus who and where. Modules keep their own top-level
+ * fields in it too (CheckoutSnapshotExtensions: a date of birth, health answers), kept as they are when read
+ * back and read only by the module.
+ */
+const snapshotBase = z.object({
   version: z.literal(1),
   cartId: z.string(),
   customerId: z.string().nullable(),
@@ -63,33 +62,6 @@ export const snapshotSchema = z.object({
   quote: quoteSchema,
   /** Ticked the newsletter box at checkout. Recorded as consent only when the order is made. */
   newsletter: z.boolean().optional(),
-  /**
-   * Age-restricted items (src/lib/restricted): the date of birth given, when the declaration was ticked and
-   * its wording, and the minimum age it was checked against. Absent when nothing in the order has an age.
-   * The date of birth is removed once the order holds it, and by erasure (src/lib/restricted/erase.ts).
-   */
-  age: z
-    .object({
-      birthDate: z
-        .string()
-        .regex(/^\d{4}-\d{2}-\d{2}$/)
-        .optional(),
-      declaredAt: z.string(),
-      declaration: z.string(),
-      minimumAge: z.number().int().min(1).max(99),
-    })
-    .optional(),
-  /**
-   * Medicines (src/lib/medicines): the health answers per product id (special-category data, copied to the
-   * order lines and erased with the account) and why a pharmacist must review the order (no answers in
-   * these reasons). Absent when nothing in the order is a medicine.
-   */
-  medicine: z
-    .object({
-      answers: z.record(z.string(), z.record(z.string(), z.string())),
-      review: z.array(z.string()),
-    })
-    .optional(),
   /**
    * How the order reaches the customer and when (src/lib/collection, src/lib/scheduling). Absent: delivered,
    * no date (every snapshot made before these existed). A collection order's shippingAddress holds only the
@@ -114,7 +86,16 @@ export const snapshotSchema = z.object({
    */
   gift: z.object({ message: z.string(), wrap: z.boolean(), receipt: z.boolean() }).optional(),
 });
-export type CheckoutSnapshot = z.infer<typeof snapshotSchema>;
+export const snapshotSchema = snapshotBase.loose();
+export type CheckoutSnapshot = Omit<z.infer<typeof snapshotBase>, "quote"> & {
+  quote: Quote;
+} & CheckoutSnapshotExtensions;
+
+/** Read a stored snapshot back (payments.quote), or null when it isn't one. */
+export function parseSnapshot(raw: unknown): CheckoutSnapshot | null {
+  const r = snapshotSchema.safeParse(raw);
+  return r.success ? (r.data as unknown as CheckoutSnapshot) : null;
+}
 
 export type StartPaymentResult =
   | {
@@ -136,7 +117,6 @@ export type StartPaymentResult =
         | "uk_over_limit"
         | "sign_in_to_subscribe"
         | "subscription_card_only"
-        | "restricted_payment"
         | "collection"
         | "processing"
         | "express_unavailable"
@@ -145,8 +125,8 @@ export type StartPaymentResult =
     }
   | { ok: false; error: "gift"; message: string; fieldErrors: Record<string, string[]> }
   | { ok: false; error: "due_date"; message: string; fieldErrors: Record<string, string[]> }
-  | { ok: false; error: "age"; message: string; fieldErrors: Record<string, string[]> }
-  | { ok: false; error: "health"; message: string; fieldErrors: Record<string, string[]> }
+  /** A module refused (its own code: a step's field errors, or a card it won't let the order be paid with). */
+  | ModuleCheckoutError
   | { ok: false; error: "lines"; message: string; problems: LineProblem[] }
   | { ok: false; error: "discount"; message: string }
   | { ok: false; error: "shipping_method"; message: string };
@@ -164,23 +144,17 @@ export async function prepareCheckout(
   deps: {
     db: StoreDb;
     now?: Date;
-    /** The drug-interaction provider; left out: the configured one (src/lib/medicines/interactions). */
-    interactions?: InteractionProvider | null;
-  },
+  } & ModuleDeps,
   args: {
     cart: CartRow;
     details: CheckoutDetails;
     /** The signed-in customer, if any (from the session). Needed to subscribe. */
     customer?: { id: string; emailVerified: boolean } | null;
-    /** The restricted-items step: date of birth and declaration. Needed when anything has an age. */
-    age?: AgeAnswer | null;
-    /** Medicines: the health-question fields posted (healthFieldsFromForm). Needed for their questions. */
-    health?: Record<string, string> | null;
     /** Delivery or collection (and where), and the date and slot chosen. Left out: delivery, no date. */
     fulfilment?: FulfilmentChoice | null;
     /** Gift options (giftChoiceFromForm). Left out: not a gift. */
     gift?: GiftChoice | null;
-  },
+  } & CheckoutArgsExtensions,
 ): Promise<{ ok: true; snapshot: CheckoutSnapshot; quote: Quote } | PrepareError> {
   const { db } = deps;
   const { cart, details } = args;
@@ -289,10 +263,10 @@ export async function prepareCheckout(
   if (!due.ok) {
     return { ok: false, error: "due_date", message: due.message, fieldErrors: { dueDate: [due.message] } };
   }
-  // Gift options: only where the market offers them, never with age-restricted items or medicines, and the
+  // Gift options: only where the market offers them, never with a line a module keeps from gifts, and the
   // message checked again here whatever the form did (length, characters, the abuse filter).
   if (gift) {
-    const blocked = giftBlockedReason(quote.lines);
+    const blocked = giftBlockedReason(quote.lines, quote.market);
     const settings = await getGiftSettings(db, quote.market);
     const message = giftMessageSchema.safeParse(gift.message);
     const problem = blocked
@@ -315,67 +289,22 @@ export async function prepareCheckout(
     return { ok: false, error: "uk_over_limit", message: UK_OVER_LIMIT_MESSAGE };
   }
 
-  // Age-restricted items: a date of birth old enough for the oldest limit in the order, and the declaration.
-  let age: CheckoutSnapshot["age"];
-  const minimumAge = orderMinimumAge(quote);
-  if (minimumAge !== null) {
-    const now = deps.now ?? new Date();
-    const checked = checkAgeAnswer(args.age, minimumAge, shopToday(now));
-    if (!checked.ok) {
-      return { ok: false, error: "age", message: checked.message, fieldErrors: checked.fieldErrors };
-    }
-    age = {
-      birthDate: checked.birthDate,
-      declaredAt: now.toISOString(),
-      declaration: declarationText(minimumAge),
-      minimumAge,
-    };
-  }
-
-  // Medicines: the health questions (a blocking answer stops here, a warning must be ticked as read), then a
-  // drug-interaction database if one is configured. Anything that asks for a pharmacist puts the order on
-  // hold for one (orders.checks pharmacist_review); the reasons never include the answers themselves.
-  let medicine: CheckoutSnapshot["medicine"];
-  if (hasMedicine(quote)) {
-    const medLines = quote.lines.filter((l) => l.medicine);
-    const byProduct = new Map(medLines.map((l) => [l.productId, l]));
-    const health = checkHealthAnswers(
-      [...byProduct.values()].map((l) => ({
-        productId: l.productId,
-        title: l.title,
-        questions: l.medicine?.questions ?? [],
-      })),
-      args.health ?? {},
-    );
-    if (!health.ok) {
-      return { ok: false, error: "health", message: health.message, fieldErrors: health.fieldErrors };
-    }
-    const inter = await runInteractionCheck(
-      deps.interactions === undefined ? getInteractionProvider() : deps.interactions,
-      [...byProduct.values()].map((l) => ({
-        productId: l.productId,
-        title: l.title,
-        ingredients: (l.medicine?.ingredients ?? []).map((i) => ({
-          name: i.name,
-          strength: i.strength,
-          unit: i.unit,
-        })),
-      })),
-    );
-    if (inter.blocks.size > 0) {
-      const problems: LineProblem[] = medLines
-        .filter((l) => inter.blocks.has(l.productId))
-        .map((l) => ({ lineId: l.id, reason: "medicine_rules", message: inter.blocks.get(l.productId) }));
-      return { ok: false, error: "lines", message: problems[0]?.message ?? "", problems };
-    }
-    medicine = {
-      answers: health.answers,
-      review: [
-        ...priced.medicineReview,
-        ...health.review.map((id) => `Health answers to review: ${byProduct.get(id)?.title ?? id}`),
-        ...inter.review,
-      ],
-    };
+  // The modules' own steps (src/modules): a date of birth for age-restricted items, the health questions
+  // of medicines. Each checks what was posted, on the server, and says what the snapshot keeps.
+  let moduleSnapshot: Partial<CheckoutSnapshot> = {};
+  const { db: _db, now: _now, ...moduleDeps } = deps;
+  for (const m of shopModules()) {
+    if (!m.checkout?.prepare) continue;
+    const step = await m.checkout.prepare({
+      db,
+      now: deps.now ?? new Date(),
+      quote,
+      priced,
+      args,
+      deps: moduleDeps,
+    });
+    if (!step.ok) return step;
+    moduleSnapshot = { ...moduleSnapshot, ...step.snapshot };
   }
 
   // Subscriptions are managed (and renewed) from an account: the buyer must be signed in with a verified
@@ -403,8 +332,7 @@ export async function prepareCheckout(
     shippingAddress: shippingAddress as CheckoutSnapshot["shippingAddress"],
     quote,
     newsletter: details.newsletter,
-    ...(age ? { age } : {}),
-    ...(medicine ? { medicine } : {}),
+    ...moduleSnapshot,
     ...(gift
       ? {
           gift: {
@@ -449,18 +377,12 @@ export async function hasProcessingPayment(db: StoreExecutor, cartId: string): P
   return row !== undefined;
 }
 
-/** Why a cart with restricted items is refused on the card (Stripe) path. */
-export const RESTRICTED_CARD_MESSAGE =
-  "Some items in your cart can't be paid for by card here. Please choose another way to pay";
-
 export async function startPayment(
-  deps: { db: StoreDb; gateway: PaymentGateway; now?: Date },
+  deps: { db: StoreDb; gateway: PaymentGateway; now?: Date } & ModuleDeps,
   args: {
     cart: CartRow;
     details: CheckoutDetails;
     customer?: { id: string; emailVerified: boolean } | null;
-    age?: AgeAnswer | null;
-    health?: Record<string, string> | null;
     fulfilment?: FulfilmentChoice | null;
     gift?: GiftChoice | null;
     /**
@@ -468,7 +390,7 @@ export async function startPayment(
      * wallet showed the customer. Refused when the server's total differs, or the cart can't be paid this way.
      */
     express?: { shownTotalMinor: number } | null;
-  },
+  } & CheckoutArgsExtensions,
 ): Promise<StartPaymentResult> {
   const { db, gateway } = deps;
   const { cart } = args;
@@ -480,10 +402,12 @@ export async function startPayment(
   const prepared = await prepareCheckout(deps, args);
   if (!prepared.ok) return prepared;
   const { snapshot, quote } = prepared;
-  // Alcohol, tobacco and nicotine never go to Stripe: the whole order is paid with the restricted-goods
-  // provider (src/lib/payments/restricted) or offline.
-  if (hasRestricted(quote)) {
-    return { ok: false, error: "restricted_payment", message: RESTRICTED_CARD_MESSAGE };
+  // A module may keep an order off the card (Stripe): age-restricted goods are paid with their own provider
+  // (the checkout offers it instead) or offline.
+  const offCard = firstAnswer((m) => m.checkout?.cardRefusal?.(quote));
+  if (offCard) {
+    const message = offCard.message ?? "Please choose another way to pay";
+    return { ok: false, error: offCard.code, message } as ModuleCheckoutError;
   }
   if (args.express) {
     const blocked = expressBlockedReason(quote);

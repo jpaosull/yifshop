@@ -36,8 +36,8 @@ import { marketsWhereOrderable, productWaitlistCounts } from "@/lib/checkout/wai
 import { setAvailable, stopTracking } from "@/lib/inventory";
 import { DEFAULT_MARKET, MARKET_KEYS, MARKETS, type MarketKey } from "@/lib/markets";
 import { holdMediaInUse } from "@/lib/media/in-use";
+import { checkModulePrices } from "@/lib/modules/catalogue";
 import { divRound } from "@/lib/money";
-import { assertAlcoholPricesAllowed } from "@/lib/restricted/admin";
 import { AVAILABILITIES, MAX_EXPECTED_LENGTH } from "./availability";
 import {
   checkOptionRules,
@@ -299,9 +299,9 @@ export async function updateProduct({
       updatedAt: new Date(),
     })
     .where(eq(products.id, id));
-  // Going live (or staying live) as alcohol needs every variant's volume and strength where a minimum price
-  // applies, and prices at or above it (src/lib/restricted/admin.ts).
-  if (fields.status === "live") await assertAlcoholPricesAllowed(tx, { productId: id });
+  // Going live (or staying live): a module may refuse the prices (alcohol needs every variant's volume and
+  // strength where a minimum price applies, and prices at or above it).
+  if (fields.status === "live") await checkModulePrices(tx, { productId: id });
   const pick = (p: typeof before | typeof fields) => ({
     title: p.title,
     summary: p.summary,
@@ -804,8 +804,8 @@ export async function setVariantPrices({
         });
     }
   }
-  // Minimum unit pricing for alcohol (src/lib/restricted/admin.ts): refused, and rolled back, if too low.
-  await assertAlcoholPricesAllowed(tx, { variantIds: [input.variantId] });
+  // A module's rules on prices (alcohol's minimum unit price): refused, and rolled back, if they fail.
+  await checkModulePrices(tx, { variantIds: [input.variantId] });
   await recordPriceHistory(tx, changed, admin, now);
   return { target: { type: "variant_prices", id: input.variantId }, before, after, result: undefined };
 }
@@ -921,7 +921,7 @@ export async function putProductOnSale({
       `Nothing to put on sale: give the variants a price in ${MARKETS_BY_KEY[input.market].name} first`,
     );
   }
-  await assertAlcoholPricesAllowed(tx, { productId: input.productId });
+  await checkModulePrices(tx, { productId: input.productId });
   await recordPriceHistory(tx, changed, admin, now);
   return {
     target: { type: "product", id: input.productId },

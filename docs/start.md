@@ -69,7 +69,7 @@ pnpm check
 pnpm dev
 ```
 
-`pnpm check` runs types, lint and the tests. Then open http://localhost:3000 for the shop, and sign in to the admin with `pnpm yifshop admin dev-login --email <their email>` (this works on the local database only).
+`pnpm check` runs types, lint and the tests. Then open http://localhost:3000 for the shop, and sign in to the admin by opening the link that `pnpm yifshop admin dev-login --email <their email>` prints (this works on the local database only).
 
 ## 6. Tell the user where things stand
 

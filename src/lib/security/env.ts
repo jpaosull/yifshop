@@ -117,22 +117,11 @@ export const env = {
   /** The label provider's API key (a test key locally). */
   shippingLabelApiKey: () => optional("SHIPPING_LABEL_API_KEY"),
   /**
-   * The second payment provider for carts with alcohol, tobacco or nicotine products, which never go to
-   * Stripe (src/lib/payments/restricted): "none" (default: no online payment for them), "fake" (tests and
-   * local trials; refused in production), or a real adapter's name once one is added.
+   * Which provider a module uses for something (src/modules): the setting named `name` (e.g.
+   * RESTRICTED_PAYMENT_PROVIDER, AGE_VERIFICATION_PROVIDER, MEDICINE_INTERACTIONS_PROVIDER), lower-cased.
+   * Default "none". Each module documents its own settings; the value is only a provider's name.
    */
-  restrictedPaymentProvider: () => (optional("RESTRICTED_PAYMENT_PROVIDER") ?? "none").trim().toLowerCase(),
-  /**
-   * Age verification for orders with restricted items (src/lib/age-verification): "none" (default: orders go
-   * ahead on the checkout date of birth and declaration), "fake" (refused in production), or a real adapter.
-   */
-  ageVerificationProvider: () => (optional("AGE_VERIFICATION_PROVIDER") ?? "none").trim().toLowerCase(),
-  /**
-   * A drug-interaction database for medicine orders (src/lib/medicines/interactions): "none" (default: only
-   * the shop's own ingredient and clash rules), "fake" (tests only; refused in production), or an adapter.
-   */
-  medicineInteractionsProvider: () =>
-    (optional("MEDICINE_INTERACTIONS_PROVIDER") ?? "none").trim().toLowerCase(),
+  providerChoice: (name: `${Uppercase<string>}_PROVIDER`) => (optional(name) ?? "none").trim().toLowerCase(),
   /**
    * Address lookup at checkout (src/lib/address-lookup): "none" (off), "google" (Places API (New), needs
    * GOOGLE_PLACES_API_KEY), or "fake" (made-up addresses; refused in production). Unset: "google" when the
