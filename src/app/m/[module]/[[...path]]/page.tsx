@@ -5,6 +5,9 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { shopModules } from "@/lib/modules/registry";
 
+// Per request, like the market sections (a module page may read the request).
+export const instant = false;
+
 async function find(params: Promise<{ module: string; path?: string[] }>) {
   const { module: id, path = [] } = await params;
   const m = shopModules().find((x) => x.id === id);
