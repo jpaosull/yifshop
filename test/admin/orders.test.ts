@@ -37,8 +37,12 @@ import { ORDER_STATUS_LABELS, ORDER_STATUSES } from "@/lib/orders/status";
 import { type PaymentGateway, PaymentGatewayError } from "@/lib/payments/gateway";
 import { handleStripeEvent } from "@/lib/payments/webhook";
 import { alnum, fakeGateway } from "../checkout/helpers";
+import { withChangeWindow } from "../support/change-window";
 import { makeOrder, uid } from "../support/db";
 import { auditRows, db, newAdmin, run } from "./helpers";
+
+// Some tests here use the hold (the customer's change window), which is off by default.
+withChangeWindow(db, 30);
 
 /** What makeOrder's order comes to (support/db.ts): the payment is for the same amount. */
 const PAID = 2895;

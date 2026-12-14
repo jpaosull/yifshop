@@ -92,6 +92,11 @@ export async function lockOrder(tx: StoreTx, orderId: string): Promise<LockedOrd
 }
 
 function requireShippable(o: LockedOrder) {
+  if (o.status === "held") {
+    throw new FulfilmentError(
+      "This order is still in the customer's change window. Start preparing it now from the order page, or wait until the window ends.",
+    );
+  }
   if (!SHIPPABLE.includes(o.status)) {
     throw new FulfilmentError(
       `An order that is "${ORDER_STATUS_LABELS[o.status]}" can't be sent. Only orders being prepared or partly sent can.`,

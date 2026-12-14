@@ -25,10 +25,13 @@ import { PaymentGatewayError } from "@/lib/payments/gateway";
 import { handleStripeEvent } from "@/lib/payments/webhook";
 import { processWebhookOnce } from "@/lib/security/webhooks";
 import { shop } from "@/shop.config";
+import { withChangeWindow } from "../support/change-window";
 import { testDb } from "../support/db";
 import { ADDRESS, alnum, fakeGateway, intentEvent, makeCart, makeProduct, TEST_FIELDS } from "./helpers";
 
 const db = testDb();
+// The hold and guest self-service need the change window on (it is off by default).
+withChangeWindow(db, 30);
 const GUEST_SECRET = "test-guest-secret-0123456789abcdef";
 const CODE: Record<MarketKey, string> = { IE: "ie", GB: "uk", US: "us", EU: "eu" };
 

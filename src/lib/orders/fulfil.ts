@@ -1,7 +1,6 @@
 // Create the order for a succeeded payment, then send the confirmation email (once, by whichever caller
 // actually created the order). An email failure never undoes the order; it is queued as an exception.
 
-import { HOLD_MINUTES } from "@/lib/checkout/config";
 import { hasSubscription } from "@/lib/checkout/quote";
 import { ukVatNumber } from "@/lib/checkout/uk";
 import { collectionPointDetails } from "@/lib/collection/points";
@@ -11,6 +10,7 @@ import { shopModules } from "@/lib/modules/registry";
 import type { IntentInfo } from "@/lib/payments/gateway";
 import { startOrderSubscriptions } from "@/lib/subscriptions/core";
 import { raiseNexusAlerts } from "@/lib/tax/us-nexus";
+import { getChangeWindowMinutes } from "./change-window";
 import { createOrderFromPayment, type FulfilDeps, type FulfilOutcome } from "./create-from-payment";
 
 export type NotifyDeps = FulfilDeps;
@@ -29,6 +29,8 @@ export async function fulfilPayment(
   if (result.outcome !== "created") return result;
   const pointId = result.snapshot.fulfilment?.locationId;
   const collectionPoint = pointId ? await collectionPointDetails(deps.db, pointId) : null;
+  // The change window, if the owner has it on (0: the email promises none).
+  const holdMinutes = await getChangeWindowMinutes(deps.db);
   await sendOrderEmail(
     deps.db,
     { orderId: result.orderId, number: result.number, kind: "order_confirmation" },
@@ -37,7 +39,7 @@ export async function fulfilPayment(
         number: result.number,
         snapshot: result.snapshot,
         link: orderLink(result.snapshot.quote.market, result.number, result.guestToken, deps.baseUrl),
-        holdMinutes: HOLD_MINUTES,
+        holdMinutes,
         sellerVatNumber: result.snapshot.quote.market === "GB" ? ukVatNumber() : null,
         collectionPoint,
       }),

@@ -48,6 +48,25 @@ are unchanged. An order is `shipped` when every line is fulfilled or cancelled. 
 when the whole order is delivered and starts the return window (`shop.returnWindowDays`, 30 by default).
 Status only changes through `moveOrder` (`src/lib/orders/status.ts`) as before.
 
+### The customer's change window
+
+The owner can give customers a few minutes after paying to fix their delivery details or cancel the order
+themselves (Settings, **Orders** in the admin: Off, 15, 30 or 60 minutes; permission `settings:write`, owner
+only, audited as `settings.change_window`). It is **off by default**: a paid order goes from `paid` straight to
+`processing` (after any checks, such as an age check, in `awaiting_checks`). The value is stored in the
+`shop_settings` table (one row per setting, `src/lib/settings/store.ts`) and read through
+`getChangeWindowMinutes` (`src/lib/orders/change-window.ts`); `holdMinutes` in `src/shop.config.ts` is the
+default while nothing is saved (0 in the template).
+
+While it is on, `startFulfilment` moves a paid order `paid -> held` with `hold_until`, and the `orders` job (or
+opening the orders screens) moves it on to `processing` when the window ends (`releaseDueOrders`). A held order
+("Confirmed") can't be sent: its admin page says until when the customer can change it, the shipment forms
+say why they are waiting, and **Start preparing now** (`order.start_preparing`, `orders:update`) moves it
+`held -> processing` at once. Orders staff mark as paid from a draft and subscription renewals never wait in
+the window (`startFulfilment(..., { hold: false })`). Changing the setting leaves orders already held as they
+are. The product page, cart, checkout, confirmation page and email, the returns policy and the public API's
+`changeOrderMinutes` all follow the setting, so nothing promises a window the shop doesn't give.
+
 ## Inventory core API (`@/lib/inventory`)
 
 All functions take an open transaction (`tx`) and an `AuditActor`; they lock variant rows first (in id

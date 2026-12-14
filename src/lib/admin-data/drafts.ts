@@ -60,7 +60,7 @@ import { answersFromForm } from "@/lib/cart/personalisation";
 import { getEffectivePrices, lineTitle } from "@/lib/catalog";
 import { displayMinor } from "@/lib/catalog/pricing";
 import { variantSellable } from "@/lib/catalog/sellable";
-import { CART_TTL_DAYS, HOLD_MINUTES } from "@/lib/checkout/config";
+import { CART_TTL_DAYS } from "@/lib/checkout/config";
 import { type CheckoutDetails, detailsSchemaFor } from "@/lib/checkout/details";
 import { DISCOUNT_MESSAGES, findDiscountByCode, normaliseCode } from "@/lib/checkout/discounts";
 import type { FulfilmentChoice } from "@/lib/checkout/fulfilment-choice";
@@ -82,6 +82,7 @@ import { type GiftChoice, giftMessageSchema } from "@/lib/gifts/rules";
 import { type Market, type MarketKey, marketForKey, marketPath, SHOP_MARKET_KEYS } from "@/lib/markets";
 import { productExcluded } from "@/lib/modules/exclusions";
 import { issueGuestAccessToken } from "@/lib/orders/access";
+import { STAFF_PAID_KEY_PREFIX } from "@/lib/orders/change-window";
 import { insertOrderFromSnapshot, startFulfilment } from "@/lib/orders/create-from-payment";
 import { OFFLINE_PROVIDER } from "@/lib/orders/offline";
 import type { PaymentGateway } from "@/lib/payments/gateway";
@@ -1194,7 +1195,7 @@ export async function markDraftPaid({
     .values({
       cartId: cart.id,
       provider: OFFLINE_PROVIDER,
-      idempotencyKey: `staff-paid:${cart.id}`,
+      idempotencyKey: `${STAFF_PAID_KEY_PREFIX}${cart.id}`,
       amountMinor: snap.quote.totalMinor,
       currency: snap.quote.currency,
       status: "succeeded",
@@ -1210,7 +1211,11 @@ export async function markDraftPaid({
     reason: `Paid outside the shop: ${how}. Recorded by staff from a draft order`,
     now,
   });
-  await startFulfilment(tx, orderId, actor, now);
+  // Staff took the order and its details themselves: it never waits in the customer's change window.
+  await startFulfilment(tx, orderId, actor, now, {
+    hold: false,
+    reason: "Marked as paid by staff: ready to prepare",
+  });
   const { token } = await issueGuestAccessToken(tx, orderId, { now });
   return {
     target: { type: "order", id: orderId },
@@ -1259,7 +1264,8 @@ export async function afterDraftPaid(
           number: paid.number,
           snapshot: snap,
           link: orderLink(snap.quote.market, paid.number, paid.guestToken, opts.baseUrl),
-          holdMinutes: HOLD_MINUTES,
+          // Never held (startFulfilment with hold: false), so no window to promise.
+          holdMinutes: 0,
           sellerVatNumber: snap.quote.market === "GB" ? ukVatNumber() : null,
           collectionPoint,
         }),

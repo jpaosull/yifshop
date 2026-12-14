@@ -10,6 +10,7 @@ import { checkoutAvailability } from "@/lib/checkout/config";
 import { listShippingOptions } from "@/lib/checkout/pricing";
 import { listCollectionPoints } from "@/lib/collection/points";
 import { DEFAULT_MARKET, getMarket, MARKET_CODES, type Market, marketPath } from "@/lib/markets";
+import { getChangeWindowMinutes } from "@/lib/orders/change-window";
 import { shop } from "@/shop.config";
 import { apiJson } from "./http";
 import { PUBLIC_API_VERSION } from "./llms";
@@ -120,11 +121,12 @@ export async function policiesApi(db: StoreExecutor, url: URL, origin: string): 
  * API's /policies answers and the shopping MCP server's get_policies and get_delivery_options read.
  */
 export async function shopPolicies(db: StoreExecutor, m: Market, origin: string) {
-  const [avail, delivery, collection, texts] = await Promise.all([
+  const [avail, delivery, collection, texts, changeOrderMinutes] = await Promise.all([
     checkoutAvailability(db, m.code),
     listShippingOptions(db, m.key, m.currency),
     listCollectionPoints(db, m),
     policyTexts(m, origin),
+    getChangeWindowMinutes(db),
   ]);
   return {
     market: { ...marketInfo(m), takingOrders: avail.open, deliversTo: [...m.shipTo] },
@@ -138,7 +140,7 @@ export async function shopPolicies(db: StoreExecutor, m: Market, origin: string)
     returns: {
       // At least the 14 days consumer law gives in Ireland, the EU and the UK; the shop's own figure in the US.
       windowDays: m.code === "us" ? shop.returnWindowDays : Math.max(14, shop.returnWindowDays),
-      changeOrderMinutes: shop.holdMinutes,
+      changeOrderMinutes,
       url: `${origin}${marketPath(m.code, "/legal/returns")}`,
     },
     delivery: delivery.map((o) => ({

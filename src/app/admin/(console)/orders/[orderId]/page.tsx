@@ -47,6 +47,7 @@ import {
   requestReplacementAction,
   resumeOrderAction,
   retryRefundAction,
+  startPreparingAction,
 } from "../actions";
 import { CollectionCard } from "./collection-card";
 import { CancelRemainingCard, ShipmentsCard, ToSendCard } from "./fulfilment-card";
@@ -101,6 +102,15 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[or
   const fulfilment = await orderFulfilment(db, order.id);
   const labels = await orderLabelPanel(db, getLabelProvider(), fulfilment.shipments, { quote: canUpdate });
   const showToSend = !["awaiting_payment", "cancelled", "refunded"].includes(status);
+  // In the customer's change window: nothing can be sent until it ends or staff start preparing it.
+  const held = status === "held";
+  const notYet = held
+    ? "In the customer's change window. Start preparing it now, or wait until the window ends."
+    : status === "awaiting_checks"
+      ? "Waiting for its checks to pass."
+      : status === "paid"
+        ? "Not ready to prepare yet."
+        : null;
   const showMoreActions =
     canUpdate && (allowed.cancel || allowed.resume || allowed.markException || allowed.replacement);
   const showRefund = canUpdate && canRefund && allowed.refund && refundable.length > 0;
@@ -122,7 +132,9 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[or
       subtitle={
         <>
           Placed {dateTime(order.placedAt)} ({order.market})
-          {order.holdUntil && status === "held" ? <> &middot; hold ends {dateTime(order.holdUntil)}</> : null}
+          {order.holdUntil && status === "held" ? (
+            <> &middot; change window ends {dateTime(order.holdUntil)}</>
+          ) : null}
         </>
       }
     >
@@ -187,8 +199,10 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[or
               <Section title="Ship to">
                 {address.length > 0 ? (
                   <address className="flex flex-col text-sm not-italic">
-                    {address.map((line) => (
-                      <span key={line}>{line}</span>
+                    {address.map((line, i) => (
+                      // The same text can appear twice (a city and a county both "Dublin").
+                      // biome-ignore lint/suspicious/noArrayIndexKey: address lines have a fixed order
+                      <span key={`${i}-${line}`}>{line}</span>
                     ))}
                   </address>
                 ) : (
@@ -411,6 +425,28 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[or
           </Section>
         ) : null}
 
+        {held ? (
+          <Section title="Customer's change window">
+            <div className="flex flex-col gap-3 text-sm">
+              <p>
+                {order.holdUntil
+                  ? `Until ${dateTime(order.holdUntil)} the customer can fix their details or cancel this order from their order page.`
+                  : "The customer can still fix their details or cancel this order from their order page."}{" "}
+                It moves to being prepared by itself when the window ends; it can&rsquo;t be sent before then.
+              </p>
+              {canUpdate ? (
+                <ActionForm
+                  action={startPreparingAction}
+                  submit="Start preparing now"
+                  confirm="End the customer's change window now? They won't be able to change or cancel the order themselves."
+                >
+                  {hidden}
+                </ActionForm>
+              ) : null}
+            </div>
+          </Section>
+        ) : null}
+
         {collecting ? (
           <CollectionCard
             orderId={order.id}
@@ -421,9 +457,16 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[or
             unsent={showToSend ? fulfilment.lines.reduce((n, l) => n + l.unsent, 0) : 0}
             canReady={canUpdate && allowed.ship}
             canCollect={canUpdate && allowed.deliver}
+            notYet={canUpdate ? notYet : null}
           />
         ) : showToSend ? (
-          <ToSendCard orderId={order.id} data={fulfilment} canUpdate={canUpdate} canShip={allowed.ship} />
+          <ToSendCard
+            orderId={order.id}
+            data={fulfilment}
+            canUpdate={canUpdate}
+            canShip={allowed.ship}
+            notYet={canUpdate ? notYet : null}
+          />
         ) : null}
 
         <ShipmentsCard orderId={order.id} data={fulfilment} canUpdate={canUpdate} labels={labels} />

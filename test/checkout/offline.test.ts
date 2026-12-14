@@ -10,7 +10,7 @@ import { UserError } from "@/lib/admin-data/form";
 import { markPaymentReceived, orderActionsFor, paymentReceivedSpec } from "@/lib/admin-data/orders";
 import type { OutboundEmail } from "@/lib/auth/email";
 import { addLine, type CartRow } from "@/lib/cart/cart";
-import { HOLD_MINUTES } from "@/lib/checkout/config";
+
 import { checkoutDetailsSchema } from "@/lib/checkout/details";
 import { startPayment } from "@/lib/checkout/start-payment";
 import { getMarket } from "@/lib/markets";
@@ -19,6 +19,7 @@ import { getSelfServiceOrder } from "@/lib/orders/self-service";
 import { canTransition } from "@/lib/orders/status";
 import { shop } from "@/shop.config";
 import { auditRows, newAdmin, run } from "../admin/helpers";
+import { withChangeWindow } from "../support/change-window";
 import { makeOrder, testDb } from "../support/db";
 import { ADDRESS, fakeGateway, makeCart, makeProduct } from "./helpers";
 
@@ -155,6 +156,8 @@ describe("offline payment", () => {
 });
 
 describe("payment received (admin)", () => {
+  withChangeWindow(db, 30);
+
   it("succeeds the payment, starts the hold and audits it", async () => {
     const staff = await newAdmin("staff");
     const cart = await cartWithItem();
@@ -167,7 +170,7 @@ describe("payment received (admin)", () => {
     // Paid, then straight into the customer's change window, like a card order.
     const [o] = await db.select().from(orders).where(eq(orders.id, r.orderId));
     expect(o!.status).toBe("held");
-    expect(o!.holdUntil!.getTime()).toBeGreaterThanOrEqual(before + (HOLD_MINUTES - 1) * 60_000);
+    expect(o!.holdUntil!.getTime()).toBeGreaterThanOrEqual(before + 29 * 60_000);
     const [p] = await db.select().from(payments).where(eq(payments.orderId, r.orderId));
     expect(p!.status).toBe("succeeded");
     const log = await db

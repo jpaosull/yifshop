@@ -3,7 +3,6 @@
 import { eq } from "drizzle-orm";
 import { markets, type StoreExecutor } from "@/db";
 import { getMarket, type Market, type MarketKey } from "@/lib/markets";
-import { shop } from "@/shop.config";
 import { ukVatRegistered } from "./uk";
 
 /**
@@ -17,9 +16,6 @@ export function checkoutEnabled(): boolean {
   if (v === "false" || v === "0") return false;
   return process.env.NODE_ENV !== "production";
 }
-
-/** Minutes after payment during which the customer may fix their details or cancel (shop.config.ts). */
-export const HOLD_MINUTES = Math.max(0, Math.trunc(shop.holdMinutes));
 
 /** Carts expire after this many days without activity. */
 export const CART_TTL_DAYS = 30;
