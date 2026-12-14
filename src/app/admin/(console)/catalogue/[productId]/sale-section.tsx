@@ -5,7 +5,8 @@ import { Input } from "@/components/ui/input";
 import { displayMinor, PRICE_MARKETS, saleIsOn } from "@/lib/catalog/pricing";
 import { shop } from "@/shop.config";
 import { ActionForm } from "../../_components/action-form";
-import { dateTime, Section } from "../../_components/ui";
+import { OptionalRow } from "../../_components/optional-row";
+import { dateTime } from "../../_components/ui";
 import { endProductSaleAction, putProductOnSaleAction } from "../actions";
 import { OptionSelect } from "../option-select";
 import type { VariantData } from "./variant-section";
@@ -23,9 +24,11 @@ export function SaleSection({ productId, variants }: { productId: string; varian
   }).filter((s) => s.rows.length > 0);
 
   return (
-    <Section
+    <OptionalRow
       title="Sale"
+      summary={sales.length > 0 ? `Sale set in ${sales.map((x) => x.market.name).join(", ")}` : "No sale"}
       description="Take a percentage off every variant in one market, now or between two times. Discount codes still apply on top of sale prices."
+      action={sales.length > 0 ? "Edit" : "Set up"}
     >
       <div className="flex flex-col gap-6">
         {sales.map(({ market, rows }) => (
@@ -94,6 +97,6 @@ export function SaleSection({ productId, variants }: { productId: string; varian
           </p>
         </ActionForm>
       </div>
-    </Section>
+    </OptionalRow>
   );
 }

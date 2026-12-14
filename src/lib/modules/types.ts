@@ -159,8 +159,16 @@ export type ModuleUi = {
   MarketOverlay?: ComponentType<{ market: Market }>;
   /** In the footer of a market section (a regulator's logo). */
   FooterSlot?: ComponentType<{ market: Market }>;
-  /** A card on the admin product page, in the main column or the side one. */
-  AdminProductPanel?: { placement: "main" | "aside"; Component: ComponentType<AdminProductPanelProps> };
+  /**
+   * A row among the optional extras on the admin product page (the component draws an `OptionalRow`).
+   * `show` says whether it appears at all: leave it out to always show it, or return false when the shop has
+   * the feature switched off and this product has nothing to see or clear.
+   */
+  AdminProductPanel?: {
+    placement: "main" | "aside";
+    Component: ComponentType<AdminProductPanelProps>;
+    show?: (props: AdminProductPanelProps) => boolean;
+  };
   /** A card under the markets on the admin Markets page. */
   AdminMarketsCard?: ComponentType;
   /** A card on the admin order page, after the customer. */
@@ -189,6 +197,19 @@ export type ModuleAdminSection = {
   slug: string;
   title: string;
   permission: string;
+  /** Under which section in the sidebar (a core or module slug); default none, a top-level item. */
+  parent?: string;
+  /** "main" (default), "channels" (Sales channels) or "settings" (a card on the Settings page). */
+  area?: "main" | "channels" | "settings";
+  /** A lucide icon name in kebab-case ("pill"), shown in the sidebar; unknown names fall back to a tag. */
+  icon?: string;
+  /** One line shown on the Settings page (settings sections). */
+  description?: string;
+  /**
+   * Whether it is listed in the sidebar and on the Settings page right now (e.g. only while the shop sells
+   * what it is for); leave it out to always list it. Unlisted, it still opens by address and in the search.
+   */
+  listed?: () => boolean;
   /**
    * Its pages: "" is /admin/<slug>, "ingredients" is /admin/<slug>/ingredients, and ":id" matches any one
    * segment (passed as `param`). Loaded only when asked for.

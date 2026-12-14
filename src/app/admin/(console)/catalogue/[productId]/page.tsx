@@ -20,11 +20,14 @@ import {
 import { MARKET_CURRENCY, PRICE_MARKETS, saleIsOn } from "@/lib/catalog/pricing";
 import { productWaitlistCounts } from "@/lib/checkout/waitlist";
 import { getDb } from "@/lib/db";
+import { giftsOfferedAnywhere } from "@/lib/gifts/settings";
 import { DEFAULT_MARKET } from "@/lib/markets";
+import { datesOfferedAnywhere } from "@/lib/scheduling/data";
 import { env } from "@/lib/security/env";
 import { getSubscriptionSettings } from "@/lib/subscriptions/settings";
 import { ActionForm } from "../../_components/action-form";
-import { Badge, DescriptionList, Page, PageColumns, Section, StatusBadge } from "../../_components/ui";
+import { OptionalGroup, OptionalRow } from "../../_components/optional-row";
+import { Badge, DescriptionList, Page, Section, StatusBadge } from "../../_components/ui";
 import { notifyWaitlistAction, updateProductAction } from "../actions";
 import { OptionSelect } from "../option-select";
 import { DatesSection } from "./dates-section";
@@ -206,22 +209,21 @@ export default async function ProductPage({ params }: PageProps<"/admin/catalogu
     </Section>
   );
 
-  const saleCard =
-    canWrite && variants.length > 0 ? <SaleSection productId={product.id} variants={variants} /> : null;
-  const subscriptionCard = (
-    <SubscriptionSection
-      productId={product.id}
-      settings={await getSubscriptionSettings(getDb(), product.id)}
-      canWrite={canWrite}
-    />
-  );
-  // The modules' cards: age restriction (side column), medicine details (main column, it is wide).
+  // The modules' rows (age restriction, medicine details): each shows only when the shop has the feature
+  // switched on, or this product already has a value to see or clear.
   const moduleProps = { product, variants, role: admin.role, canWrite };
-  const aside = (
-    <div className="flex flex-col gap-4">
-      {waitlistCard}
-      {saleCard}
-      {subscriptionCard}
+  const [giftsOffered, datesOffered] = await Promise.all([
+    giftsOfferedAnywhere(getDb()),
+    datesOfferedAnywhere(getDb()),
+  ]);
+  const canUpload = env.mediaDriver() !== "none";
+  const hasDateRules = product.noticeDays !== null || product.dailyLimit !== null;
+  const subscription = await getSubscriptionSettings(getDb(), product.id);
+  // Everything a simple product doesn't need, one compact row each until it is set up.
+  const moreCard = (
+    <OptionalGroup title="More">
+      {canWrite && variants.length > 0 ? <SaleSection productId={product.id} variants={variants} /> : null}
+      <SubscriptionSection productId={product.id} settings={subscription} canWrite={canWrite} />
       <ProductLimitsSection
         productId={product.id}
         limits={{
@@ -231,25 +233,36 @@ export default async function ProductPage({ params }: PageProps<"/admin/catalogu
         }}
         canWrite={canWrite}
       />
-      <DatesSection
-        productId={product.id}
-        noticeDays={product.noticeDays}
-        dailyLimit={product.dailyLimit}
-        canWrite={canWrite}
-      />
+      {datesOffered || hasDateRules ? (
+        <DatesSection
+          productId={product.id}
+          noticeDays={product.noticeDays}
+          dailyLimit={product.dailyLimit}
+          canWrite={canWrite}
+        />
+      ) : null}
       <ReturnsSection
         productId={product.id}
         returnRule={product.returnRule}
         returnNote={product.returnNote}
         giftWrap={product.giftWrap}
+        giftsOffered={giftsOffered}
         hasFields={product.fields.length > 0}
         canWrite={canWrite}
       />
+      <FoodSection productId={product.id} food={product.food} canWrite={canWrite} />
+      <FaqsSection productId={product.id} faqs={product.faqs} canWrite={canWrite} />
+      <DownloadsSection
+        productId={product.id}
+        downloads={product.downloads}
+        canUpload={canUpload}
+        canWrite={canWrite}
+      />
+      <ModuleAdminProductPanels placement="main" {...moduleProps} />
       <ModuleAdminProductPanels placement="aside" {...moduleProps} />
-    </div>
+    </OptionalGroup>
   );
   const suggestedAttributes = await getCategoryTemplate(getDb(), product.category);
-  const canUpload = env.mediaDriver() !== "none";
   const onSaleNow = variants.some((v) => v.prices.some((p) => saleIsOn(p, new Date())));
 
   return (
@@ -320,43 +333,52 @@ export default async function ProductPage({ params }: PageProps<"/admin/catalogu
                   maxPhotos={MAX_PRODUCT_PHOTOS}
                 />
               </Section>
-              <Section title="Customer fields">
-                <Field>
-                  <FieldLabel htmlFor="fields">Fields the customer fills in (JSON)</FieldLabel>
-                  <Textarea
-                    id="fields"
-                    name="fields"
-                    defaultValue={JSON.stringify(product.fields, null, 2)}
-                    rows={5}
-                    spellCheck={false}
-                    className="font-mono text-xs"
-                  />
-                  <FieldDescription>
-                    {`Leave as [] for a plain product. type is text, textarea, date or select (select needs "options"). Example: ${FIELDS_EXAMPLE}`}
-                  </FieldDescription>
-                </Field>
-              </Section>
+              <OptionalGroup>
+                <OptionalRow
+                  title="Customer fields"
+                  summary={
+                    product.fields.length > 0
+                      ? product.fields.map((f) => f.label).join(", ")
+                      : "Customers don't fill anything in"
+                  }
+                  action={product.fields.length > 0 ? "Edit" : "Set up"}
+                  errorFields={["fields"]}
+                >
+                  <Field>
+                    <FieldLabel htmlFor="fields">Fields the customer fills in (JSON)</FieldLabel>
+                    <Textarea
+                      id="fields"
+                      name="fields"
+                      defaultValue={JSON.stringify(product.fields, null, 2)}
+                      rows={5}
+                      spellCheck={false}
+                      className="font-mono text-xs"
+                    />
+                    <FieldDescription>
+                      {`Leave as [] for a plain product. type is text, textarea, date or select (select needs "options"). Example: ${FIELDS_EXAMPLE}`}
+                    </FieldDescription>
+                  </Field>
+                </OptionalRow>
+              </OptionalGroup>
             </div>
             <div className="flex min-w-0 flex-col gap-4">
-              <Section title="Status">
-                <Field>
-                  <FieldLabel htmlFor="status">Status</FieldLabel>
-                  <OptionSelect
-                    id="status"
-                    name="status"
-                    defaultValue={product.status}
-                    options={[
-                      { value: "draft", label: "Draft" },
-                      { value: "live", label: "Live" },
-                    ]}
-                  />
-                  <FieldDescription>
-                    Live products with a priced, active variant show in the shop. Coming soon needs neither.
-                  </FieldDescription>
-                </Field>
-              </Section>
-              <Section title="Availability">
+              <Section title="Status and availability">
                 <FieldGroup>
+                  <Field>
+                    <FieldLabel htmlFor="status">Status</FieldLabel>
+                    <OptionSelect
+                      id="status"
+                      name="status"
+                      defaultValue={product.status}
+                      options={[
+                        { value: "draft", label: "Draft" },
+                        { value: "live", label: "Live" },
+                      ]}
+                    />
+                    <FieldDescription>
+                      Live products with a priced, active variant show in the shop. Coming soon needs neither.
+                    </FieldDescription>
+                  </Field>
                   <Field>
                     <FieldLabel htmlFor="availability">Availability</FieldLabel>
                     <OptionSelect
@@ -456,26 +478,21 @@ export default async function ProductPage({ params }: PageProps<"/admin/catalogu
         </Section>
       )}
 
-      <PageColumns aside={aside}>
+      <div className="flex min-w-0 flex-col gap-4">
+        {waitlistCard}
         {optionsCard}
         {variantsCard}
-        <ModuleAdminProductPanels placement="main" {...moduleProps} />
-        <AttributesSection
-          productId={product.id}
-          attributes={product.attributes}
-          suggested={suggestedAttributes}
-          category={product.category}
-          canWrite={canWrite}
-        />
-        <FoodSection productId={product.id} food={product.food} canWrite={canWrite} />
-        <FaqsSection productId={product.id} faqs={product.faqs} canWrite={canWrite} />
-        <DownloadsSection
-          productId={product.id}
-          downloads={product.downloads}
-          canUpload={canUpload}
-          canWrite={canWrite}
-        />
-      </PageColumns>
+        <OptionalGroup>
+          <AttributesSection
+            productId={product.id}
+            attributes={product.attributes}
+            suggested={suggestedAttributes}
+            category={product.category}
+            canWrite={canWrite}
+          />
+        </OptionalGroup>
+        {moreCard}
+      </div>
     </Page>
   );
 }

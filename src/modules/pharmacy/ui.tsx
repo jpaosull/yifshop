@@ -13,7 +13,7 @@ import { CommonLogo } from "./components/CommonLogo";
 import { MedicineQuestionsStep } from "./components/HealthQuestions";
 import { MedicineNotice } from "./components/MedicineNotice";
 import { loadMedicines } from "./data";
-import { medicineSoldIn } from "./rules";
+import { anyMedicineSales, medicineSoldIn } from "./rules";
 import type { MedicineLineSnapshot } from "./tables";
 
 const ui: ModuleUi = {
@@ -40,9 +40,11 @@ const ui: ModuleUi = {
 
   FooterSlot: ({ market }) => <CommonLogo market={market.code} />,
 
-  // Wide (the questions builder), so in the main column.
+  // Wide (the questions builder), so in the main column. Only when a market sells medicines
+  // (shop.config.ts `medicines`) or this product is one already, so it can be seen and cleared.
   AdminProductPanel: {
     placement: "main",
+    show: ({ product }) => anyMedicineSales() || (product.medicine ?? null) !== null,
     async Component({ product, role }) {
       const [medicine, ingredientList] = await Promise.all([
         productMedicineAdmin(getDb(), product.id),

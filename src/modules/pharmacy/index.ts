@@ -25,7 +25,7 @@ import { medicineLaunchFindings } from "./launch";
 import { medicineLineValues, planMedicineOrder } from "./order";
 import { medicineProductFile, seedMedicine } from "./product-file";
 import { checkHealthAnswers, healthFieldsFromForm } from "./questions";
-import { medicineDiscountExcluded, medicineSaleCheck } from "./rules";
+import { anyMedicineSales, medicineDiscountExcluded, medicineSaleCheck } from "./rules";
 
 const isMedicine = (p: { medicine?: unknown }) => !!p.medicine;
 const categoryOf = (p: ModuleProduct) => ({ medicine: p.medicine ?? null });
@@ -288,6 +288,9 @@ export const pharmacyModule: ShopModule = {
         slug: "pharmacy",
         title: "Pharmacy",
         permission: "medicines:review",
+        icon: "pill",
+        // Listed only while some market sells medicines; the queue still opens by address for old orders.
+        listed: () => anyMedicineSales(),
         pages: async () => (await import("./admin/pages")).pharmacyPages,
       },
     ],

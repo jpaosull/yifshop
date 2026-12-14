@@ -133,12 +133,14 @@ export default async function AdminHome({ searchParams }: PageProps<"/admin">) {
         </Section>
       ) : null}
       {can(admin.role, "admins:manage") ? (
-        <Section
-          title="About this shop"
-          description="Built from the Yifshop template. New template releases arrive as a pull request in your repository."
-        >
-          <TemplateUpdates version={TEMPLATE_VERSION} workflowUrl={updateWorkflowUrl()} />
-        </Section>
+        <div id="about" className="scroll-mt-4">
+          <Section
+            title="About this shop"
+            description="Built from the Yifshop template. New template releases arrive as a pull request in your repository."
+          >
+            <TemplateUpdates version={TEMPLATE_VERSION} workflowUrl={updateWorkflowUrl()} />
+          </Section>
+        </div>
       ) : null}
     </Page>
   );

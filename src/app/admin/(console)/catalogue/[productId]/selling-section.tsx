@@ -17,6 +17,7 @@ import type { SellLimitState } from "@/lib/selling/data";
 import { DEFAULT_LOW_STOCK_SHOWN, perCustomerText, perOrderText } from "@/lib/selling/rules";
 import { shop } from "@/shop.config";
 import { ActionForm } from "../../_components/action-form";
+import { OptionalRow } from "../../_components/optional-row";
 import { dateTime, Section } from "../../_components/ui";
 import { setProductLimitsAction, setVariantSellingAction } from "../actions";
 
@@ -226,20 +227,22 @@ export function ProductLimitsSection({
 }) {
   const description =
     "Most units of this product, whichever variants, one order or one customer may buy. Each variant can have its own limits too.";
+  const text = [perOrderText(limits), perCustomerText(limits)].filter(Boolean).join(" · ");
+  const summary = text || "No purchase limits";
   if (!canWrite) {
-    const text = [perOrderText(limits), perCustomerText(limits)].filter(Boolean).join(" · ");
-    return (
-      <Section title="Purchase limits" description={description}>
-        <p className="text-sm text-muted-foreground">{text || "No limits"}</p>
-      </Section>
-    );
+    return <OptionalRow title="Purchase limits" summary={summary} action={null} />;
   }
   return (
-    <Section title="Purchase limits" description={description}>
+    <OptionalRow
+      title="Purchase limits"
+      summary={summary}
+      description={description}
+      action={text ? "Edit" : "Set up"}
+    >
       <ActionForm action={setProductLimitsAction} submit="Save purchase limits">
         <input type="hidden" name="productId" value={productId} />
         <LimitFields id={productId} limits={limits} />
       </ActionForm>
-    </Section>
+    </OptionalRow>
   );
 }

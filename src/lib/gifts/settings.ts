@@ -26,6 +26,16 @@ export async function listGiftSettings(db: StoreExecutor): Promise<Map<string, G
   return new Map(rows.map((r) => [r.market, { enabled: r.enabled, wrapMinor: r.wrapMinor }]));
 }
 
+/** True when gift options are switched on in at least one market. */
+export async function giftsOfferedAnywhere(db: StoreExecutor): Promise<boolean> {
+  const [row] = await db
+    .select({ market: giftSettings.market })
+    .from(giftSettings)
+    .where(eq(giftSettings.enabled, true))
+    .limit(1);
+  return row !== undefined;
+}
+
 /** Gift wrap price in minor units; blank: no gift wrap. */
 const zWrap = z
   .string()

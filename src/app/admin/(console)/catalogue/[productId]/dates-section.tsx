@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { ActionForm } from "../../_components/action-form";
-import { Section } from "../../_components/ui";
+import { OptionalRow } from "../../_components/optional-row";
 import { setProductSchedulingAction } from "../actions";
 
 export function DatesSection({
@@ -27,21 +27,23 @@ export function DatesSection({
       ): the notice this product needs, and how many can be ready on one day.
     </>
   );
+  const text = [
+    noticeDays !== null ? `${noticeDays} days' notice` : null,
+    dailyLimit !== null ? `at most ${dailyLimit} a day` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const summary = text || "No rules of its own";
   if (!canWrite) {
-    const text = [
-      noticeDays !== null ? `${noticeDays} days' notice` : null,
-      dailyLimit !== null ? `at most ${dailyLimit} a day` : null,
-    ]
-      .filter(Boolean)
-      .join(" · ");
-    return (
-      <Section title="Dates and capacity" description={description}>
-        <p className="text-sm text-muted-foreground">{text || "No rules of its own"}</p>
-      </Section>
-    );
+    return <OptionalRow title="Dates and capacity" summary={summary} action={null} />;
   }
   return (
-    <Section title="Dates and capacity" description={description}>
+    <OptionalRow
+      title="Dates and capacity"
+      summary={summary}
+      description={description}
+      action={text ? "Edit" : "Set up"}
+    >
       <ActionForm action={setProductSchedulingAction} submit="Save dates">
         <input type="hidden" name="productId" value={productId} />
         <FieldGroup>
@@ -76,6 +78,6 @@ export function DatesSection({
           </Field>
         </FieldGroup>
       </ActionForm>
-    </Section>
+    </OptionalRow>
   );
 }

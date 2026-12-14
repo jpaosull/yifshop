@@ -6,7 +6,7 @@
 //   units on backorder (it goes out when stock arrives, so no day can be promised). A "required" setting
 //   doesn't stop those carts: they simply have no date.
 // - otherwise per the market and method's setting: off, optional or required.
-import { and, asc, eq, gte, inArray, lte, notInArray, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lte, ne, notInArray, sql } from "drizzle-orm";
 import {
   type FulfilmentMethod,
   fulfilmentSchedules,
@@ -75,6 +75,16 @@ export async function loadSchedule(
     },
     slots,
   };
+}
+
+/** True when any market and method lets customers choose a day (optional or required). */
+export async function datesOfferedAnywhere(db: StoreExecutor): Promise<boolean> {
+  const [row] = await db
+    .select({ id: fulfilmentSchedules.id })
+    .from(fulfilmentSchedules)
+    .where(ne(fulfilmentSchedules.dateChoice, "off"))
+    .limit(1);
+  return row !== undefined;
 }
 
 /** Every slot of a market and method, switched off ones too (the admin lists them all). */

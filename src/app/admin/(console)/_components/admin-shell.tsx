@@ -3,162 +3,152 @@
 // screens) and the main pane, a rounded light-grey frame that scrolls on its own. Pages render inside the
 // pane, centred at 1000px; a page that wants more room uses <Page width="wide">.
 import { CSPProvider } from "@base-ui/react/csp-provider";
+import { cn } from "cn";
 import {
-  BadgePercentIcon,
-  BoxesIcon,
-  CalendarClockIcon,
-  CalendarDaysIcon,
-  ClipboardListIcon,
-  FactoryIcon,
-  GiftIcon,
-  GlobeIcon,
+  ExternalLinkIcon,
   HouseIcon,
-  InboxIcon,
-  KeyRoundIcon,
   type LucideIcon,
-  MailIcon,
   MenuIcon,
-  PackageCheckIcon,
-  RepeatIcon,
-  ScrollTextIcon,
-  SearchCheckIcon,
-  ShieldIcon,
-  TagIcon,
-  TriangleAlertIcon,
-  TruckIcon,
-  Undo2Icon,
-  UsersIcon,
-  WarehouseIcon,
+  SettingsIcon,
+  StoreIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type * as React from "react";
+import { Badge } from "@/components/ui/badge";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@/components/ui/breadcrumb";
+import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
   SidebarProvider,
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import type { AdminNav, AdminNavChild, AdminNavItem } from "@/lib/auth/admin/roles";
 import { AccountMenu } from "./account-menu";
 import { CommandMenu } from "./command-menu";
+import { navIcon } from "./nav-icons";
 
-export type AdminNavSection = { slug: string; title: string };
-
-type NavItem = { href: string; title: string; icon: LucideIcon };
-
-/** Icon and group per section slug. Slugs not listed here go at the end of the main group. */
-const MAIN_ORDER = [
-  "orders",
-  "fulfilment",
-  "due",
-  "returns",
-  "subscriptions",
-  "catalogue",
-  "inventory",
-  "purchase-orders",
-  "suppliers",
-  "customers",
-  "discounts",
-  "newsletter",
-  "exceptions",
-];
-const SETTINGS_ORDER = [
-  "markets",
-  "shipping",
-  "delivery-dates",
-  "gifts",
-  "discoverability",
-  "locations",
-  "admins",
-  "api-tokens",
-  "audit",
-];
-const ICONS: Record<string, LucideIcon> = {
-  orders: InboxIcon,
-  catalogue: TagIcon,
-  customers: UsersIcon,
-  discounts: BadgePercentIcon,
-  newsletter: MailIcon,
-  exceptions: TriangleAlertIcon,
-  fulfilment: PackageCheckIcon,
-  returns: Undo2Icon,
-  subscriptions: RepeatIcon,
-  inventory: BoxesIcon,
-  "purchase-orders": ClipboardListIcon,
-  suppliers: FactoryIcon,
-  locations: WarehouseIcon,
-  markets: GlobeIcon,
-  shipping: TruckIcon,
-  gifts: GiftIcon,
-  discoverability: SearchCheckIcon,
-  due: CalendarDaysIcon,
-  "delivery-dates": CalendarClockIcon,
-  admins: ShieldIcon,
-  audit: ScrollTextIcon,
-  "api-tokens": KeyRoundIcon,
-};
-
-const rank = (order: string[], slug: string) => {
-  const i = order.indexOf(slug);
-  return i === -1 ? order.length : i;
-};
-
-function groupSections(sections: AdminNavSection[]): { main: NavItem[]; settings: NavItem[] } {
-  const toItem = (s: AdminNavSection): NavItem => ({
-    href: `/admin/${s.slug}`,
-    title: s.title,
-    icon: ICONS[s.slug] ?? TagIcon,
-  });
-  const main = sections
-    .filter((s) => !SETTINGS_ORDER.includes(s.slug))
-    .sort((a, b) => rank(MAIN_ORDER, a.slug) - rank(MAIN_ORDER, b.slug))
-    .map(toItem);
-  const settings = sections
-    .filter((s) => SETTINGS_ORDER.includes(s.slug))
-    .sort((a, b) => rank(SETTINGS_ORDER, a.slug) - rank(SETTINGS_ORDER, b.slug))
-    .map(toItem);
-  return { main: [{ href: "/admin", title: "Home", icon: HouseIcon }, ...main], settings };
+/** The section a path belongs to: /admin/orders/123 is "orders"; /admin is "". */
+function sectionOf(pathname: string): string {
+  return pathname.split("/")[2] ?? "";
 }
 
-function isActive(pathname: string, href: string): boolean {
-  if (href === "/admin") return pathname === "/admin";
-  return pathname === href || pathname.startsWith(`${href}/`);
-}
-
-function NavMenu({ items }: { items: NavItem[] }) {
-  const pathname = usePathname();
+function NavMenu({
+  items,
+  activeSlug,
+  counts,
+}: {
+  items: AdminNavItem[];
+  activeSlug: string;
+  counts: { exceptions: number };
+}) {
   const { setOpenMobile } = useSidebar();
+  const close = () => setOpenMobile(false);
   return (
     <SidebarMenu>
       {items.map((item) => {
-        const active = isActive(pathname, item.href);
+        const own = item.slug === activeSlug;
+        const inside = own || item.children.some((c) => c.slug === activeSlug);
+        const Icon = navIcon(item.icon);
+        const badge = item.badge === "exceptions" ? counts.exceptions : 0;
         return (
-          <SidebarMenuItem key={item.href}>
+          <Collapsible key={item.slug} open={inside} render={<SidebarMenuItem />}>
             <SidebarMenuButton
-              isActive={active}
-              render={
-                <Link
-                  href={item.href}
-                  aria-current={active ? "page" : undefined}
-                  onClick={() => setOpenMobile(false)}
-                />
-              }
+              isActive={own}
+              className={cn(inside && !own && "font-semibold")}
+              render={<Link href={item.href} aria-current={own ? "page" : undefined} onClick={close} />}
             >
-              <item.icon />
+              <Icon />
               <span>{item.title}</span>
             </SidebarMenuButton>
-          </SidebarMenuItem>
+            {badge > 0 && !inside ? <SidebarMenuBadge>{badge}</SidebarMenuBadge> : null}
+            {item.children.length > 0 ? (
+              <CollapsibleContent>
+                <SidebarMenuSub>
+                  {item.children.map((child) => (
+                    <SidebarMenuSubItem key={child.slug}>
+                      <SidebarMenuSubButton
+                        isActive={child.slug === activeSlug}
+                        render={
+                          <Link
+                            href={child.href}
+                            aria-current={child.slug === activeSlug ? "page" : undefined}
+                            onClick={close}
+                          />
+                        }
+                      >
+                        <span>{child.title}</span>
+                        {child.slug === "exceptions" && counts.exceptions > 0 ? (
+                          <Badge variant="critical" className="ml-auto">
+                            {counts.exceptions}
+                          </Badge>
+                        ) : null}
+                      </SidebarMenuSubButton>
+                    </SidebarMenuSubItem>
+                  ))}
+                </SidebarMenuSub>
+              </CollapsibleContent>
+            ) : null}
+          </Collapsible>
         );
       })}
     </SidebarMenu>
+  );
+}
+
+function SimpleLink({
+  href,
+  title,
+  icon: Icon,
+  active,
+  external,
+}: {
+  href: string;
+  title: string;
+  icon: LucideIcon;
+  active: boolean;
+  external?: boolean;
+}) {
+  const { setOpenMobile } = useSidebar();
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton
+        isActive={active}
+        render={
+          <Link
+            href={href}
+            aria-current={active ? "page" : undefined}
+            onClick={() => setOpenMobile(false)}
+            {...(external ? { target: "_blank", rel: "noopener" } : {})}
+          />
+        }
+      >
+        <Icon />
+        <span>{title}</span>
+        {external ? <ExternalLinkIcon className="ml-auto size-3! text-muted-foreground" aria-hidden /> : null}
+      </SidebarMenuButton>
+    </SidebarMenuItem>
   );
 }
 
@@ -176,12 +166,31 @@ function MobileMenuButton() {
   );
 }
 
+/** "Settings / Markets" above a settings screen (the sidebar highlights Settings while you are on one). */
+function SettingsBreadcrumb({ current }: { current: AdminNavChild }) {
+  return (
+    <Breadcrumb className="mb-3">
+      <BreadcrumbList>
+        <BreadcrumbItem>
+          <BreadcrumbLink render={<Link href="/admin/settings" />}>Settings</BreadcrumbLink>
+        </BreadcrumbItem>
+        <BreadcrumbSeparator />
+        <BreadcrumbItem>
+          <BreadcrumbPage>{current.title}</BreadcrumbPage>
+        </BreadcrumbItem>
+      </BreadcrumbList>
+    </Breadcrumb>
+  );
+}
+
 export function AdminShell({
   nonce,
   brand,
   shopName,
   admin,
-  sections,
+  nav,
+  counts,
+  canSeeTemplateUpdates,
   children,
 }: {
   /** The request's CSP nonce, for the few inline <style>/<script> tags Base UI renders. */
@@ -190,10 +199,31 @@ export function AdminShell({
   brand: React.ReactNode;
   shopName: string;
   admin: { email: string; role: string };
-  sections: AdminNavSection[];
+  /** The tree for this admin (adminNav in src/lib/auth/admin/roles.ts). */
+  nav: AdminNav;
+  counts: { exceptions: number };
+  canSeeTemplateUpdates: boolean;
   children: React.ReactNode;
 }) {
-  const { main, settings } = groupSections(sections);
+  const pathname = usePathname();
+  const activeSlug = sectionOf(pathname);
+  const settingsCurrent = nav.settings.find((s) => s.slug === activeSlug);
+  const onSettings = activeSlug === "settings" || settingsCurrent !== undefined;
+  const hasSettings = nav.settings.length > 0 || canSeeTemplateUpdates;
+
+  // Everything the search can jump to, with the section it lives under.
+  const searchable = [
+    { href: "/admin", title: "Home" },
+    ...nav.main.flatMap((i) => [
+      { href: i.href, title: i.title },
+      ...i.children.map((c) => ({ href: c.href, title: c.title, hint: i.title })),
+    ]),
+    ...nav.channels.map((i) => ({ href: i.href, title: i.title, hint: "Sales channels" })),
+    ...(hasSettings ? [{ href: "/admin/settings", title: "Settings" }] : []),
+    ...nav.settings.map((s) => ({ href: s.href, title: s.title, hint: "Settings" })),
+    ...(canSeeTemplateUpdates ? [{ href: "/admin#about", title: "Template updates", hint: "Settings" }] : []),
+  ];
+
   return (
     <CSPProvider nonce={nonce}>
       <TooltipProvider>
@@ -215,7 +245,7 @@ export function AdminShell({
                 </Link>
               </div>
               <div className="flex flex-1 justify-center">
-                <CommandMenu sections={[...main, ...settings].map(({ href, title }) => ({ href, title }))} />
+                <CommandMenu sections={searchable} />
               </div>
               <div className="flex items-center justify-end md:w-(--sidebar-width)">
                 <AccountMenu email={admin.email} role={admin.role} shopName={shopName} />
@@ -223,27 +253,55 @@ export function AdminShell({
             </header>
             <div className="flex min-h-0 flex-1">
               <Sidebar className="top-14 h-[calc(100svh-3.5rem)] group-data-[side=left]:border-r-0">
-                <SidebarContent className="py-2">
+                <SidebarContent className="gap-0 py-2">
                   <nav aria-label="Admin" className="flex flex-1 flex-col">
-                    <SidebarGroup>
+                    <SidebarGroup className="py-0">
                       <SidebarGroupContent>
-                        <NavMenu items={main} />
+                        <SidebarMenu>
+                          <SimpleLink
+                            href="/admin"
+                            title="Home"
+                            icon={HouseIcon}
+                            active={pathname === "/admin"}
+                          />
+                        </SidebarMenu>
+                        <NavMenu items={nav.main} activeSlug={activeSlug} counts={counts} />
                       </SidebarGroupContent>
                     </SidebarGroup>
-                    {settings.length > 0 ? (
-                      <SidebarGroup className="mt-auto">
-                        <SidebarGroupLabel>Settings</SidebarGroupLabel>
-                        <SidebarGroupContent>
-                          <NavMenu items={settings} />
-                        </SidebarGroupContent>
-                      </SidebarGroup>
-                    ) : null}
+                    <SidebarGroup className="pb-0">
+                      <SidebarGroupLabel>Sales channels</SidebarGroupLabel>
+                      <SidebarGroupContent>
+                        <SidebarMenu>
+                          <SimpleLink
+                            href="/"
+                            title="Online store"
+                            icon={StoreIcon}
+                            active={false}
+                            external
+                          />
+                        </SidebarMenu>
+                        <NavMenu items={nav.channels} activeSlug={activeSlug} counts={counts} />
+                      </SidebarGroupContent>
+                    </SidebarGroup>
                   </nav>
                 </SidebarContent>
+                {hasSettings ? (
+                  <SidebarFooter className="py-1">
+                    <SidebarMenu>
+                      <SimpleLink
+                        href="/admin/settings"
+                        title="Settings"
+                        icon={SettingsIcon}
+                        active={onSettings}
+                      />
+                    </SidebarMenu>
+                  </SidebarFooter>
+                ) : null}
               </Sidebar>
               <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-frame md:mr-2 md:rounded-t-2xl">
                 <div className="flex-1 overflow-y-auto">
                   <div className="mx-auto w-full max-w-[1000px] px-4 py-6 text-sm md:px-6 has-data-[page-width=full]:max-w-none has-data-[page-width=wide]:max-w-[1400px]">
+                    {settingsCurrent ? <SettingsBreadcrumb current={settingsCurrent} /> : null}
                     {children}
                   </div>
                 </div>
