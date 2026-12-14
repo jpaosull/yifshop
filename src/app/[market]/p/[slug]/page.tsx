@@ -16,6 +16,7 @@ import { productMarkets } from "@/lib/discoverability/catalogue";
 import { breadcrumbJsonLd } from "@/lib/discoverability/jsonld";
 import { alternatesFor, getMarket, type Market, marketPath } from "@/lib/markets";
 import { productExcluded } from "@/lib/modules/exclusions";
+import { getChangeWindowMinutes } from "@/lib/orders/change-window";
 import { paymentsConfigured } from "@/lib/payments";
 import { env } from "@/lib/security/env";
 import { getSubscribeOffer } from "@/lib/subscriptions/settings";
@@ -66,10 +67,11 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
     checkoutAvailabilityForRequest(getDb(), m.code),
   ]);
   if (!product) notFound();
-  const [subscribe, query, shipping] = await Promise.all([
+  const [subscribe, query, shipping, changeWindowMinutes] = await Promise.all([
     getSubscribeOffer(getDb(), product.id),
     searchParams,
     listShippingOptions(getDb(), m.key, m.currency),
+    getChangeWindowMinutes(getDb()),
   ]);
   // ?variant=<id> or ?size=m&colour=navy opens on that variant, so a shared link or a reload keeps the
   // choice. The canonical URL (generateMetadata) stays without parameters.
@@ -104,6 +106,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
         variantId={variant?.id ?? null}
         express={expressRates && publishableKey ? { publishableKey, rates: expressRates } : null}
         shipping={shipping}
+        changeWindowMinutes={changeWindowMinutes}
       />
     </main>
   );

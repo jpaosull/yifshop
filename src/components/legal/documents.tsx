@@ -4,6 +4,7 @@ import { type ReactNode, Suspense } from "react";
 import { type Market, marketPath } from "@/lib/markets";
 import { env } from "@/lib/security/env";
 import { shop } from "@/shop.config";
+import { ChangeOrderNote } from "./ChangeOrderNote";
 import { Email, H2, List, P } from "./LegalPage";
 import { NonReturnableNote } from "./NonReturnableNote";
 
@@ -21,8 +22,6 @@ const seller = () => (
     {shop.legal.registrationNumber ? `, company number ${shop.legal.registrationNumber}` : ""}
   </>
 );
-
-const minutes = (n: number) => `${n} minute${n === 1 ? "" : "s"}`;
 
 const delivery: LegalDoc = {
   slug: "delivery",
@@ -83,18 +82,9 @@ const returns: LegalDoc = {
   body: (market) => (
     <>
       <H2>Changing your order</H2>
-      {shop.holdMinutes > 0 ? (
-        <P>
-          For {minutes(shop.holdMinutes)} after you pay you can fix your delivery details or cancel the order
-          yourself from the order page. After that, write to <Email /> and we will help if the order hasn't
-          been sent yet.
-        </P>
-      ) : (
-        <P>
-          To change or cancel an order, write to <Email /> as soon as you can. We can help if it hasn't been
-          sent yet.
-        </P>
-      )}
+      <Suspense fallback={null}>
+        <ChangeOrderNote />
+      </Suspense>
       <H2>Changing your mind</H2>
       {market.code === "us" ? (
         <P>

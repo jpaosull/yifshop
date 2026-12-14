@@ -42,6 +42,8 @@ const CORE_PERMISSIONS = {
   "discounts:write": ["owner", "staff"],
   "shipping:write": ["owner", "staff"],
   "markets:write": ["owner"],
+  /** Shop-wide settings that belong to no other section (Settings, Orders: the customer's change window). */
+  "settings:write": ["owner"],
   "exceptions:resolve": ["owner", "staff", "support"],
   /** See stock levels, locations, the movement ledger, transfers and low stock. */
   "inventory:read": ["owner", "staff", "support"],
@@ -184,6 +186,15 @@ export const ADMIN_SECTIONS = [
     area: "settings",
     icon: "globe",
     description: "Countries you sell to, and whether each is open.",
+  },
+  // The customer's change window after paying (src/lib/orders/change-window.ts).
+  {
+    slug: "order-settings",
+    title: "Orders",
+    permission: "settings:write",
+    area: "settings",
+    icon: "timer",
+    description: "Whether customers can change or cancel an order for a while after paying.",
   },
   {
     slug: "shipping",

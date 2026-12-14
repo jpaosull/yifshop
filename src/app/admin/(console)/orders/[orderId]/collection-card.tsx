@@ -15,6 +15,7 @@ export function CollectionCard({
   unsent,
   canReady,
   canCollect,
+  notYet = null,
 }: {
   orderId: string;
   point: { name: string; addressLines: string[] } | null;
@@ -25,6 +26,8 @@ export function CollectionCard({
   unsent: number;
   canReady: boolean;
   canCollect: boolean;
+  /** Why it can't be made ready yet (the customer's change window, checks). */
+  notYet?: string | null;
 }) {
   return (
     <Section
@@ -59,6 +62,9 @@ export function CollectionCard({
               opening hours and instructions.
             </p>
           </ActionForm>
+        ) : null}
+        {!canReady && unsent > 0 && notYet ? (
+          <p className="text-sm text-muted-foreground">Can&rsquo;t be made ready yet. {notYet}</p>
         ) : null}
         {canCollect ? (
           <ActionForm action={markDeliveredAction} submit="Collected">

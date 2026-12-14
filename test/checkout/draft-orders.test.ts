@@ -50,7 +50,7 @@ import type { AdminIdentity } from "@/lib/auth/admin/service";
 import type { OutboundEmail } from "@/lib/auth/email";
 import { addLine, findCart } from "@/lib/cart/cart";
 import { claimCartLink } from "@/lib/cart/link";
-import { HOLD_MINUTES } from "@/lib/checkout/config";
+
 import { checkoutDetailsSchema } from "@/lib/checkout/details";
 import { priceCart } from "@/lib/checkout/pricing";
 import { startPayment } from "@/lib/checkout/start-payment";
@@ -58,6 +58,7 @@ import { getMarket } from "@/lib/markets";
 import { createOrderFromPayment } from "@/lib/orders/create-from-payment";
 import { OFFLINE_PROVIDER } from "@/lib/orders/offline";
 import { auditRows, newAdmin, run } from "../admin/helpers";
+import { withChangeWindow } from "../support/change-window";
 import { makeCustomer, testDb, uid } from "../support/db";
 import { ADDRESS, fakeGateway, makeCart, makeProduct, type TestProduct } from "./helpers";
 
@@ -338,6 +339,9 @@ describe("payment link", () => {
 });
 
 describe("mark as paid", () => {
+  // On for the shop, yet staff-made orders never wait in it.
+  withChangeWindow(db, 30);
+
   it("makes the order with stock reserved, the status log and the confirmation email", async () => {
     const staff = await newAdmin("staff");
     const p = await product({ stock: 5 });
@@ -349,7 +353,8 @@ describe("mark as paid", () => {
       ...(await shownTotal(id)),
     });
     const [o] = await db.select().from(orders).where(eq(orders.id, paid.orderId));
-    expect(o!.status).toBe(HOLD_MINUTES > 0 ? "held" : "processing");
+    expect(o!.status).toBe("processing");
+    expect(o!.holdUntil).toBeNull();
     expect(o!.customerId).toBe(customerId);
     expect(o!.totalMinor).toBeGreaterThan(0);
     const log = await db
@@ -357,7 +362,7 @@ describe("mark as paid", () => {
       .from(orderStatusLog)
       .where(eq(orderStatusLog.orderId, paid.orderId))
       .orderBy(asc(orderStatusLog.id));
-    expect(log.map((l) => l.toStatus)).toEqual(["paid", HOLD_MINUTES > 0 ? "held" : "processing"]);
+    expect(log.map((l) => l.toStatus)).toEqual(["paid", "processing"]);
     expect(log[0]!.reason).toContain("Card terminal (reference TERM-0042)");
     expect(log[0]!.actorId).toBe(staff.id);
     const [v] = await db.select().from(productVariants).where(eq(productVariants.id, p.variantId));

@@ -13,12 +13,12 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import { describeAnswers } from "@/lib/cart/personalisation";
-import { HOLD_MINUTES } from "@/lib/checkout/config";
 import { orderSaleSavings } from "@/lib/checkout/quote";
 import { getDb } from "@/lib/db";
 import { getMarket, marketForKey, marketPath } from "@/lib/markets";
 import { moduleConfirmation } from "@/lib/modules/payments";
 import { formatMoney, money } from "@/lib/money";
+import { getChangeWindowMinutes, minutesText } from "@/lib/orders/change-window";
 import { lookupConfirmation } from "@/lib/orders/confirmation";
 import { formatTimestamp } from "@/lib/orders/format";
 import { getPaymentGateway, type PaymentGateway, paymentsConfigured } from "@/lib/payments";
@@ -140,6 +140,19 @@ export default async function OrderConfirmedPage({
   const o = result.order;
   const om = marketForKey(o.market) ?? m;
   const fmt = (minor: number) => formatMoney(money(minor, o.currency), om.locale);
+  // The change window: the order's own while it is held; the shop's while it is still being checked (it gets
+  // what is left once the checks pass); none when the owner has it off or the order has moved on.
+  const windowMinutes =
+    o.status === "paid" || o.status === "awaiting_checks" ? await getChangeWindowMinutes(getDb()) : 0;
+  const change =
+    o.status === "held" && o.holdUntil
+      ? `Until ${formatTimestamp(o.holdUntil, om.locale)} you can fix a typo or cancel`
+      : windowMinutes > 0
+        ? `For the next ${minutesText(windowMinutes)} you can fix a typo or cancel`
+        : null;
+  const steps = change
+    ? [`${change}, using the link in your confirmation email.`, "After that we get your order ready to send."]
+    : ["We get your order ready to send, and email you when it is on its way."];
   return (
     <main id="main" className="mx-auto w-full max-w-[1200px] px-4 py-12 sm:px-6 sm:py-16">
       <div className="mx-auto flex max-w-[680px] flex-col gap-8">
@@ -171,29 +184,17 @@ export default async function OrderConfirmedPage({
           </CardHeader>
           <CardContent>
             <ol className="flex flex-col gap-3 text-[15px]">
-              <li className="flex gap-3">
-                <span
-                  aria-hidden="true"
-                  className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground"
-                >
-                  1
-                </span>
-                <span>
-                  {o.holdUntil
-                    ? `Until ${formatTimestamp(o.holdUntil, om.locale)} you can fix a typo or cancel`
-                    : `For the next ${HOLD_MINUTES} minutes you can fix a typo or cancel`}
-                  , using the link in your confirmation email.
-                </span>
-              </li>
-              <li className="flex gap-3">
-                <span
-                  aria-hidden="true"
-                  className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground"
-                >
-                  2
-                </span>
-                <span>After that we get your order ready to send.</span>
-              </li>
+              {steps.map((text, i) => (
+                <li key={text} className="flex gap-3">
+                  <span
+                    aria-hidden="true"
+                    className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground"
+                  >
+                    {i + 1}
+                  </span>
+                  <span>{text}</span>
+                </li>
+              ))}
             </ol>
           </CardContent>
         </Card>

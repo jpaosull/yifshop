@@ -53,7 +53,11 @@ export interface ShopConfig {
   };
   /** IANA time zone for the shop's books and for times shown to staff. */
   timeZone: string;
-  /** Minutes after payment in which the customer may fix their details or cancel. 0 switches it off. */
+  /**
+   * Minutes after payment in which the customer may fix their details or cancel (the change window); 0
+   * switches it off, so paid orders go straight to being prepared. Only the default: the owner changes it in
+   * the admin under Settings, Orders (src/lib/orders/change-window.ts).
+   */
   holdMinutes: number;
   /** Days after delivery in which a customer may ask to return items themselves. 0: only staff open returns. */
   returnWindowDays: number;
@@ -218,7 +222,7 @@ export const shop: ShopConfig = {
     vatNumber: null,
   },
   timeZone: "Europe/Dublin",
-  holdMinutes: 30,
+  holdMinutes: 0,
   returnWindowDays: 30,
   home: "catalogue",
   offlinePayment: {

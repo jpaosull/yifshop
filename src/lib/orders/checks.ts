@@ -15,10 +15,10 @@ import { type RefundIntent, refundIdempotencyKey, sendRefund } from "@/lib/admin
 import { type AuditActor, writeAudit } from "@/lib/audit";
 import type { MutationOutcome, MutationSpec } from "@/lib/auth/admin/mutations";
 import type { AdminIdentity } from "@/lib/auth/admin/service";
-import { HOLD_MINUTES } from "@/lib/checkout/config";
 import type { ModuleDeps } from "@/lib/modules/extensions";
 import { checkKindInstalled, shopModules } from "@/lib/modules/registry";
 import type { PaymentGateway } from "@/lib/payments/gateway";
+import { getChangeWindowMinutes, paidByStaff } from "./change-window";
 import { returnToStock } from "./create-from-payment";
 import { eraseIfRequested } from "./erasure";
 import { moveOrder, type OrderStatus } from "./status";
@@ -77,11 +77,15 @@ export async function holdForChecks(tx: StoreTx, orderId: string, actor: AuditAc
   return true;
 }
 
-/** Every check passed: on to the hold (what is left of the change window) or straight to processing. */
+/**
+ * Every check passed: on to the hold (what is left of the change window, if it is on) or straight to
+ * processing. An order staff marked as paid from a draft never waits in the window.
+ */
 async function releaseChecked(tx: StoreTx, orderId: string, actor: AuditActor, now: Date): Promise<void> {
   const [o] = await tx.select({ placedAt: orders.placedAt }).from(orders).where(eq(orders.id, orderId));
-  const holdUntil = o ? new Date(o.placedAt.getTime() + HOLD_MINUTES * 60_000) : now;
-  if (HOLD_MINUTES > 0 && holdUntil > now) {
+  const minutes = (await paidByStaff(tx, orderId)) ? 0 : await getChangeWindowMinutes(tx);
+  const holdUntil = o ? new Date(o.placedAt.getTime() + minutes * 60_000) : now;
+  if (minutes > 0 && holdUntil > now) {
     await moveOrder(tx, orderId, "awaiting_checks", "held", actor, "Checks passed", { holdUntil });
   } else {
     await moveOrder(tx, orderId, "awaiting_checks", "processing", actor, "Checks passed");
