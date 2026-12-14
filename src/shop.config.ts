@@ -48,7 +48,12 @@ export interface ShopConfig {
     legalName: string;
     /** One line per array item. */
     address: readonly string[];
-    /** VAT number in the seller's home country, if registered. */
+    /**
+     * The country the business is run from (ISO 3166-1 alpha-2: IE, DE, GB). Tax starts from here: sales in
+     * this country are home sales, and what is charged elsewhere depends on it (src/lib/tax, docs/tax.md).
+     */
+    country: string;
+    /** VAT number in the seller's home country, if registered. Shown in the footer and on the legal pages. */
     vatNumber: string | null;
   };
   /** IANA time zone for the shop's books and for times shown to staff. */
@@ -215,6 +220,7 @@ export const shop: ShopConfig = {
   seller: {
     legalName: "Example Trading Ltd",
     address: ["1 Example Street", "Dublin", "Ireland"],
+    country: "IE",
     vatNumber: null,
   },
   timeZone: "Europe/Dublin",

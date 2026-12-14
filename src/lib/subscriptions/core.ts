@@ -12,6 +12,7 @@ import {
   exceptions,
   orders,
   payments,
+  products,
   type StoreDb,
   type StoreExecutor,
   type StoreTx,
@@ -37,6 +38,7 @@ import {
   type SubscriptionItemParams,
 } from "@/lib/payments/gateway";
 import { env } from "@/lib/security/env";
+import { loadTaxContext } from "@/lib/tax/context";
 import { euCrossBorderSales } from "@/lib/tax/eu-oss";
 import { shop } from "@/shop.config";
 import { type SubscriptionEmailKind, subscriptionEmail } from "./emails";
@@ -111,6 +113,12 @@ type RenewalInput = Pick<
 export async function quoteRenewal(db: StoreExecutor, s: RenewalInput, now: Date): Promise<Quote> {
   if (!isCurrency(s.currency)) throw new Error(`Unsupported currency ${s.currency}`);
   const market = s.market as MarketKey;
+  // Taxed as the kind of goods the product is today (a renewal is a new sale).
+  const [product] = await db
+    .select({ taxClass: products.taxClass })
+    .from(products)
+    .where(eq(products.id, s.productId))
+    .limit(1);
   const line: PricedLineInput = {
     id: "subscription",
     variantId: s.variantId,
@@ -121,6 +129,7 @@ export async function quoteRenewal(db: StoreExecutor, s: RenewalInput, now: Date
     // The variant's option values as they are now, as names and labels, for the order line's snapshot.
     variantOptions: (await variantOptionPairs(db, [s.variantId])).get(s.variantId) ?? [],
     productCategory: s.productCategory,
+    taxClass: product?.taxClass ?? "standard",
     quantity: s.quantity,
     unitPriceMinor: s.unitPriceMinor,
     // Renewals show no sale saving: the price is the subscriber's fixed price.
@@ -140,6 +149,7 @@ export async function quoteRenewal(db: StoreExecutor, s: RenewalInput, now: Date
     market,
     destinationCountry: s.shippingAddress.country,
     euSales: market === "EU" ? await euCrossBorderSales(db, now) : undefined,
+    taxContext: await loadTaxContext(db, now),
     currency: s.currency,
     lines: [line],
     shipping: s.shipping

@@ -36,5 +36,14 @@ export function ukConsignmentAllowed(q: Pick<Quote, "lines" | "taxInclusive" | "
   return ukConsignmentValueMinor(q) <= UK_CONSIGNMENT_LIMIT_MINOR;
 }
 
+/**
+ * The seller's tax number to print for a sale: the one the tax rules picked when the cart was priced
+ * (src/lib/tax), or for a quote made before that was kept, the UK number on a UK order.
+ */
+export function quoteSellerVatNumber(q: Pick<Quote, "market" | "sellerVatNumber">): string | null {
+  if (q.sellerVatNumber !== undefined) return q.sellerVatNumber;
+  return q.market === "GB" ? ukVatNumber() : null;
+}
+
 export const UK_OVER_LIMIT_MESSAGE =
   "We can't send orders over £135 (before VAT and delivery) to the UK yet. Please remove something to continue.";

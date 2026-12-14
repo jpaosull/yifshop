@@ -7,7 +7,7 @@ import { UK_CONSIGNMENT_LIMIT_MINOR, ukConsignmentAllowed, ukConsignmentValueMin
 import type { MarketKey } from "@/lib/markets";
 import { getTaxCalculator, ossUsesDestinationRate } from "@/lib/tax";
 import { euCrossBorderSales } from "@/lib/tax/eu-oss";
-import { EU_STANDARD_VAT_BP, OSS_THRESHOLD_EUR_MINOR } from "@/lib/tax/rates";
+import { OSS_THRESHOLD_EUR_MINOR, STANDARD_VAT_BP } from "@/lib/tax/rates";
 import { testDb } from "../support/db";
 import { makeCart, makeDiscount, makePaidOrder, makeProduct, midYear, unusedYear } from "./helpers";
 
@@ -119,14 +119,14 @@ describe("EU One Stop Shop threshold", () => {
       ["HU", 2700],
       ["LU", 1700],
     ] as const) {
-      expect(EU_STANDARD_VAT_BP[country]).toBe(bp);
+      expect(STANDARD_VAT_BP[country]).toBe(bp);
       const r = await calc.calculate({
         market: "EU",
         country,
         currency: "EUR",
         euSales: over,
         saleEurMinor: 3900,
-        lines: [{ id: "a", amountMinor: 3900, category: "standard" }],
+        lines: [{ id: "a", amountMinor: 3900, taxClass: "standard" }],
       });
       expect(r.lines[0]!.rateBp).toBe(bp);
       expect(r.lines[0]!.jurisdiction).toBe(country);
@@ -141,7 +141,7 @@ describe("EU One Stop Shop threshold", () => {
         country: "IE",
         currency: "EUR",
         euSales: { currentYearEurMinor: 0, previousYearEurMinor: 0 },
-        lines: [{ id: "a", amountMinor: 100, category: "standard" }],
+        lines: [{ id: "a", amountMinor: 100, taxClass: "standard" }],
       }),
     ).rejects.toThrow();
   });

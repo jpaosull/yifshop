@@ -29,7 +29,7 @@ import { lineTitle } from "@/lib/catalog";
 import { HOLD_MINUTES } from "@/lib/checkout/config";
 import { eurBooks } from "@/lib/checkout/fx";
 import { type CheckoutSnapshot, parseSnapshot } from "@/lib/checkout/start-payment";
-import { ukVatNumber } from "@/lib/checkout/uk";
+import { quoteSellerVatNumber } from "@/lib/checkout/uk";
 import { stopFulfilment } from "@/lib/fulfilment/core";
 import { allocateOrder } from "@/lib/inventory";
 import type { ModuleDeps } from "@/lib/modules/extensions";
@@ -307,7 +307,7 @@ export async function insertOrderFromSnapshot(
       // state delivered to), or the collection point's country.
       taxCountry: q.destinationCountry,
       taxRegion: collection ? pointRegion : (snap.shippingAddress.region ?? null),
-      sellerVatNumber: q.market === "GB" ? ukVatNumber() : null,
+      sellerVatNumber: quoteSellerVatNumber(q),
       taxScheme: q.taxScheme ?? null,
       // The checks the order must pass before it is prepared (an age check, a pharmacist's review).
       checks: plans.flatMap((p) => p.checks ?? []),
@@ -378,6 +378,7 @@ export async function insertOrderFromSnapshot(
       jurisdiction: l.taxJurisdiction,
       taxType: l.taxType,
       rateBp: l.taxRateBp,
+      taxClass: l.taxClass,
       taxableMinor: q.taxInclusive ? l.lineTotalMinor - l.taxMinor : l.lineTotalMinor,
       amountMinor: l.taxMinor,
       currency: q.currency,
@@ -405,6 +406,7 @@ export async function insertOrderFromSnapshot(
       jurisdiction: q.shipping.taxJurisdiction,
       taxType: q.shipping.taxType,
       rateBp: q.shipping.taxRateBp,
+      taxClass: "shipping",
       taxableMinor: q.taxInclusive ? q.shipping.amountMinor - q.shipping.taxMinor : q.shipping.amountMinor,
       amountMinor: q.shipping.taxMinor,
       currency: q.currency,
@@ -419,6 +421,7 @@ export async function insertOrderFromSnapshot(
       jurisdiction: q.giftWrap.taxJurisdiction,
       taxType: q.giftWrap.taxType,
       rateBp: q.giftWrap.taxRateBp,
+      taxClass: "standard",
       taxableMinor: q.taxInclusive ? q.giftWrap.amountMinor - q.giftWrap.taxMinor : q.giftWrap.amountMinor,
       amountMinor: q.giftWrap.taxMinor,
       currency: q.currency,

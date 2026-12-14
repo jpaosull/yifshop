@@ -172,7 +172,7 @@ The shop is at http://localhost:3000 and the admin at http://localhost:3000/admi
 
 ## Before you take real money
 
-Yifshop gives you a working shop, not legal or tax advice. The tax code assumes a seller in Ireland registered for Irish VAT; check [the tax notes](docs/features.md#tax-and-money-notes) with your accountant. Have the legal page templates checked for where you sell. Replace the placeholder exchange rates before the UK or US market takes orders. `pnpm launch:check` lists all of it.
+Yifshop gives you a working shop, not legal or tax advice. The shop works tax out from where you're based and a few yes/no questions in the admin, and explains what it charges in plain words ([docs/tax.md](docs/tax.md)); have your accountant confirm the rates and your answers. Have the legal page templates checked for where you sell. Replace the placeholder exchange rates before the UK or US market takes orders. `pnpm launch:check` lists all of it.
 
 ## Documentation
 
@@ -198,7 +198,7 @@ Yifshop gives you a working shop, not legal or tax advice. The tax code assumes 
 
 # Yifshop: notes for Claude
 
-A reusable template for small online shops. A single Next.js 16 app (App Router, Cache Components on), React 19, Tailwind 4, Drizzle with Postgres, Stripe, Better Auth for customers and a separate sign-in for staff. `README.md` has the overview and the launch checklist; `docs/features.md` (sales, pre-orders, subscriptions, tax), `docs/operations.md` (fulfilment, stock, jobs), `docs/deploy.md` and `docs/updating.md` (template releases) have the detail. To make this template someone's shop, use the `new-shop` skill (see "Skills and recipes" below).
+A reusable template for small online shops. A single Next.js 16 app (App Router, Cache Components on), React 19, Tailwind 4, Drizzle with Postgres, Stripe, Better Auth for customers and a separate sign-in for staff. `README.md` has the overview and the launch checklist; `docs/features.md` (sales, pre-orders, subscriptions), `docs/tax.md` (tax), `docs/operations.md` (fulfilment, stock, jobs), `docs/deploy.md` and `docs/updating.md` (template releases) have the detail. To make this template someone's shop, use the `new-shop` skill (see "Skills and recipes" below).
 
 `AGENTS.md` is written by `next dev`: this Next.js version differs from older ones, so read the guide in `node_modules/next/dist/docs/` before changing routing, caching or config.
 
@@ -217,6 +217,7 @@ A reusable template for small online shops. A single Next.js 16 app (App Router,
 - **This is a template.** Nothing specific to one shop belongs outside `src/shop.config.ts`, `src/db/seed.ts`, `public/`, the shadcn theme tokens on `:root` in `src/app/globals.css` and the colours in `src/app/_brand/site.ts`. Read the shop's name and details from `shop`, never hard-code them.
 - **Money** is integer minor units plus an ISO currency (`src/lib/money`). Never floats, never converted between currencies for display.
 - **Prices** come from the database per variant and market at the moment they are used, always through `getEffectivePrices` (`src/lib/catalog/pricing.ts`), which applies a sale while its window is open and works out the was-price (in IE and EU the lowest price of the 30 days before the sale, from the append-only `price_history`). Admin price and sale changes write `price_history`. The cart and checkout never trust a price, a product field definition or stock sent by the browser.
+- **Tax** follows where the business is based (`seller.country`), where the owner says it is registered (`tax_registrations`, answered in the admin under Settings, Tax) and where the goods go, never the market: `taxPosition` in `src/lib/tax/position.ts` decides, `rates.ts` holds the rates by kind of goods (`products.tax_class`), and every caller prices through `getTaxCalculator` with `loadTaxContext`. Nobody is asked to type a rate, and anything shown to the owner about tax is in plain words from `src/lib/tax/explain.ts` (no jargon: `docs/tax.md`).
 - **Order status** changes only through `moveOrder` (`src/lib/orders/status.ts`), which enforces the allowed steps and writes the status log. The status log and the audit log are append-only (database triggers).
 - **Input** from forms and webhooks is validated with zod before use. Admin changes go through the `MutationSpec` pattern in `src/lib/auth/admin/mutations.ts`, which checks the role and writes the audit log.
 - **Customer data** is always read scoped to its owner (signed-in customer, or the guest token for that order).
@@ -255,7 +256,7 @@ Code changes that come up often:
 
 - **Add a page**: `src/app/[market]/<name>/page.tsx`, text from `shop` where it applies, then a `footerLinks` entry in `src/shop.config.ts`.
 - **Add a product field type**: the `ProductField` type in `src/db/tables/catalog.ts` (jsonb, no migration), `fieldSchema` in `src/lib/catalog/admin.ts`, the field schema in `src/lib/checkout/quote.ts`, the check in `src/lib/cart/personalisation.ts`, the inputs in `src/components/cart/AddToCartForm.tsx` and `src/components/checkout/SelfServiceForms.tsx`. Test in `test/checkout/`.
-- **Add a market** (a new country): a `MarketCode`, `MarketKey` and entry in `MARKETS` in `src/lib/markets.ts`, a tax calculator in `src/lib/tax/`, its `SHIPPING` row in `src/db/seed.ts`, each module's rules for it (`src/modules/age-restricted/markets.ts`, `src/modules/pharmacy/markets.ts`), then list it in `markets` in `src/shop.config.ts`. Prices and the admin switch per market follow from the key.
+- **Add a market** (a new country): a `MarketCode`, `MarketKey` and entry in `MARKETS` in `src/lib/markets.ts`, its rates in `src/lib/tax/rates.ts` (and a case in `taxPosition` if its tax works differently), its `SHIPPING` row in `src/db/seed.ts`, each module's rules for it (`src/modules/age-restricted/markets.ts`, `src/modules/pharmacy/markets.ts`), then list it in `markets` in `src/shop.config.ts`. Prices and the admin switch per market follow from the key.
 - **Change an email**: the text is in `src/lib/email/*`, `src/lib/auth/email.ts`, `src/lib/subscriptions/emails.ts` and `src/lib/newsletter/email.ts`. Escape anything a customer typed with `escapeHtml`.
 - **Add an admin screen**: a page in `src/app/admin/(console)/<slug>/` that calls `requireAdmin(permission)`, an entry in `ADMIN_SECTIONS` (`src/lib/auth/admin/roles.ts`), and each change as a `MutationSpec` plus function wired with `adminAction` (`src/lib/admin-data/action.ts`). Test with `run` from `test/admin/helpers.ts`.
 
@@ -1516,10 +1517,11 @@ Non-prescription medicines (general sale and pharmacy-only) can be sold, off in 
 
 These are assumptions built into the code. They are marked in the source, and they are yours to confirm.
 
-- **Rates** in `src/lib/tax/rates.ts` are the standard, reduced and zero VAT rates for Ireland and the UK. A product's `category` picks its rate; everything is standard-rated unless you map a category there.
-- **EU sales** are charged Irish VAT until your cross-border sales in a year pass the EU's €10,000 one-stop-shop threshold. After that the shop charges the buyer's country's standard rate, which you then declare through an OSS registration. Click and collect orders are a domestic sale in the point's country and don't count towards the threshold (see `docs/delivery-dates.md`; check with your accountant).
-- **UK sales** stay closed until `UK_VAT_REGISTERED` and `UK_VAT_NUMBER` are set, and orders over £135 are refused (see `src/lib/checkout/uk.ts`).
-- **US sales** charge no sales tax; `src/lib/tax/us-nexus.ts` watches each state's threshold and warns in the exceptions queue. The thresholds there need checking against each state.
+- **Tax** is worked out from where the business is based (`seller.country` in `src/shop.config.ts`), the owner's answers in the admin under Settings, Tax (is the business registered for VAT, has it joined the EU One Stop Shop, does it have a UK VAT number) and what kind of thing each product is. Nobody types a rate, and the Tax page says in plain words what each country is charged, why, and what needs doing. [`docs/tax.md`](tax.md) has all of it, and what isn't done yet.
+- **Rates** in `src/lib/tax/rates.ts` are the standard VAT rates for the EU and the UK and the lower rates for printed books, everyday food and children's clothes where a country has one. Where the shop has no rate on file it charges the standard rate and asks you to get the right one from your accountant.
+- **EU sales** are charged the home country's VAT until your sales to other EU countries in a year pass the EU's €10,000 limit, or you say you have joined the One Stop Shop. After that the shop charges the buyer's country's rate. Click and collect orders are a sale in the point's country and don't count towards the limit (see `docs/delivery-dates.md`; check with your accountant).
+- **UK sales** stay closed until you answer yes to "Do you have a UK VAT number?" (or `UK_VAT_REGISTERED` and `UK_VAT_NUMBER` are set), and orders over £135 are refused (see `src/lib/checkout/uk.ts`).
+- **US sales** charge no sales tax; `src/lib/tax/us-nexus.ts` watches each state's threshold and warns in the exceptions queue and on the Tax page. The thresholds there need checking against each state.
 - **Exchange rates** for the euro value of pound and dollar orders are fixed placeholders in `src/lib/checkout/fx.ts`. Replace them before a non-euro market takes real orders.
 
 ---
@@ -2697,6 +2699,85 @@ changes), `src/components/catalog/ProductDetails.tsx`, `src/lib/media/document.t
 
 ---
 
+<!-- source: https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/tax.md -->
+
+# Tax
+
+Most people who run a small shop don't know what a "distance sale" or a "one-stop shop" is, and shouldn't have to. The shop works tax out from three things the owner does know, and says what it is doing in plain words:
+
+1. **Where the business is based**: `seller.country` in `src/shop.config.ts`.
+2. **Where it is registered for tax**: a few yes/no questions in the admin under Settings, Tax.
+3. **What kind of thing each product is**: "Most things", "Printed books", "Everyday food and drink", "Children's clothes and shoes", chosen on the product.
+
+Nobody types a tax rate. The rates ship with the template (`src/lib/tax/rates.ts`).
+
+This is a working tax engine, not tax advice. Every rate and rule here is for your accountant to confirm before launch, and `pnpm launch:check` says so until they have.
+
+## The Tax page in the admin
+
+Settings, Tax (owner only) has four parts.
+
+- **What you need to do.** A short list, most urgent first, each saying why it matters and what happens if you leave it. For example: "Say whether the business is registered for VAT in Ireland", "You're close to the EU's €10,000 limit", "Ask your accountant for the VAT rate on everyday food and drink in Italy". When there is nothing to do, it says so.
+- **The questions.** "Is the business registered for VAT in Ireland?", "Have you joined the EU One Stop Shop?", "Do you have a UK VAT number?". Only the ones that apply to the countries the shop sells to are asked. A yes takes the tax number and, if the registration starts on a later day, that day: the shop switches over on it.
+- **What your customers are charged.** For every country the shop delivers to: the rate, and a sentence saying why.
+- **Rates from your accountant.** Only for when your accountant gives you a different rate for one kind of goods in one country. It wins over the built-in rate from the next order.
+
+Every change is recorded in the audit log.
+
+## What the shop does with the answers
+
+| The sale | What is charged |
+|---|---|
+| In the home country | The home country's VAT. None at all if the business has said it isn't registered. |
+| Sent to another EU country, under the EU's €10,000 a year limit | The home country's VAT, as for a sale at home. |
+| Sent to another EU country, once the One Stop Shop is joined or the limit is passed | That country's VAT, at the rate for the kind of goods. |
+| Sent to a country where the business has its own registration | That country's VAT. |
+| Collected from a collection point in another country | That country's VAT (it is a sale there), and a to-do if there is no registration there. |
+| Sent to the UK from outside it | UK VAT, on orders up to £135. UK checkout stays closed until the owner says the business is registered. |
+| Sent to the United States | No sales tax yet. `src/lib/tax/us-nexus.ts` watches each state's limit and the Tax page says when one is near. |
+| Sent anywhere the business has no registration | Nothing at checkout; the customer may be asked for import tax on delivery. |
+
+Until the home question is answered, the shop charges the home country's VAT as if the business were registered, and the launch check fails.
+
+Prices in the shop include VAT (except in the US market), so a different rate changes how much of the price is VAT, never what the customer pays.
+
+Each order keeps why it was taxed the way it was (`orders.tax_scheme`), the tax number it was sold under, and a tax line per order line with the country, rate and kind of goods. The admin's order page shows it as a sentence under "Why this tax".
+
+## Kinds of goods
+
+A product's kind (`products.tax_class`, "What kind of thing is it, for tax?" on the product page, `taxClass` in a product file) picks the rate in each country. The built-in table has, checked against the European Commission's Taxes in Europe Database on 14 December 2026:
+
+- the standard rate for the 27 EU countries and the UK;
+- printed books in every country that has a lower rate for them;
+- everyday food and drink where one rate covers it. Nine countries split food across several rates (Austria, Croatia, Cyprus, Hungary, Italy, Latvia, Portugal, Slovakia, Spain): the shop charges the standard rate there and the Tax page asks you to get the rate from your accountant;
+- children's clothes and shoes in Ireland, the UK and Luxembourg, the only three with a rate for them.
+
+Where the shop has no rate on file for a kind of goods in a country, it uses that country's standard rate and tells you. That is the safe side: more VAT declared than owed, never less, and the customer pays the same.
+
+A rate change with a start date goes in `RATE_CHANGES`, so it can ship ahead of the day and old sales stay as they were.
+
+## For developers
+
+- `src/lib/tax/position.ts` decides which tax applies (pure: `taxPosition(context, sale)`). `rates.ts` gives the rate. `index.ts` does the arithmetic behind the `TaxCalculator` interface; put another calculator in `getTaxCalculator` to use a tax service for a market.
+- `explain.ts` turns a position into a sentence and the shop's situation into the to-do list. Keep its words free of tax jargon: there is a test for that.
+- `context.ts` loads the owner's answers. While the admin holds no answer for a place it falls back to `seller.vatNumber` in the config (registered at home) and to `UK_VAT_REGISTERED` and `UK_VAT_NUMBER`.
+- The owner's answers are shop-wide rows, and tests share one database: a test that saves one runs in a transaction it rolls back (`test/admin/tax.test.ts`).
+
+## Not done yet
+
+- A VAT and One Stop Shop report by country and rate, and refunds taking their tax back out of it.
+- Business customers: a VAT number at checkout, reverse charge, tax-exempt customers.
+- US sales tax once registered in a state.
+- Duties, and UK orders over £135.
+- Numbered VAT invoices.
+- Real exchange rates (`src/lib/checkout/fx.ts` is still a fixed placeholder).
+- Northern Ireland is treated as the rest of the UK. For goods it follows EU VAT rules: check with your accountant before selling there.
+- The line under prices ("Prices include VAT") and the footer don't change when the business isn't VAT registered. Change `taxNote` in `src/lib/markets.ts` if that is you.
+- Delivery is taxed at the standard rate of the country that applies, whatever is in the parcel.
+- Markets are still the four in `src/lib/markets.ts`, and the EU market is "every EU country except Ireland". A business based elsewhere needs that list changed too.
+
+---
+
 <!-- source: https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/updating.md -->
 
 # Updating your shop
@@ -2822,7 +2903,8 @@ A full example is in `example-product.json` next to this file.
 | `title` | string, required | |
 | `summary` | string | One line under the title. Up to 200 characters. |
 | `description` | string | Plain text; a blank line starts a new paragraph. |
-| `category` | string | Picks the tax rate (`PRODUCT_TAX_CATEGORY` in `src/lib/tax/rates.ts`). Default `general`. |
+| `category` | string | The shop's own grouping. Default `general`. |
+| `taxClass` | string | What kind of thing it is for tax: `standard` (most things, the default), `books` (printed books), `food` (everyday groceries, not sweets or drinks), `childrens_clothing`, `zero` (only if the owner's accountant says no VAT applies). The shop picks each country's rate from it (`docs/tax.md`). Ask the owner if unsure; never guess a lower rate. |
 | `status` | `"live"` or `"draft"` | A new product defaults to `live`. Draft hides it. |
 | `availability` | `"available"`, `"preorder"`, `"coming_soon"` | |
 | `expected` | string or null | Read after "Expected": `"March 2027"`. For pre-order and coming soon. |
@@ -2942,7 +3024,7 @@ The older format, one `title` per variant and no `options`, still works: the tit
 }
 ```
 
-In Ireland 700 ml at 40% must cost at least EUR 22.10. Check the category's tax rate with the owner: alcohol is often not `general`.
+In Ireland 700 ml at 40% must cost at least EUR 22.10. Alcohol is taxed at the standard rate: leave `taxClass` out.
 
 **Medicines (non-prescription)** (the pharmacy module, `src/modules/pharmacy`; without it the key is refused). Set `medicine`: `category` is `"general_sale"` or `"pharmacy_only"`; prescription-only is refused and can't be sold. `ingredients` lists each active ingredient by name with its strength per unit (a tablet, a ml) and unit (`mg`, `mcg`, `g`, `ml`, `iu`, `percent`); new names join the shop's ingredient list. Optional: `unitsPerPack`, `doseForm`, `leafletUrl` (https), `warnings`, `questions` (asked at checkout; each answer leads to `allow`, `warn`, `block` or `review`) and `limits` (`days: null` per order, or a number of days per customer; `maxPacks`, or `maxMg` on an ingredient in the admin). Which medicines, questions and limits are a pharmacist's decision, not yours: ask the owner, and point them to `docs/medicines.md`. Don't switch the category on in `src/shop.config.ts` unasked. Medicines can't have `subscribe` or `restricted`. Never add them to the seed's sample products. Example file:
 
@@ -3032,7 +3114,9 @@ After any code change, run `pnpm check`. For anything visible, also run `pnpm de
 | Prices per market | Each variant's prices | Seed `prices`, `pnpm product add`, or the product page in `/admin/catalogue`. Each market has its own price in its own currency; nothing is converted. | code or admin | Product page in each market |
 | Delivery rates | `SHIPPING` in `src/db/seed.ts` (first seed only); `/admin/shipping` | The seed never changes a rate that exists. After the first seed, change rates in `/admin/shipping`. | admin (code before first seed) | Cart and checkout in each market |
 | Free-delivery threshold | `/admin/shipping`: "free over" on the rate | Minor units in that market's currency. The seed doesn't set it. | admin | The cart shows "Spend X more for free delivery" |
-| Tax category of a product | `PRODUCT_TAX_CATEGORY` in `src/lib/tax/rates.ts`; the product's `category` | Map the category to `reduced` or `zero`. Rates are in the same file. Every rate is to be confirmed with an accountant. | code | Checkout totals; `test/tax.test.ts` |
+| Tax: where the business is based | `src/shop.config.ts`: `seller.country` | The ISO country the business is run from. Tax starts from it (`docs/tax.md`). | code | `/admin/tax` names the country in its first question |
+| Tax: VAT registration, EU One Stop Shop, UK VAT number | `/admin/tax` (owner) | The owner answers yes or no to each question; a yes takes the tax number. These are the owner's facts: ask, never guess. The page then lists what each country is charged and why, and what needs doing. | admin | `/admin/tax`: "What your customers are charged"; `pnpm launch:check` |
+| Tax: what kind of thing a product is | The product page in `/admin/catalogue`: "What kind of thing is it, for tax?"; `taxClass` in a product file | Most things, printed books, everyday food, children's clothes. The shop picks each country's rate; nobody types one. A rate from the owner's accountant goes in `/admin/tax`, "Rates from your accountant". | admin or code | Checkout totals; the admin order page's "Why this tax" |
 | Change window after an order | `src/shop.config.ts`: `holdMinutes` | Minutes; 0 turns it off. | code | Order page after a test order |
 | Customer returns window | `src/shop.config.ts`: `returnWindowDays` | Days after delivery; 0 means only staff open returns. | code | Order page of a delivered order |
 | Ways to pay by card, wallet, Klarna, iDEAL and so on | `src/shop.config.ts`: `paymentMethods`; then the Stripe Dashboard: Settings, Payment methods; express buttons with `expressCheckout` in `src/shop.config.ts` | `paymentMethods: "cards"` (the default) offers cards, Apple Pay, Google Pay and Link, which confirm at once. `"all"` shows every method turned on in Stripe; redirect methods come back to the confirmation page, and bank debits can take days (avoid with dated orders). Apple Pay needs the domain registered with `pnpm stripe:setup --url https://...`. `expressCheckout: { cart: true, product: false }` puts Apple Pay, Google Pay and Link buttons on the cart (and, with `product: true`, product pages). Subscriptions only get methods Stripe can save. `docs/deploy.md`, "Payment methods". | Stripe dashboard and code | Checkout's payment choices; the cart page on a phone with a wallet (HTTPS only) |
@@ -3100,7 +3184,7 @@ Change only these places. Everything else reads from them. The `customise-shop` 
 2. **`src/db/seed.ts`**: replace `PRODUCTS` with the real ones, and set `SHIPPING` (one rate per market) and `SUPPLIER` (or empty its `items`). The `add-product` skill covers each kind of product: options, personalised fields, pre-order, coming soon, sales, subscriptions.
 3. **`public/products/`**: the product photos. Remove the sample SVGs once nothing in the seed uses them.
 4. **Look**: the theme tokens on `:root` in `src/app/globals.css`, the same colours in `BRAND` in `src/app/_brand/site.ts`, the font in `src/app/layout.tsx`, and the logo in `src/app/_brand/logo.tsx` and `src/app/_brand/mark.tsx` if they have one. Keep the token names; change their values.
-5. **Tax**: if a product is not standard-rated, map its category in `PRODUCT_TAX_CATEGORY` in `src/lib/tax/rates.ts`. If the seller is not an Irish VAT-registered business, say clearly that the tax code assumes one and needs reworking with their accountant before launch.
+5. **Tax** (`docs/tax.md`): set `seller.country` in `src/shop.config.ts` to the country the business is run from, and give each product that isn't taxed at the standard rate its `taxClass` (`books`, `food`, `childrens_clothing`). Ask the owner, in these words, whether the business is registered for VAT (and its VAT number), whether it has joined the EU One Stop Shop, and whether it has a UK VAT number; they answer the same questions in the admin under Settings, Tax once it runs. Never guess an answer or a rate. Say clearly that the rates need their accountant's check before launch, and that a business based outside the EU and the UK, or a market beyond the four built in, needs more work first.
 
 Do not hard-code the shop's name or details anywhere else; read them from `shop`. A page the template lacks (about, FAQ) goes under `src/app/[market]/` and is linked from `footerLinks`.
 

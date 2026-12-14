@@ -106,10 +106,13 @@ export function orderConfirmationEmail(opts: {
   if (!q.taxInclusive) totals.push(["Tax", fmt(q.taxMinor)]);
   totals.push(["Total", fmt(q.totalMinor)]);
   if (q.saleSavingsMinor > 0) totals.push(["You saved", fmt(q.saleSavingsMinor + q.discountMinor)]);
-  const vatNumber = q.market === "GB" ? opts.sellerVatNumber : shop.seller.vatNumber;
-  const vatNote = q.taxInclusive
-    ? `Includes VAT of ${fmt(q.taxMinor)}.${vatNumber ? ` VAT number ${vatNumber}.` : ""}`
-    : "";
+  // The tax number the sale was made under (src/lib/tax), else the home one from the config for an order
+  // made before that was kept. No VAT line at all when no VAT was charged (a seller that isn't registered).
+  const vatNumber = opts.sellerVatNumber ?? (q.market === "GB" ? null : shop.seller.vatNumber);
+  const vatNote =
+    q.taxInclusive && q.taxMinor > 0
+      ? `Includes VAT of ${fmt(q.taxMinor)}.${vatNumber ? ` VAT number ${vatNumber}.` : ""}`
+      : "";
 
   const offline = opts.offlinePayment;
   const payLines = offline

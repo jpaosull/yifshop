@@ -164,7 +164,7 @@ The shop is at http://localhost:3000 and the admin at http://localhost:3000/admi
 
 ## Before you take real money
 
-Yifshop gives you a working shop, not legal or tax advice. The tax code assumes a seller in Ireland registered for Irish VAT; check [the tax notes](docs/features.md#tax-and-money-notes) with your accountant. Have the legal page templates checked for where you sell. Replace the placeholder exchange rates before the UK or US market takes orders. `pnpm launch:check` lists all of it.
+Yifshop gives you a working shop, not legal or tax advice. The shop works tax out from where you're based and a few yes/no questions in the admin, and explains what it charges in plain words ([docs/tax.md](docs/tax.md)); have your accountant confirm the rates and your answers. Have the legal page templates checked for where you sell. Replace the placeholder exchange rates before the UK or US market takes orders. `pnpm launch:check` lists all of it.
 
 ## Documentation
 

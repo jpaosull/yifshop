@@ -19,6 +19,7 @@ import { shopModules } from "../src/lib/modules/registry";
 import { strandedModuleWorkFindings } from "../src/lib/modules/removal";
 import { env } from "../src/lib/security/env";
 import { turnstileTestKeyProblem } from "../src/lib/security/turnstile";
+import { taxLaunchFindings } from "../src/lib/tax/launch";
 import { shop } from "../src/shop.config";
 import { requiredFromEnvExample } from "./lib";
 import { stripeKeyMode } from "./stripe-events";
@@ -254,6 +255,8 @@ async function catalogueChecks() {
     }
     // Work a removed module left behind: checks nothing decides, payments nothing can follow or refund.
     for (const f of await strandedModuleWorkFindings(db)) add(f.level, f.what, f.fix);
+    // Tax: the questions the owner hasn't answered in the admin, and anything overdue (src/lib/tax).
+    for (const f of await taxLaunchFindings(db)) add(f.level, f.what, f.fix);
   } catch (err) {
     add(
       "warn",

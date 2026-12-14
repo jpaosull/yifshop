@@ -133,7 +133,7 @@ export default async function VariantPage({
         <VariantSection
           productId={product.id}
           variant={variant ?? null}
-          category={product.category}
+          taxClass={product.taxClass}
           canWrite={canWrite}
           levels={levels}
           options={options}

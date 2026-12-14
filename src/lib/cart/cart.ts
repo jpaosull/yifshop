@@ -440,6 +440,8 @@ export type CartLineView = ProductExtensions &
     /** When a pre-order is expected, in the shop's words. */
     expected: string | null;
     productCategory: string;
+    /** What kind of goods it is for tax (products.tax_class). */
+    taxClass: string;
     title: string;
     photos: ProductPhoto[];
     /** The photo for this line: the variant's own, else its option values' (the navy one), else the first. */
@@ -483,6 +485,7 @@ export async function listLines(db: StoreExecutor, cartId: string): Promise<Cart
       availability: products.availability,
       expected: products.expected,
       productCategory: products.category,
+      taxClass: products.taxClass,
       ...moduleProductColumns(),
       ...moduleVariantColumns(),
       title: products.title,

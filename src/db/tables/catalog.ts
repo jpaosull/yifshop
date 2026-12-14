@@ -186,8 +186,13 @@ export const products = pgTable(
      * "Expected" ("March 2027", "in spring"). Null: no date is promised.
      */
     expected: text("expected"),
-    /** Decides the tax rate (src/lib/tax/rates.ts PRODUCT_TAX_CATEGORY). Unknown categories are standard-rated. */
+    /** The shop's own grouping of its products. */
     category: text("category").notNull().default("general"),
+    /**
+     * What kind of goods this is for tax: a key from src/lib/tax/classes.ts ("standard", "books", ...). It
+     * picks the rate in each country; "standard" is right for most things.
+     */
+    taxClass: text("tax_class").notNull().default("standard"),
     /** Alcohol, tobacco or nicotine (vapes, e-liquids, pouches); null for an ordinary product. */
     restricted: restrictedCategory("restricted"),
     /**

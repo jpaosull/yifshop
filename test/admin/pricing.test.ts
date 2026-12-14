@@ -100,9 +100,9 @@ describe("margin", () => {
 
   it("takes the VAT rate from the market and the product's tax category", () => {
     expect(vatRateBp("IE")).toBe(2300);
-    expect(vatRateBp("IE", "reduced")).toBe(1350);
+    expect(vatRateBp("IE", "books")).toBe(0);
     expect(vatRateBp("EU", "zero")).toBe(0);
-    expect(vatRateBp("GB", "reduced")).toBe(500);
+    expect(vatRateBp("DE", "books")).toBe(700);
     expect(vatRateBp("US")).toBe(0);
     // Unmapped categories are standard-rated.
     expect(vatRateForProduct("GB", "general")).toBe(2000);
