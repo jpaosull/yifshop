@@ -38,5 +38,10 @@ export {
   unsubscribeByToken,
   unsubscribeEmail,
 } from "./service";
-export { NEWSLETTER_CONSENT_TEXT, NEWSLETTER_SOURCES, type NewsletterSource } from "./text";
+export {
+  NEWSLETTER_CONSENT_TEXT,
+  NEWSLETTER_SOURCES,
+  type NewsletterSource,
+  STAFF_RECORDED_CONSENT_TEXT,
+} from "./text";
 export { CONFIRM_TTL_HOURS, unsubscribeToken, verifyUnsubscribeToken } from "./tokens";

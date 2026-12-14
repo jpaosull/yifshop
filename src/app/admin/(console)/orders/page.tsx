@@ -1,9 +1,10 @@
-import { SearchIcon } from "lucide-react";
+import { PlusIcon, SearchIcon } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { listOrders, orderFilterSchema } from "@/lib/admin-data/orders";
+import { can } from "@/lib/auth/admin/roles";
 import { requireAdmin } from "@/lib/auth/admin/session";
 import { displayMinor } from "@/lib/catalog/pricing";
 import { getDb } from "@/lib/db";
@@ -17,7 +18,9 @@ export const instant = false;
 const PATH = "/admin/orders";
 
 export default async function OrdersPage({ searchParams }: PageProps<"/admin/orders">) {
-  await requireAdmin("orders:read");
+  const { admin } = await requireAdmin("orders:read");
+  // Draft orders (built in the admin for phone, email and in-person orders) need orders:create.
+  const drafts = can(admin.role, "orders:create");
   const raw = await searchParams;
   const f = orderFilterSchema.parse(
     Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v])),
@@ -48,6 +51,14 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ord
       title="Orders"
       width="wide"
       subtitle="Newest first. Open an order to see what was bought, mark it shipped, refund it or read its history. Pre-orders wait in Being prepared until you ship them."
+      primaryAction={
+        drafts ? (
+          <Button nativeButton={false} render={<Link href="/admin/orders/drafts/new" />}>
+            <PlusIcon data-icon="inline-start" />
+            Create order
+          </Button>
+        ) : null
+      }
     >
       <IndexTable
         tabs={[
@@ -57,6 +68,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ord
             href: tabHref(s),
             active: f.status === s,
           })),
+          ...(drafts ? [{ label: "Drafts", href: "/admin/orders/drafts", active: false }] : []),
         ]}
         toolbar={
           <form className="flex w-full flex-wrap items-center gap-2">

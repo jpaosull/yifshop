@@ -19,6 +19,10 @@ export type DiscountDef = {
   perCustomerLimit: number | null;
   redemptionCount: number;
   active: boolean;
+  /** A staff discount on an admin draft: only this cart may use it (pricing.ts). Absent or null: any cart. */
+  cartId?: string | null;
+  /** The most it takes off (a staff discount's approved amount). Absent or null: no cap. */
+  maxAmountMinor?: number | null;
 };
 
 export type DiscountContext = {
@@ -85,17 +89,18 @@ export function evaluateDiscount(d: DiscountDef, ctx: DiscountContext): Discount
   if (d.minSubtotalMinor !== null && ctx.subtotalMinor < d.minSubtotalMinor) {
     return { ok: false, reason: "below_minimum" };
   }
+  const cap = d.maxAmountMinor ?? Number.POSITIVE_INFINITY;
   switch (d.kind) {
     case "percent": {
       const off = percentOf(money(ctx.subtotalMinor, ctx.currency), d.percentBp ?? 0, "half_up").amountMinor;
-      return { ok: true, amountOffMinor: Math.min(off, ctx.subtotalMinor), freeShipping: false };
+      return { ok: true, amountOffMinor: Math.min(off, cap, ctx.subtotalMinor), freeShipping: false };
     }
     case "fixed": {
       // A fixed code must name its currency (enforced by a check constraint).
       if (!d.currency) return { ok: false, reason: "wrong_currency" };
       return {
         ok: true,
-        amountOffMinor: Math.min(d.amountMinor ?? 0, ctx.subtotalMinor),
+        amountOffMinor: Math.min(d.amountMinor ?? 0, cap, ctx.subtotalMinor),
         freeShipping: false,
       };
     }
@@ -123,6 +128,8 @@ export async function findDiscountByCode(db: StoreExecutor, code: string): Promi
       perCustomerLimit: discounts.perCustomerLimit,
       redemptionCount: discounts.redemptionCount,
       active: discounts.active,
+      cartId: discounts.cartId,
+      maxAmountMinor: discounts.maxAmountMinor,
     })
     .from(discounts)
     .where(eq(discounts.code, normal))
