@@ -53,3 +53,28 @@ describe("dev-login", () => {
     expect((await getAdminSession(db, second.sessionToken))?.stage).toBe("active");
   });
 });
+
+describe("dev-login link (/admin/sign-in/dev)", () => {
+  const token = "abcdefghijklmnopqrstuvwxyz012345";
+  const get = async (host: string, t = token) => {
+    const { NextRequest } = await import("next/server");
+    const { GET } = await import("@/app/admin/(auth)/sign-in/dev/route");
+    return GET(new NextRequest(`http://${host}/admin/sign-in/dev?token=${t}`, { headers: { host } }));
+  };
+
+  it("sets the admin cookie and goes to /admin on this machine", async () => {
+    const res = await get("localhost:3001");
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("http://localhost:3001/admin");
+    const cookie = res.headers.get("set-cookie") ?? "";
+    expect(cookie).toContain(token);
+    expect(cookie).toMatch(/HttpOnly/i);
+    expect(cookie).toMatch(/SameSite=strict/i);
+  });
+
+  it("is a 404 for another host or a malformed token", async () => {
+    expect((await get("shop.example.com")).status).toBe(404);
+    expect((await get("localhost:3001", "x")).status).toBe(404);
+    expect((await get("localhost:3001", "a%22%3B%20Path%3D%2F")).status).toBe(404);
+  });
+});

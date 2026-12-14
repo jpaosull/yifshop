@@ -4,13 +4,13 @@
 //   pnpm admin create --email staff@example.com --name "Name" --role staff|support|pharmacist
 //   pnpm admin reset-totp --email someone@example.com
 //   pnpm admin sign-in-link --email you@example.com [--base https://your-shop.example]
-//   pnpm admin dev-login --email you@example.com [--name "Your Name"]   (local development only)
+//   pnpm admin dev-login --email you@example.com [--name "Your Name"] [--base http://localhost:3001]   (local only)
 //
 // sign-in-link prints a one-time sign-in link instead of emailing it (for when email isn't set up yet).
 // The link is a credential: it works once, for 15 minutes, and still needs the TOTP second factor.
 //
-// dev-login opens a signed-in admin session without the email link or an authenticator app, and prints how to
-// use it. It refuses unless this is development against a database on this machine.
+// dev-login opens a signed-in admin session without the email link or an authenticator app, and prints a link
+// (/admin/sign-in/dev) that sets its cookie in the browser. It refuses unless this is development against a database on this machine.
 //
 // The new admin signs in at /admin/sign-in with an email link and must set up TOTP on first sign-in.
 import { parseArgs } from "node:util";
@@ -76,7 +76,7 @@ async function main() {
     } else if (command === "dev-login") {
       const base = z
         .url()
-        .parse(values.base ?? "http://localhost:3000")
+        .parse(values.base ?? process.env.BETTER_AUTH_URL ?? "http://localhost:3000")
         .replace(/\/+$/, "");
       const login = await devLogin(db, { email, name: values.name });
       if (login.created) console.log(`Created owner ${login.email}.`);
@@ -85,7 +85,11 @@ async function main() {
         [
           `Signed in as ${login.email} (local only; this session lasts until ${login.expiresAt.toLocaleTimeString()}).`,
           "",
-          `Open ${base}/admin, then paste this into the browser's developer console on that page and reload:`,
+          "Open this link in your browser to go straight to the admin (it works on this machine only):",
+          "",
+          `${base}/admin/sign-in/dev?token=${encodeURIComponent(login.sessionToken)}`,
+          "",
+          `Or open ${base}/admin, paste this into the browser's developer console on that page and reload:`,
           "",
           `document.cookie = "${login.cookieName}=${login.sessionToken}; path=/; max-age=${maxAge}; samesite=strict";`,
           "",
