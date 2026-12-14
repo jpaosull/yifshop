@@ -3,6 +3,7 @@
 // sections, so nothing a market layout adds (the age gate) is shown over them.
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { moduleStorefrontPage } from "@/lib/modules/pages";
 import { shopModules } from "@/lib/modules/registry";
 
 // Per request, like the market sections (a module page may read the request).
@@ -10,9 +11,7 @@ export const instant = false;
 
 async function find(params: Promise<{ module: string; path?: string[] }>) {
   const { module: id, path = [] } = await params;
-  const m = shopModules().find((x) => x.id === id);
-  const page = m?.ui ? (await m.ui()).pages?.[path.join("/")] : undefined;
-  return page ?? null;
+  return moduleStorefrontPage(id, path);
 }
 
 export async function generateStaticParams() {

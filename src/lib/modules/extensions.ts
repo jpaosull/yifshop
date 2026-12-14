@@ -47,10 +47,6 @@ export interface VariantExtensions {}
 // biome-ignore lint/suspicious/noEmptyInterface: filled in by modules
 export interface CheckoutErrorCodes {}
 
-/** Counts a module's erasure reports, as keys (`birthDates: true`). */
-// biome-ignore lint/suspicious/noEmptyInterface: filled in by modules
-export interface ErasureCountKeys {}
-
 /** A module's admin permissions, as keys (`"medicines:review": true`). Roles come from the module. */
 // biome-ignore lint/suspicious/noEmptyInterface: filled in by modules
 export interface ModulePermissionKeys {}

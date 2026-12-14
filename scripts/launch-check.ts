@@ -16,6 +16,7 @@ import { indexNowKeyLaunchFindings } from "../src/lib/discoverability/indexnow";
 import { CRON_SECRET_MIN_LENGTH } from "../src/lib/jobs/auth";
 import { MARKETS } from "../src/lib/markets";
 import { shopModules } from "../src/lib/modules/registry";
+import { strandedModuleWorkFindings } from "../src/lib/modules/removal";
 import { env } from "../src/lib/security/env";
 import { turnstileTestKeyProblem } from "../src/lib/security/turnstile";
 import { shop } from "../src/shop.config";
@@ -251,6 +252,8 @@ async function catalogueChecks() {
     for (const m of shopModules()) {
       for (const f of (await m.launch?.catalogue?.(db)) ?? []) add(f.level, f.what, f.fix);
     }
+    // Work a removed module left behind: checks nothing decides, payments nothing can follow or refund.
+    for (const f of await strandedModuleWorkFindings(db)) add(f.level, f.what, f.fix);
   } catch (err) {
     add(
       "warn",

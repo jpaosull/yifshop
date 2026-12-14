@@ -46,9 +46,6 @@ declare module "@/lib/modules/extensions" {
   interface OrderCheckKinds {
     pharmacist_review: true;
   }
-  interface ErasureCountKeys {
-    healthAnswers: true;
-  }
   interface ModuleApiScopeKeys {
     "medicines:write": true;
   }

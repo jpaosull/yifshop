@@ -60,7 +60,4 @@ declare module "@/lib/modules/extensions" {
   interface OrderCheckKinds {
     age: true;
   }
-  interface ErasureCountKeys {
-    birthDates: true;
-  }
 }

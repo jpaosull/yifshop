@@ -20,7 +20,7 @@ import { shopToday } from "./age";
 import { getAgeVerificationProvider } from "./age-verification/registry";
 import { runAgeChecks } from "./age-verification/run";
 import { ageAnswerFromForm, checkAgeAnswer, declarationText } from "./checkout";
-import { dropSnapshotBirthDate, eraseBirthDates } from "./erase";
+import { dropSnapshotBirthDate } from "./erase";
 import { alcoholDetailsLaunchFindings, restrictedLaunchFindings } from "./launch";
 import { hasRestricted, orderMinimumAge } from "./lines";
 import { restrictedRulesForKey } from "./markets";
@@ -322,12 +322,5 @@ export const ageRestrictedModule: ShopModule = {
         ageVerificationProvider: env.providerChoice("AGE_VERIFICATION_PROVIDER"),
       }),
     catalogue: (db) => alcoholDetailsLaunchFindings(db),
-  },
-
-  personalData: {
-    // The date of birth and declaration given at checkout.
-    orderColumns: { birthDate: orders.birthDate, ageDeclaredAt: orders.ageDeclaredAt },
-    erase: async (tx, where) => ({ birthDates: await eraseBirthDates(tx, where) }),
-    erasedLabels: { birthDates: "date(s) of birth" },
   },
 };

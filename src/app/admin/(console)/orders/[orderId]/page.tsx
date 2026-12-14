@@ -50,6 +50,7 @@ import {
 } from "../actions";
 import { CollectionCard } from "./collection-card";
 import { CancelRemainingCard, ShipmentsCard, ToSendCard } from "./fulfilment-card";
+import { UnownedChecks } from "./unowned-checks";
 
 export const instant = false;
 
@@ -152,6 +153,12 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[or
 
             {/* The modules' cards: medicines for a pharmacist, age-restricted items (src/modules). */}
             <ModuleAdminOrderCards data={data} role={admin.role} canUpdate={canUpdate} />
+            {/* Pending checks whose module was removed: staff decide them here. */}
+            <UnownedChecks
+              orderId={order.id}
+              checks={order.checks}
+              canDecide={canUpdate && status !== "cancelled" && status !== "refunded"}
+            />
 
             {subscriptionLinks.length > 0 ? (
               <Section title={renewal ? "Subscription renewal" : "Subscriptions started"}>

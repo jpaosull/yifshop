@@ -312,21 +312,6 @@ export type ShopModule = {
     catalogue?(db: StoreExecutor): Promise<LaunchFinding[]>;
   };
 
-  /** Personal data the module keeps on orders: in the customer's export, and erased on request. */
-  personalData?: {
-    /** Order columns that go in the export, beside the order's own. */
-    orderColumns?: Record<string, AnyPgColumn>;
-    /** Anything else for the export, keyed (only keys with data are added). */
-    export?(db: StoreExecutor, customerId: string): Promise<Record<string, unknown>>;
-    /** Erase what it keeps on these orders and payments (src/lib/orders/erasure.ts). Returns counts by key. */
-    erase?(
-      tx: StoreExecutor,
-      where: { orders: import("drizzle-orm").SQL; payments: import("drizzle-orm").SQL },
-    ): Promise<Record<string, number>>;
-    /** How each count reads: "date(s) of birth". */
-    erasedLabels?: Record<string, string>;
-  };
-
   /** How the module's products appear to search engines, feeds and assistants (src/lib/discoverability). */
   discoverability?: {
     /** What its products are, in core's sentences about them all: "age-restricted products", "medicines". */

@@ -1,6 +1,7 @@
-// Right to erasure for what modules keep on an order about the buyer (src/modules: the date of birth for
-// age-restricted items, health answers for medicines; ShopModule.personalData). Used when an account is deleted (by the customer or staff) and when staff
-// erase a guest's data by email.
+// Right to erasure for what modules wrote on an order about the buyer (the date of birth for age-restricted
+// items, health answers for medicines), done by core (src/lib/modules/personal-data.ts) so it works with the
+// module removed. Used when an account is deleted (by the customer or staff) and when staff erase a guest's
+// data by email.
 //
 // An order a check is still deciding (an age check, a pharmacist's review: whatever its status, awaiting
 // checks, awaiting a bank transfer or set aside as an exception) needs that data to be decided. Such an order
@@ -48,7 +49,7 @@ function targets(tx: StoreExecutor, scope: ErasureScope): ErasureTargets {
   return { orders: erasable, payments: unpaid ? or(own, unpaid)! : own };
 }
 
-/** What each module erased (by its own keys), and how many orders wait for their checks first. */
+/** What was erased, and how many orders wait for their checks first. */
 export type ErasureCounts = ModuleErasureCounts & { deferred: number };
 
 /** Erase what can be erased now and flag the orders still under review. The caller holds the transaction. */

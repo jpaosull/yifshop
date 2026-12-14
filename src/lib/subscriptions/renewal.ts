@@ -3,7 +3,7 @@
 // breakdown worked out by the shop's own tax code on those amounts. Stock is committed by the inventory core;
 // if it falls short the order still stands (the customer has paid) and an `oversold` exception is queued.
 // One order per invoice: the invoice id is unique on subscription_orders and on the payment's key.
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { payments, products, productVariants, type StoreTx, subscriptionOrders, subscriptions } from "@/db";
 import { writeAudit } from "@/lib/audit";
 import { variantSellable } from "@/lib/catalog/sellable";
@@ -11,6 +11,7 @@ import type { CheckoutSnapshot } from "@/lib/checkout/start-payment";
 import { ukVatNumber } from "@/lib/checkout/uk";
 import { orderConfirmationEmail, orderLink } from "@/lib/email/order-confirmation";
 import { sendOrderEmail } from "@/lib/email/send";
+import { moduleClaimsMet } from "@/lib/modules/claims";
 import { productExcluded } from "@/lib/modules/exclusions";
 import { moduleProductColumns } from "@/lib/modules/registry";
 import { issueGuestAccessToken } from "@/lib/orders/access";
@@ -31,7 +32,10 @@ const ACTOR = { type: "webhook", id: "stripe" } as const;
 
 export type RenewalOutcome =
   | { outcome: "created"; orderId: string; number: string }
-  /** A module refuses the product now (it became a medicine): no order, stopped, staff refund by hand. */
+  /**
+   * A module refuses the product now (it became a medicine), or it is marked for a module that was removed:
+   * no order, stopped, staff refund by hand.
+   */
   | { outcome: "refused" }
   | { outcome: "exists"; orderId: string }
   | { outcome: "not_found" };
@@ -73,7 +77,19 @@ export async function createRenewalOrder(
       .select({ id: products.id, title: products.title, ...moduleProductColumns() })
       .from(products)
       .where(eq(products.id, s.productId));
-    const refused = prod ? productExcluded(prod, "subscription_renewal") : null;
+    // A product still marked for a module that was removed is never sold (src/lib/modules/claims.ts).
+    const [claimed] = await tx
+      .select({ id: productVariants.id })
+      .from(productVariants)
+      .where(and(eq(productVariants.id, s.variantId), moduleClaimsMet));
+    const refused = !prod
+      ? null
+      : !claimed
+        ? {
+            code: "module_removed",
+            message: "the product is marked for a feature that has been removed from the shop",
+          }
+        : productExcluded(prod, "subscription_renewal");
     if (prod && refused) {
       await tx
         .update(subscriptions)

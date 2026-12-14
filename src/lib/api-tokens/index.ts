@@ -16,7 +16,7 @@ import { ForbiddenError, type MutationOutcome, type MutationSpec } from "@/lib/a
 import { can } from "@/lib/auth/admin/roles";
 import type { AdminIdentity, RequestMeta } from "@/lib/auth/admin/service";
 import type { ModuleApiScopeKeys } from "@/lib/modules/extensions";
-import { shopModules } from "@/lib/modules/registry";
+import { mergeModuleKeys } from "@/lib/modules/registry";
 import { randomToken, sha256Hex } from "@/lib/security/tokens";
 
 /** Every token starts with this, so it is easy to recognise (and for secret scanners to find). */
@@ -59,7 +59,10 @@ const CORE_SCOPE_INFO: Record<(typeof CORE_SCOPES)[number], { label: string; des
 
 /** Every scope with what it lets a token do: core's, then the installed modules'. */
 export function scopeInfo(): Record<ApiTokenScope, { label: string; description: string }> {
-  return Object.assign({}, CORE_SCOPE_INFO, ...shopModules().map((m) => m.admin?.apiScopes ?? {}));
+  return mergeModuleKeys("API scope", CORE_SCOPE_INFO, (m) => m.admin?.apiScopes) as Record<
+    ApiTokenScope,
+    { label: string; description: string }
+  >;
 }
 
 /** Every scope a token can have, "read" first. */

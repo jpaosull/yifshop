@@ -1,7 +1,7 @@
 // Admin roles and what each may do. Checked on the server for every admin page and action. Modules add
 // their own permissions and sections (src/modules; ShopModule.admin).
 import type { ModulePermissionKeys } from "@/lib/modules/extensions";
-import { shopModules } from "@/lib/modules/registry";
+import { mergeModuleKeys } from "@/lib/modules/registry";
 
 /**
  * owner, staff and support run the shop. pharmacist is for the pharmacy module (src/modules/pharmacy): it
@@ -59,11 +59,12 @@ export type Permission = keyof typeof CORE_PERMISSIONS | keyof ModulePermissionK
 
 /** Every permission with the roles that hold it: core's and the installed modules'. */
 export function permissions(): Record<string, readonly AdminRole[]> {
-  return Object.assign({}, CORE_PERMISSIONS, ...shopModules().map((m) => m.admin?.permissions ?? {}));
+  return mergeModuleKeys<readonly AdminRole[]>("permission", CORE_PERMISSIONS, (m) => m.admin?.permissions);
 }
 
 export function can(role: AdminRole, permission: Permission): boolean {
-  return (permissions()[permission] ?? []).includes(role);
+  const all = permissions();
+  return Object.hasOwn(all, permission) && (all[permission] ?? []).includes(role);
 }
 
 /** Admin sections shown in the nav, with the permission needed to open each. */
@@ -97,14 +98,17 @@ export type AdminSection = { slug: string; title: string; permission: Permission
 
 /** Core's sections, then each installed module's (the pharmacy module's Pharmacy queue). */
 export function adminSections(): AdminSection[] {
-  return [
-    ...ADMIN_SECTIONS,
-    ...shopModules().flatMap((m) =>
-      (m.admin?.sections ?? []).map((s) => ({
-        slug: s.slug,
-        title: s.title,
-        permission: s.permission as Permission,
-      })),
-    ),
-  ];
+  // A module's section slug may not repeat core's (its static route would win) or another module's.
+  const bySlug = mergeModuleKeys(
+    "admin section",
+    Object.fromEntries(ADMIN_SECTIONS.map((s) => [s.slug, s as AdminSection])),
+    (m) =>
+      Object.fromEntries(
+        (m.admin?.sections ?? []).map((s) => [
+          s.slug,
+          { slug: s.slug, title: s.title, permission: s.permission as Permission },
+        ]),
+      ),
+  );
+  return Object.values(bySlug);
 }

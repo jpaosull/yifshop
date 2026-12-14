@@ -17,7 +17,7 @@ import type { MutationOutcome, MutationSpec } from "@/lib/auth/admin/mutations";
 import type { AdminIdentity } from "@/lib/auth/admin/service";
 import { HOLD_MINUTES } from "@/lib/checkout/config";
 import type { ModuleDeps } from "@/lib/modules/extensions";
-import { shopModules } from "@/lib/modules/registry";
+import { checkKindInstalled, shopModules } from "@/lib/modules/registry";
 import type { PaymentGateway } from "@/lib/payments/gateway";
 import { returnToStock } from "./create-from-payment";
 import { eraseIfRequested } from "./erasure";
@@ -43,6 +43,16 @@ export const CHECK_STATUS_LABELS: Record<OrderCheck["status"], string> = {
 /** Check kinds staff may decide by hand from the order page (each module says which of its own). */
 export function staffDecidableKinds(): string[] {
   return shopModules().flatMap((m) => [...(m.orders?.staffDecides ?? [])]);
+}
+
+/**
+ * Whether staff may decide a check of this kind from the order page: one its module lets staff decide, or
+ * one no installed module owns any more (its module was removed, so nothing else ever could: without this
+ * the order would wait in awaiting_checks for ever). Either way it needs orders:update and a note, and is
+ * audited (decideCheckSpec).
+ */
+export function staffMayDecide(kind: string): boolean {
+  return staffDecidableKinds().includes(kind) || !checkKindInstalled(kind);
 }
 
 export const hasPendingCheck = (checks: readonly OrderCheck[]) => checks.some((c) => c.status === "pending");
@@ -289,7 +299,7 @@ export const decideCheckSpec = {
   permission: "orders:update",
   input: z.object({
     orderId: zUuid,
-    /** A kind its module lets staff decide (staffDecidableKinds). */
+    /** A kind its module lets staff decide, or one no installed module owns (staffMayDecide). */
     kind: z.string().trim().max(40),
     outcome: z.enum(["passed", "failed"]),
     /** Why: what was seen (an ID at the door, a provider's answer by email). */
@@ -311,7 +321,7 @@ export async function decideCheckMutation({
   admin: AdminIdentity;
   input: z.output<typeof decideCheckSpec.input>;
 }): Promise<MutationOutcome<CheckDecided>> {
-  if (!staffDecidableKinds().includes(input.kind)) throw new UserError("That check can't be decided here");
+  if (!staffMayDecide(input.kind)) throw new UserError("That check can't be decided here");
   const r = await decideCheckIn(tx, {
     orderId: input.orderId,
     kind: input.kind,

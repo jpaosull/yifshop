@@ -17,7 +17,7 @@ import type { LineProblem } from "@/lib/checkout/pricing";
 import type { ModuleLine, ModuleProduct, ShopModule } from "@/lib/modules/types";
 import { env } from "@/lib/security/env";
 import { evaluateMedicines, loadMedicines, type MedicineDetails } from "./data";
-import { dropSnapshotAnswers, eraseHealthAnswers, healthAnswersForExport } from "./erase";
+import { dropSnapshotAnswers } from "./erase";
 import type { QuoteMedicine } from "./extensions";
 import { getInteractionProvider } from "./interactions/registry";
 import { runInteractionCheck } from "./interactions/run";
@@ -263,16 +263,6 @@ export const pharmacyModule: ShopModule = {
   launch: {
     settings: () =>
       medicineLaunchFindings({ interactionsProvider: env.providerChoice("MEDICINE_INTERACTIONS_PROVIDER") }),
-  },
-
-  personalData: {
-    // Health answers: special-category data, per order line.
-    export: async (db, customerId) => {
-      const healthAnswers = await healthAnswersForExport(db, customerId);
-      return healthAnswers.length > 0 ? { healthAnswers } : {};
-    },
-    erase: async (tx, where) => ({ healthAnswers: await eraseHealthAnswers(tx, where) }),
-    erasedLabels: { healthAnswers: "set(s) of health answers" },
   },
 
   admin: {

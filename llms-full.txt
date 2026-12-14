@@ -1699,6 +1699,25 @@ every installed module through a small set of hooks.
 Both are installed in the template, and both are **off everywhere** until switched on in
 `src/shop.config.ts`. Installed but switched off, a module changes nothing a customer sees.
 
+## Before you remove a module
+
+Checks and payments name their module's kind or provider, so once the module is gone nothing in the shop
+can decide those checks or follow and refund those payments. Drain it first, with the module still installed
+and switched off in `src/shop.config.ts` (no new orders for it):
+
+1. **Finish pending checks.** Decide every waiting age check or pharmacist review (the order page, or
+   `/admin/pharmacy`). One left over can still be decided by hand afterwards, but only by staff.
+2. **Wait for open payments.** Payments through the module's provider (the age-restricted module's
+   restricted-goods provider) that are still to be paid or confirming need the provider's webhooks and the
+   `payments` job, which go with the module.
+3. **Keep the provider's credentials while refunds are likely.** The shop refunds a payment through the
+   provider that took it. Once the module is gone a refund of one of those fails (a `refund_failed`
+   exception): refund it in the provider's own dashboard instead, and note it on the order.
+
+`pnpm launch:check` (with the shop's database) reports what is left: orders waiting for a check no installed
+module decides (warning), open payments under a provider nothing can reach (failure) and paid ones that
+can't be refunded from the shop (warning). `src/lib/modules/removal.ts` works it out.
+
 ## Removing a module
 
 A shop that will never sell what a module is for can delete it:
@@ -1718,6 +1737,11 @@ What stays:
 - **Its columns on core's tables.** Products keep `restricted`, `min_age` and `medicine`, variants keep
   `volume_ml` and `abv_bp`, and orders and their lines keep the columns the modules wrote. These were on
   core's tables before modules existed, and moving them would need a migration that breaks existing shops.
+- **Personal data it wrote.** Dates of birth (`orders.birth_date`, `age_declared_at`) and health answers
+  (`order_lines.health_answers`), and their copies in payments' checkout snapshots, are still in the
+  customer's export and erased with their account or by email. That is core's job, not the module's
+  (`src/lib/modules/personal-data.ts`, the one place core names these columns), so it never depends on what
+  is installed. Health answers are only ever counted in the audit log.
 - **Products still marked for it.** They are **never sold**. A product with `restricted` or `min_age` set, with
   the age-restricted module gone, or with `medicine` set, with the pharmacy gone, has no sellable variant
   (`src/lib/modules/claims.ts`, used by `variantSellable`). It can't be added to a cart, a cart that already
@@ -1741,15 +1765,14 @@ an id, a name, and whichever of these hooks it needs.
 | `productExclusion` | This product can't have subscribe & save, a renewal, collection, express buttons, or be put in a cart by a shopper's AI assistant | subscriptions, renewals, collection, the product page, the shopping MCP server |
 | `checkout` | Its form fields (`argsFromForm`), their server-side check and what is stored (`prepare`, into the payment's snapshot), and whether the card may take the order (`cardRefusal`) | `src/lib/checkout/actions.ts`, `start-payment.ts` |
 | `payment` | Its own payment provider: start a payment, refund, webhook (`/api/webhooks/payments/<name>`), the confirmation page, the payments job | checkout, refunds, `src/app/api/webhooks/payments/[provider]`, `order/confirmed` |
-| `orders` | Columns and checks for the new order, what to do once it is written (in the same transaction) and after (`afterCreate`), check labels, which checks staff may decide | `src/lib/orders/create-from-payment.ts`, `fulfil.ts`, `checks.ts` |
+| `orders` | Columns and checks for the new order, what to do once it is written (in the same transaction) and after (`afterCreate`), check labels, which checks staff may decide (a kind named in `checkLabels` or `staffDecides` is the module's) | `src/lib/orders/create-from-payment.ts`, `fulfil.ts`, `checks.ts` |
 | `jobs` | Its part of the `orders` and `payments` jobs | `src/lib/jobs` |
 | `launch` | What `pnpm launch:check` says about its settings and catalogue | `scripts/launch-check.ts` |
-| `personalData` | Its order columns in the customer's export, its own export, and erasure with counts | `src/lib/db/account.ts`, `src/lib/admin-data/customers.ts`, `src/lib/orders/erasure.ts` |
 | `discoverability` | Facts on the public product, a line in its llms text, why the Google feed leaves it out, and the words core uses about all modules' products | `src/lib/discoverability`, the shopping MCP server |
 | `catalogue` | Price checks when staff change prices, what a new variant copies | `src/lib/catalog/admin.ts`, `options-admin.ts` |
 | `productFile` | Its keys in a product file (zod schemas), the permission and API scope each needs, and how each is saved (through its own `MutationSpec`) | `src/lib/catalog/import.ts` (`pnpm product add`, `upsert_product`) |
 | `seedProduct` | Its details of a seeded product | `src/db/seed.ts` |
-| `admin` | Its permissions, API token scopes, and admin sections with pages | `src/lib/auth/admin/roles.ts`, `src/lib/api-tokens`, the admin nav |
+| `admin` | Its permissions, API token scopes, and admin sections with pages. None may repeat a key core or another module already has: `permissions()`, `scopeInfo()` and `adminSections()` throw (`mergeModuleKeys` in the registry) | `src/lib/auth/admin/roles.ts`, `src/lib/api-tokens`, the admin nav |
 | `messages` | The words for its own error codes | the cart and checkout |
 | `ui` | Its parts of core's pages (below), loaded only when a page needs them | `src/components/modules/slots.tsx` |
 
@@ -1766,7 +1789,9 @@ A module's `ui` can fill these slots:
 | `AdminMarketsCard` | A card on the admin Markets page |
 | `pages` | Storefront pages at `/m/<module id>/<path>` (the age-restricted module's `/m/age-restricted`) |
 
-Admin pages of a module section are served by `src/app/admin/(console)/[section]/[[...path]]/page.tsx`.
+Admin pages of a module section are served by `src/app/admin/(console)/[section]/[[...path]]/page.tsx`, which
+checks the section's permission before rendering any of its pages (a page may check a stricter one). Both
+catch-all routes look pages up by own keys only (`src/lib/modules/pages.ts`).
 `/admin/pharmacy`, `/admin/pharmacy/ingredients` and `/admin/pharmacy/<order id>` are the pharmacy's `""`,
 `ingredients` and `:id` pages. Core's own admin screens are static routes, which Next.js matches first.
 
@@ -3209,6 +3234,7 @@ We appreciate responsible disclosure. If you report a valid vulnerability, we ar
 ## Unreleased
 
 - Age-restricted goods and medicines are now **removable modules** (`docs/modules.md`): `src/modules/age-restricted` and `src/modules/pharmacy` hold all of their code, pages, admin screens and tests (`test/modules/<name>`), and core asks them through a small set of hooks in `src/lib/modules`, listed once in `src/modules/index.ts`. A shop that will never sell them can delete a module's folder and its line there; `pnpm modules:check` (`--test` to run the tests too) proves core still builds without each one. A product still marked for a removed module is never sold. Moved paths: `src/lib/restricted`, `src/lib/age-verification` and `src/lib/payments/restricted` are in `src/modules/age-restricted`; `src/lib/medicines`, `src/db/tables/medicines.ts` and the Pharmacy admin pages are in `src/modules/pharmacy`; legal ages, minimum unit prices and medicine regulators per market moved from `src/lib/markets.ts` into each module's `markets.ts`. The page an under-age visitor is sent to is now `/m/age-restricted`; `discoverability.googleFeed` in `src/shop.config.ts` is keyed by module (`restricted`, `medicines`, as before). The command-line scripts that load the modules (`db:seed`, `db:setup`, `product`, `admin`, `launch:check`, `llms`, `quickstart`) run with `tsx --conditions=react-server`. No migration.
+- Fixes from the review of the modules refactor. Dates of birth and health answers (and their copies in payments' checkout snapshots) are exported and erased by core (`src/lib/modules/personal-data.ts`), so they still are with a module removed; the `personalData` module hook is gone. A pending check whose module was removed can be decided by staff with `orders:update` (with a note, audited) under **Checks to decide by hand** on the order page. `pnpm launch:check` reports checks and payments a removed module left behind, and `docs/modules.md` has a "Before you remove a module" checklist. A subscription renewal of a product marked for a removed module makes no order. Module pages are looked up by own keys only, and the admin route checks the section's permission first. A module can no longer redefine a core (or another module's) permission, API scope or admin section: loading them throws. No migration.
 - Fixes from the review of these features. A cart whose bank debit is still confirming can't be paid offline or through the age-checked checkout, and the visitor gets a fresh cart meanwhile; a cart paid twice anyway still makes the second order, with a `duplicate_payment` exception to refund it. A slow payment that clears after the chosen day, or inside its notice, raises `due_date_passed`. A collection point's preparation time applies to every day and slot. Click and collect is taxed as a domestic sale in the point's country, left out of the OSS threshold, and a US collection order counts in the point's state (locations get a **State or region**). An oversold order on a backorder variant is flagged when it was priced as in stock. A refunded order still counts the units it sent towards limited runs and purchase limits. Every per-IP limit treats an IPv6 address by its /64. A cart link stops working on the first change after it's opened, and a cart the visitor already had is kept to switch back to. More of the shop's text is inside `merchant_provided` (and in the owner MCP's `get_product`). The Google feed strips characters XML can't hold from every value; the heavy feeds and `llms-full.txt` redirect unknown queries and are limited per IP. The IndexNow key is an HMAC of the auth secret, and `pnpm launch:check` warns about a malformed `INDEXNOW_KEY`. Migration `0025_review_fixes`.
 - A shopping MCP server for customers' AI assistants (`docs/mcp.md`, "For shoppers' AI assistants"), off unless `discoverability.shoppingAgents` is true in `src/shop.config.ts`. At `/api/mcp/shop` (Streamable HTTP, stateless, no sign-in, CORS open), separate from the owner's `/api/mcp`. Tools, all per market: `search_products` (words in the name, summary, description, details and questions; category, price range, availability; paged), `get_product`, `compare_products`, `check_availability` (yes or no and limits, never a stock count beyond the page's "Only N left"), `get_delivery_options` (methods, free-delivery threshold, collection points, earliest dates), `get_policies` and `create_cart`, which makes a new guest cart through `addLine` with every check and returns a checkout link (`/<market>/cart/open/<token>`, 24 hours, only a hash stored; it stops working once checkout details, a payment or a customer account are on the cart). Age-restricted products and medicines are refused by `create_cart` with the product's link. The shop's text comes back inside `merchant_provided`, marked as data. Limits per IP (an IPv6 address by its /64), carts per IP and carts in total. Listed in `/llms.txt`, `/agents.md` and the Search and AI page while on; the public API's `/policies` adds each page's description. Migration `0024_assistant_cart_links`.
 - Easy to find for search engines and AI assistants (`docs/discoverability.md`), from live data and per market. The shop serves its own `/llms.txt`, `/llms-full.txt` (products in full with details, allergens, questions and returns rules, and the policy text) and `/agents.md` (what agents may do; purchases are completed by a person). Product pages get a ProductGroup with an offer per variant (pre-order and backorder, GTIN, brand, details, return policy and delivery per market), the home page Organization and WebSite, product and policy pages a BreadcrumbList with a visible breadcrumb; all JSON-LD is escaped. Canonical and `hreflang` (with `x-default`) only for the markets a product is sold in; the sitemap covers every market with alternates and real `lastmod`. Google Merchant Center feeds per market (`/feeds/google/<market>.xml`, one item per variant, sale dates, shipping, product details; age-restricted products and medicines left out unless allowed) and `/feeds/products.json`. A read-only public API, version 1 (`/api/public/products`, `/products/<slug>`, `/policies`; CORS for GET, 60 a minute per IP). Crawler settings (`discoverability` in `src/shop.config.ts`: search engines, and AI crawlers allow, search-only or block) shape `robots.txt`. Optional IndexNow through a new `indexnow` job, off by default. An admin Search and AI page (`/admin/discoverability`) and the MCP tool `discoverability_report`. The template's developer docs index moved from `public/llms.txt` to `llms.txt` at the repository root, since `/llms.txt` now describes the shop. Migration `0023_discoverability`.
