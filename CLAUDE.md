@@ -27,7 +27,7 @@ A reusable template for small online shops. A single Next.js 16 app (App Router,
 - **Medicines** (general sale and pharmacy-only; never prescription-only; `src/modules/pharmacy`): every medicine check (market, duplicate ingredients, clash rules, limits, health answers) runs on the server at cart, checkout, payment and order creation, never trusting the browser. Health answers are special-category personal data: stored only on order lines, shown only with `medicines:review`, never logged or audited in clear, included in export and erasure. Off everywhere until `medicines` in `src/shop.config.ts`: `docs/medicines.md`.
 - **Secrets and settings** are read only in `src/lib/security/env.ts`. The app must build and run locally with no env file.
 - **MCP tools** (`src/lib/mcp`, the shop's MCP server at `/api/mcp`, see `docs/mcp.md`) call the same lib functions and permission checks as the admin screen they mirror (writes run the admin's `MutationSpec`), never their own business logic, and return customer-typed text only inside `customer_provided`.
-- **Colours** use the shadcn theme tokens only (`background`, `foreground`, `primary`, `muted`, `muted-foreground`, `accent`, `border`, `input`, `ring`, `destructive`, ...; hover on primary is `bg-primary/90`), never raw palette classes, so a new shop can be re-themed in one place. UI is built from shadcn/ui in `src/components/ui` (Base UI, lucide icons).
+- **Colours** use the shadcn theme tokens only (`background`, `foreground`, `primary`, `muted`, `muted-foreground`, `accent`, `border`, `input`, `ring`, `destructive`, ...; hover on primary is `bg-primary/90`), never raw palette classes, so a new shop can be re-themed in one place. The storefront's theme (colours, radius, fonts) is `:root` in `src/app/globals.css`; the admin has its own fixed theme under `:root:has([data-admin])` and its own font, so a shop's design never changes the admin. UI is built from shadcn/ui in `src/components/ui` (Base UI, lucide icons).
 
 ## How pages render
 
@@ -51,7 +51,7 @@ Cache Components is on and nothing is cached: the catalogue is read from the dat
 
 ## Skills and recipes
 
-Skills (in `.claude/skills/`): `new-shop` to turn this template into the user's shop; `add-product` to add or change products (seed before launch, `pnpm product add --file <json>` on a running shop); `customise-shop` for "change the colours / name / delivery / home page / this text" (a table of request, file, how, check).
+Skills (in `.claude/skills/`): `new-shop` to turn this template into the user's shop; `add-product` to add or change products (seed before launch, `pnpm product add --file <json>` on a running shop); `customise-shop` for "change the colours / name / delivery / home page / this text" (a table of request, file, how, check); `design-storefront` for a new look or a redesigned page (brief, where each part lives, the rules a design keeps, home page sections, how to check).
 
 Code changes that come up often:
 

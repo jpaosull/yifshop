@@ -4,8 +4,17 @@ import { shop } from "@/shop.config";
 import { siteUrl } from "./_brand/site";
 import "./globals.css";
 
-// One typeface for the whole shop. To give headings their own, load a second font here with the variable
-// "--font-display-face" and point --font-display at it in globals.css.
+// The admin's typeface. Fixed: the shop's design never changes it (see the admin theme in globals.css).
+const admin = Inter({
+  variable: "--font-admin-face",
+  subsets: ["latin"],
+  display: "swap",
+  preload: false,
+});
+
+// The storefront's typeface (--font-body and --font-headings on :root in globals.css read it). To give
+// headings their own, load a second font here with the variable "--font-display-face" and put it first in
+// --font-headings.
 const sans = Inter({
   variable: "--font-sans-face",
   subsets: ["latin"],
@@ -31,7 +40,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${sans.variable} h-full antialiased`}>
+    <html lang="en" className={`${admin.variable} ${sans.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col">{children}</body>
     </html>
   );

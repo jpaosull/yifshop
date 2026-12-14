@@ -33,6 +33,7 @@ Open the shop's folder in Claude Code and ask in your own words. The skills load
 | `new-shop` | "Create my store." "Set up my shop: I sell candles in Ireland and the UK." |
 | `add-product` | "Add a product: a hoodie in S, M and L, in black and grey, €55." "Put the mug on sale at 20% until Sunday." |
 | `customise-shop` | "Make the buttons forest green." "Change the delivery price to €4.50." "Add an About page." |
+| `design-storefront` | "Redesign the home page: warm and editorial, with a big photo and our story." "Make the shop feel more premium." |
 
 Other agents can read the same files (`.claude/skills/<name>/SKILL.md`) and follow them. `CLAUDE.md` holds the rules every change keeps, plus short recipes for common code changes.
 
@@ -108,7 +109,7 @@ It adds three skills:
 - `yifshop-docs`: answers "how do I ... in Yifshop" from the docs.
 - `connect-shop`: connects Claude Code to a deployed shop's MCP server. You make the token in the admin and run the command yourself, so the token never goes through a chat.
 
-The skills that change a shop (`new-shop`, `add-product`, `customise-shop`) stay in the repository and load when you open it. Check the manifests with `claude plugin validate .` and `claude plugin validate plugins/yifshop`.
+The skills that change a shop (`new-shop`, `add-product`, `customise-shop`, `design-storefront`) stay in the repository and load when you open it. Check the manifests with `claude plugin validate .` and `claude plugin validate plugins/yifshop`.
 
 ## 4. `pnpm yifshop`: one command
 

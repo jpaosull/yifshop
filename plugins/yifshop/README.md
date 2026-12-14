@@ -21,4 +21,4 @@ Or from a terminal: `claude plugin marketplace add jpaosull/yifshop` and `claude
 
 ## What it doesn't do
 
-The skills for changing a shop (`new-shop`, `add-product`, `customise-shop`) are not in this plugin. They live in the repository's `.claude/skills/`, so they match the version of the shop you have and load whenever you open it in Claude Code.
+The skills for changing a shop (`new-shop`, `add-product`, `customise-shop`, `design-storefront`) are not in this plugin. They live in the repository's `.claude/skills/`, so they match the version of the shop you have and load whenever you open it in Claude Code.

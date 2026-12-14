@@ -225,7 +225,7 @@ A reusable template for small online shops. A single Next.js 16 app (App Router,
 - **Medicines** (general sale and pharmacy-only; never prescription-only; `src/modules/pharmacy`): every medicine check (market, duplicate ingredients, clash rules, limits, health answers) runs on the server at cart, checkout, payment and order creation, never trusting the browser. Health answers are special-category personal data: stored only on order lines, shown only with `medicines:review`, never logged or audited in clear, included in export and erasure. Off everywhere until `medicines` in `src/shop.config.ts`: `docs/medicines.md`.
 - **Secrets and settings** are read only in `src/lib/security/env.ts`. The app must build and run locally with no env file.
 - **MCP tools** (`src/lib/mcp`, the shop's MCP server at `/api/mcp`, see `docs/mcp.md`) call the same lib functions and permission checks as the admin screen they mirror (writes run the admin's `MutationSpec`), never their own business logic, and return customer-typed text only inside `customer_provided`.
-- **Colours** use the shadcn theme tokens only (`background`, `foreground`, `primary`, `muted`, `muted-foreground`, `accent`, `border`, `input`, `ring`, `destructive`, ...; hover on primary is `bg-primary/90`), never raw palette classes, so a new shop can be re-themed in one place. UI is built from shadcn/ui in `src/components/ui` (Base UI, lucide icons).
+- **Colours** use the shadcn theme tokens only (`background`, `foreground`, `primary`, `muted`, `muted-foreground`, `accent`, `border`, `input`, `ring`, `destructive`, ...; hover on primary is `bg-primary/90`), never raw palette classes, so a new shop can be re-themed in one place. The storefront's theme (colours, radius, fonts) is `:root` in `src/app/globals.css`; the admin has its own fixed theme under `:root:has([data-admin])` and its own font, so a shop's design never changes the admin. UI is built from shadcn/ui in `src/components/ui` (Base UI, lucide icons).
 
 ## How pages render
 
@@ -249,7 +249,7 @@ Cache Components is on and nothing is cached: the catalogue is read from the dat
 
 ## Skills and recipes
 
-Skills (in `.claude/skills/`): `new-shop` to turn this template into the user's shop; `add-product` to add or change products (seed before launch, `pnpm product add --file <json>` on a running shop); `customise-shop` for "change the colours / name / delivery / home page / this text" (a table of request, file, how, check).
+Skills (in `.claude/skills/`): `new-shop` to turn this template into the user's shop; `add-product` to add or change products (seed before launch, `pnpm product add --file <json>` on a running shop); `customise-shop` for "change the colours / name / delivery / home page / this text" (a table of request, file, how, check); `design-storefront` for a new look or a redesigned page (brief, where each part lives, the rules a design keeps, home page sections, how to check).
 
 Code changes that come up often:
 
@@ -325,7 +325,7 @@ pnpm quickstart
 
 Follow the `new-shop` skill in `.claude/skills/new-shop/SKILL.md`. Claude Code loads it by itself inside the folder; any other agent reads the file and follows it. It asks what the user sells and where, then sets the shop's name, products, countries, colours and seller details.
 
-For more changes later, the same folder has the `add-product` and `customise-shop` skills.
+For more changes later, the same folder has the `add-product`, `customise-shop` and `design-storefront` skills.
 
 ## 5. Check it works
 
@@ -386,6 +386,7 @@ Open the shop's folder in Claude Code and ask in your own words. The skills load
 | `new-shop` | "Create my store." "Set up my shop: I sell candles in Ireland and the UK." |
 | `add-product` | "Add a product: a hoodie in S, M and L, in black and grey, €55." "Put the mug on sale at 20% until Sunday." |
 | `customise-shop` | "Make the buttons forest green." "Change the delivery price to €4.50." "Add an About page." |
+| `design-storefront` | "Redesign the home page: warm and editorial, with a big photo and our story." "Make the shop feel more premium." |
 
 Other agents can read the same files (`.claude/skills/<name>/SKILL.md`) and follow them. `CLAUDE.md` holds the rules every change keeps, plus short recipes for common code changes.
 
@@ -461,7 +462,7 @@ It adds three skills:
 - `yifshop-docs`: answers "how do I ... in Yifshop" from the docs.
 - `connect-shop`: connects Claude Code to a deployed shop's MCP server. You make the token in the admin and run the command yourself, so the token never goes through a chat.
 
-The skills that change a shop (`new-shop`, `add-product`, `customise-shop`) stay in the repository and load when you open it. Check the manifests with `claude plugin validate .` and `claude plugin validate plugins/yifshop`.
+The skills that change a shop (`new-shop`, `add-product`, `customise-shop`, `design-storefront`) stay in the repository and load when you open it. Check the manifests with `claude plugin validate .` and `claude plugin validate plugins/yifshop`.
 
 ## 4. `pnpm yifshop`: one command
 
@@ -808,7 +809,7 @@ Or from a terminal: `claude plugin marketplace add jpaosull/yifshop` and `claude
 
 ## What it doesn't do
 
-The skills for changing a shop (`new-shop`, `add-product`, `customise-shop`) are not in this plugin. They live in the repository's `.claude/skills/`, so they match the version of the shop you have and load whenever you open it in Claude Code.
+The skills for changing a shop (`new-shop`, `add-product`, `customise-shop`, `design-storefront`) are not in this plugin. They live in the repository's `.claude/skills/`, so they match the version of the shop you have and load whenever you open it in Claude Code.
 
 ---
 
@@ -849,7 +850,7 @@ This plugin does not ship an MCP server entry of its own, because every shop has
 
 # Start a Yifshop shop
 
-Use this when the user wants a shop and there is no Yifshop repository open. If the current folder already is one (its `package.json` is named `yifshop` or has `src/shop.config.ts`), stop: the repository's own skills (`new-shop`, `add-product`, `customise-shop`) do the work from there.
+Use this when the user wants a shop and there is no Yifshop repository open. If the current folder already is one (its `package.json` is named `yifshop` or has `src/shop.config.ts`), stop: the repository's own skills (`new-shop`, `add-product`, `customise-shop`, `design-storefront`) do the work from there.
 
 ## What to tell them
 
@@ -941,7 +942,7 @@ The index lists raw Markdown URLs. Fetch with WebFetch (or `curl -sL` in a shell
 | Alcohol, tobacco, vapes, age checks | `docs/restricted-products.md` |
 | Deploying to Vercel, Neon, Resend, Stripe, secrets | `docs/deploy.md`, `docs/deploy-with-an-agent.md` |
 | Taking new template releases | `docs/updating.md` |
-| Adding a product, changing the look or text | the repository's `add-product` and `customise-shop` skills (`.claude/skills/*/SKILL.md`) |
+| Adding a product, changing the look or text | the repository's `add-product`, `customise-shop` and `design-storefront` skills (`.claude/skills/*/SKILL.md`) |
 | Commands | `pnpm yifshop` (lists them), `pnpm yifshop <command> --help` |
 
 ## 3. Answer
@@ -3041,8 +3042,8 @@ After any code change, run `pnpm check`. For anything visible, also run `pnpm de
 | Seller, legal details, VAT number | `src/shop.config.ts`: `seller`, `legal` | Edit. Set `legal.reviewed` to true only once the legal pages have been checked. | code | Footer and the legal pages (`legal` in `shop.config.ts` says where they are) |
 | Support email | `src/shop.config.ts`: `supportEmail` | Edit. The address emails are sent from is `EMAIL_FROM` in the environment, not this. | code | Footer; an order email in the terminal |
 | Order number prefix | `src/shop.config.ts`: `orderPrefix` | Upper-case letters and digits. Change before launch. | code | Place a test order |
-| Colours | `:root` in `src/app/globals.css`; `BRAND` in `src/app/_brand/site.ts` | Change token values, keep the names. Copy `foreground`, `muted`, `muted-foreground`, `border` into `BRAND`, which draws the icons and share card. Keep text on `primary` readable (contrast 4.5:1). | code | Home, product, cart, checkout, `/admin`; `/icon`, `/opengraph-image` |
-| Font | `src/app/layout.tsx` | Swap `Inter` for another `next/font/google` font, keeping `variable: "--font-sans-face"`. A separate heading font: the comment there explains. | code | Any page |
+| Colours | `:root` in `src/app/globals.css` (the storefront's theme; the admin has its own under `:root:has([data-admin])`, which stays as it is); `BRAND` in `src/app/_brand/site.ts` | Change token values, keep the names. Copy `foreground`, `muted`, `muted-foreground`, `border` into `BRAND`, which draws the icons and share card. Keep text on `primary` readable (contrast 4.5:1). | code | Home, product, cart, checkout; `/admin` unchanged; `/icon`, `/opengraph-image` |
+| Font | `src/app/layout.tsx`; `--font-body` / `--font-headings` on `:root` in `globals.css` | Swap the storefront's font (the one with `variable: "--font-sans-face"`) for another `next/font/google` font. A separate heading font uses `--font-display-face`. The admin keeps its own `Inter` (`--font-admin-face`). | code | Any storefront page; `/admin` unchanged |
 | Logo | `src/app/_brand/logo.tsx` (`LogoMark`) | Replace the drawing. An image file goes in `public/`. | code | Header, footer, error pages |
 | Favicon and app icons | `src/app/_brand/mark.tsx` (`markImage`), used by `src/app/icon.tsx`, `icon1.tsx`, `apple-icon.tsx`; `src/app/favicon.ico` | Change `markImage`, and replace `favicon.ico`. | code | `/icon`, `/apple-icon`, the browser tab |
 | Share card | `src/app/_brand/og.tsx` (`shareImage`), used by `src/app/opengraph-image.tsx` | Edit the layout; text comes from `shop`. Product pages use their first photo. | code | `/opengraph-image` |
@@ -3092,6 +3093,135 @@ After any code change, run `pnpm check`. For anything visible, also run `pnpm de
 - `README.md`: sales, pre-order and coming soon, subscriptions, commands, where things are, and "Before you take real money".
 - `docs/operations.md`: stock, fulfilment, returns, purchasing, subscriptions.
 - `CLAUDE.md`: the rules and the recipes for code changes.
+
+---
+
+<!-- source: https://raw.githubusercontent.com/jpaosull/yifshop/main/.claude/skills/design-storefront/SKILL.md -->
+
+# Design the storefront
+
+You are designing a real shop that takes real money, inside a template other shops share. Make it look intentional, keep it fast and accessible, and never touch how prices, stock, checkout or orders work. Presentation only.
+
+**The design is for the storefront only, never the admin.** The admin (`/admin`) has its own fixed theme and typeface under `:root:has([data-admin])` in `globals.css` and `--font-admin-face` in `layout.tsx`. Don't edit those, don't restyle anything under `src/app/admin/`, and don't restyle the shared primitives in `src/components/ui/` (the admin uses them too): style storefront components where they are used.
+
+Small, single changes (one colour, the font, the name, one line of text) are rows in the `customise-shop` skill. Use this skill when the request is about a look, a page or a set of sections.
+
+## 1. Brief: settle the direction before writing code
+
+Read what the shop sells first: `src/shop.config.ts` (name, tagline, description, markets, `home`) and the products (`src/db/seed.ts`, or `/admin/catalogue` on the running shop). Then write a short brief and show it to the user before building:
+
+- **Mood**: three words (e.g. "warm, crafted, unhurried").
+- **Palette**: values for the tokens that matter: `background`, `foreground`, `primary` / `primary-foreground`, `muted` / `muted-foreground`, `accent`, `border`, `ring`. One accent colour, used sparingly. Give contrast for text pairs (4.5:1 at least).
+- **Type**: body font, and a heading font if any (both from `next/font/google`), the heading scale, weight and tracking.
+- **Shape and density**: corner radius, spacing rhythm (roomy or compact), image ratio for products (square, 4:5, 3:4).
+- **Home page**: the sections in order (see the section list below), with which existing text or new copy each uses.
+- **One signature detail**: the thing people will remember (an oversized serif headline, a coloured band, hand-drawn underlines, a marquee of values). Just one.
+
+If the request is vague ("make it nicer"), ask at most three questions: who buys, two or three words for the feel, and any shop or site they like the look of. If they give a reference site or screenshot, take its mood, palette and rhythm, never its logo, wording, photos or distinctive trade dress.
+
+## 2. Where everything lives
+
+| Part | File | Notes |
+| --- | --- | --- |
+| Colour tokens and radius | `:root` in `src/app/globals.css` | The storefront's theme. Change values, never names. The admin's theme is the block under `:root:has([data-admin])`: leave it alone. |
+| Colours for generated images | `BRAND` in `src/app/_brand/site.ts` | Mirror `foreground`, `muted`, `muted-foreground`, `border`. Also `themeColor` in `src/app/layout.tsx`. |
+| Fonts | `src/app/layout.tsx`; `--font-body` and `--font-headings` on `:root` in `globals.css` | The storefront's body font is the one with `variable: "--font-sans-face"`. A heading font: load it with `variable: "--font-display-face"`, add its `.variable` to `<html>`, and point `--font-headings` at it on `:root`. `h1`–`h3` already use it. Leave the admin's `Inter` (`--font-admin-face`) as it is. |
+| Base styles | `@layer base` in `globals.css` | Heading weight and tracking, focus ring. Keep the `:focus-visible` rule and the reduced-motion block. |
+| Header | `src/components/layout/SiteHeader.tsx`, `MobileMenu.tsx` | Keep the skip link, `#main` target, the market switcher and the cart count inside its `<Suspense>`. |
+| Footer | `src/components/layout/SiteFooter.tsx`, `NewsletterSignup.tsx` | Links come from `footerLinks`; legal and seller details from `shop`. Keep them. |
+| Logo and icons | `src/app/_brand/logo.tsx`, `mark.tsx`, `og.tsx` | See `customise-shop`. |
+| Home page | `src/app/[market]/page.tsx` | A static shell; anything that reads the market or the database sits inside `<Suspense>`. New sections go in `src/components/home/`. |
+| Product cards and grid | `src/components/catalog/ProductCard.tsx`, `ProductCardView.tsx`, `ProductGrid.tsx` | Prices only through `Price` / `SaleBadge` (they apply sale and was-price rules). |
+| Product page | `src/components/catalog/ProductView.tsx`, `Gallery.tsx`, `ProductDetails.tsx` | Leave `AddToCartForm`, `VariantPicker` and the module slots working as they are; restyle around them. |
+| Storefront cards (account, order, sign-in) | `PANEL`, `PANEL_TITLE` in `src/components/layout/panel.ts` | |
+| UI primitives | `src/components/ui/` (shadcn/ui on Base UI, lucide icons) | Add a missing one with `pnpm dlx shadcn@latest add <name>`; don't restyle the primitives themselves, style where they are used. |
+| Brand images (hero, story) | `public/brand/` | Product photos stay with products (`add-product` skill). |
+
+## 3. Rules the design must keep
+
+These come from `CLAUDE.md` and the way pages render. Breaking one breaks the shop or the template.
+
+1. **Tokens only.** `bg-primary`, `text-muted-foreground`, `border-border`, `bg-primary/90` on hover. No raw palette classes (`bg-stone-100`), no hex in components, no inline `style` colours. A new shade means a new value for an existing token, or opacity on one (`bg-primary/10`).
+2. **No shop-specific text in components.** Read `shop.name`, `shop.tagline`, `shop.description`. New copy (a hero line, a story paragraph, value points, FAQ) goes in `src/shop.config.ts`: add an optional, documented field to `ShopConfig` (e.g. `content?: { hero?: {...}; story?: {...}; values?: {...}[] }`) and a value in `shop`; the component renders nothing when the field is absent. Never invent facts about the business (awards, press, reviews, "since 1998", certifications, delivery promises): use what the user gave you, or leave a clearly marked placeholder in `shop.config.ts` and say so.
+3. **No fake persuasion.** No made-up testimonials, star ratings, "12 people are looking at this", countdowns or stock warnings. Low stock and sale end times already come from real data (`lowStockShown`, the sale window).
+4. **Rendering.** The home page is a static shell: database and market reads only inside `<Suspense>` with a fallback the same size as the content. Product, cart, checkout, order and account pages render per request; keep their `instant = false`. Server components by default; `"use client"` only for real interaction (a carousel's buttons, a disclosure).
+5. **Content Security Policy.** Private pages run a strict nonce CSP (`src/proxy.ts`). No inline `<script>`, no third-party scripts, no fonts or CSS from other hosts (use `next/font`), no embedded iframes. Images from `public/` or the photo storage only.
+6. **Images.** Use `next/image` with `width`/`height` or `fill` + `sizes`, meaningful `alt` (empty `alt=""` only for decoration), and `priority` only on the one image above the fold. Product images go through `ProductImage`.
+7. **Money and prices** are never formatted by hand: `Price` and the money helpers in `src/lib/money`.
+8. **Accessibility.** One `h1` per page, headings in order, text contrast 4.5:1 (3:1 for large text and UI borders), touch targets at least 44px, visible focus, nothing that only works on hover, motion only with `motion-safe:` and nothing that moves on its own.
+9. **Responsive.** Design mobile first; check 375px, 768px and 1280px. Keep the content width (`max-w-[1200px] px-4 sm:px-6`) unless the design deliberately goes full bleed (then keep text inside it).
+10. **No new dependencies** (animation, carousel, icon or font packages) without asking. Tailwind, `tw-animate-css`, shadcn/ui and lucide cover almost everything.
+11. **In the template itself** (`shop.id` is `"yifshop"` and the user is working on Yifshop, not their own shop), keep the default look neutral and every new section optional and off unless configured. Ask before restyling the template's defaults.
+
+## 4. Sections that work
+
+Build the home page from these. Each is a server component in `src/components/home/`, takes its text from `shop` (or `shop.content`), and returns `null` when it has nothing to show.
+
+| Section | What it is | Data | Notes |
+| --- | --- | --- | --- |
+| Hero (text) | Big headline, one line under it, one button | `shop.tagline`, `shop.description` | The current home header. Headline `text-[clamp(36px,6vw,72px)] leading-[1.02]`. |
+| Hero (image) | Headline over or beside a wide photo | copy plus `public/brand/hero.jpg` | Text beside the photo on desktop and above it on phones is safest. Over a photo, add a `bg-foreground/40` scrim and check contrast. `priority` on the image. |
+| Featured product | One product, big | `getShopProduct` (see `FeaturedProduct` in the home page) | Inside `<Suspense>`. A one-page shop is `home: { product }` in `shop.config.ts`. |
+| Product grid | All or some products | `ProductGrid` | Inside `<Suspense fallback={<ProductGridSkeleton />}>`. `heading` and `exclude` props exist; add a `limit` or `slugs` prop to `ProductGrid` if a section needs a subset. |
+| Story | Photo and a short paragraph, side by side | copy plus `public/brand/` image | `grid gap-10 md:grid-cols-2 md:items-center`; alternate sides if repeated. |
+| Values | Three or four short points with lucide icons | copy | `grid gap-8 sm:grid-cols-2 lg:grid-cols-4`; icons `aria-hidden`. Only true statements (delivery, materials, returns). |
+| Band | A full-width coloured strip with one line | copy | `bg-primary text-primary-foreground` or `bg-muted`. Good signature detail. |
+| FAQ | Questions with answers | copy | shadcn `Accordion`. Delivery and returns answers must agree with the real settings. |
+| Newsletter | Sign-up | `NewsletterSignup` | Already in the footer; repeat it on the home page only if the design calls for it. |
+
+A section, in the house style:
+
+```tsx
+// src/components/home/Story.tsx
+import Image from "next/image";
+import { shop } from "@/shop.config";
+
+/** The shop's story: a photo and a short paragraph. Nothing when shop.content.story is not set. */
+export function Story() {
+  const story = shop.content?.story;
+  if (!story) return null;
+  return (
+    <section aria-labelledby="story-heading" className="grid gap-10 md:grid-cols-2 md:items-center">
+      <Image
+        src={story.image.src}
+        alt={story.image.alt}
+        width={1200}
+        height={900}
+        sizes="(min-width: 768px) 50vw, 100vw"
+        className="aspect-[4/3] w-full rounded-2xl bg-muted object-cover"
+      />
+      <div className="max-w-[520px]">
+        <h2 id="story-heading" className="text-[clamp(28px,4vw,44px)] leading-[1.05]">
+          {story.heading}
+        </h2>
+        <p className="mt-4 text-lg leading-relaxed text-muted-foreground">{story.body}</p>
+      </div>
+    </section>
+  );
+}
+```
+
+## 5. Build in this order
+
+1. **Look first.** Run `pnpm dev` and look at the home page (`/<default market>`), a product page, the cart and `/admin`, on a phone width and a desktop width. Note what to keep. Glance at `/admin` too, so you can confirm at the end that it hasn't changed.
+2. **Tokens and type** (`globals.css`, `site.ts`, `layout.tsx`). Most of a new look is here. Look again before going further.
+3. **Header and footer.**
+4. **Home page sections**, in the order of the brief, with their copy in `shop.config.ts`.
+5. **Product card, then product page.**
+6. **Everything else follows the tokens**; restyle cart, checkout and account only if asked, and never change their logic.
+
+Keep each step small enough to look at before the next.
+
+## 6. Check it
+
+- Look at, at 375px and 1280px: home, a product with a sale, a pre-order or coming-soon product, a product with a long name, the cart (empty and full), checkout, an order page, `/account`, a 404 (`/<market>/nope`), and `/admin`, which must look exactly as before (its own theme and font).
+- A market with no products: the home page must still look finished.
+- `/opengraph-image` and `/icon` (they use `BRAND`).
+- Keyboard: Tab through the header, home page and product page; focus is always visible.
+- No console errors, no CSP violations (the console shows them).
+- `pnpm check` passes.
+
+Then show the user screenshots of the result, say what changed, and list any placeholders in `shop.config.ts` they need to fill (copy, photos in `public/brand/`).
 
 ---
 

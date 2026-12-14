@@ -30,7 +30,7 @@ The index lists raw Markdown URLs. Fetch with WebFetch (or `curl -sL` in a shell
 | Alcohol, tobacco, vapes, age checks | `docs/restricted-products.md` |
 | Deploying to Vercel, Neon, Resend, Stripe, secrets | `docs/deploy.md`, `docs/deploy-with-an-agent.md` |
 | Taking new template releases | `docs/updating.md` |
-| Adding a product, changing the look or text | the repository's `add-product` and `customise-shop` skills (`.claude/skills/*/SKILL.md`) |
+| Adding a product, changing the look or text | the repository's `add-product`, `customise-shop` and `design-storefront` skills (`.claude/skills/*/SKILL.md`) |
 | Commands | `pnpm yifshop` (lists them), `pnpm yifshop <command> --help` |
 
 ## 3. Answer
