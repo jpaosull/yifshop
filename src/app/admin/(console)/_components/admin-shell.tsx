@@ -6,8 +6,11 @@ import { CSPProvider } from "@base-ui/react/csp-provider";
 import {
   BadgePercentIcon,
   BoxesIcon,
+  CalendarClockIcon,
+  CalendarDaysIcon,
   ClipboardListIcon,
   FactoryIcon,
+  GiftIcon,
   GlobeIcon,
   HouseIcon,
   InboxIcon,
@@ -18,6 +21,7 @@ import {
   PackageCheckIcon,
   RepeatIcon,
   ScrollTextIcon,
+  SearchCheckIcon,
   ShieldIcon,
   TagIcon,
   TriangleAlertIcon,
@@ -54,6 +58,7 @@ type NavItem = { href: string; title: string; icon: LucideIcon };
 const MAIN_ORDER = [
   "orders",
   "fulfilment",
+  "due",
   "returns",
   "subscriptions",
   "catalogue",
@@ -65,7 +70,17 @@ const MAIN_ORDER = [
   "newsletter",
   "exceptions",
 ];
-const SETTINGS_ORDER = ["markets", "shipping", "locations", "admins", "api-tokens", "audit"];
+const SETTINGS_ORDER = [
+  "markets",
+  "shipping",
+  "delivery-dates",
+  "gifts",
+  "discoverability",
+  "locations",
+  "admins",
+  "api-tokens",
+  "audit",
+];
 const ICONS: Record<string, LucideIcon> = {
   orders: InboxIcon,
   catalogue: TagIcon,
@@ -82,6 +97,10 @@ const ICONS: Record<string, LucideIcon> = {
   locations: WarehouseIcon,
   markets: GlobeIcon,
   shipping: TruckIcon,
+  gifts: GiftIcon,
+  discoverability: SearchCheckIcon,
+  due: CalendarDaysIcon,
+  "delivery-dates": CalendarClockIcon,
   admins: ShieldIcon,
   audit: ScrollTextIcon,
   "api-tokens": KeyRoundIcon,

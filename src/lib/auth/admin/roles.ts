@@ -67,14 +67,21 @@ export function can(role: AdminRole, permission: Permission): boolean {
 /** Admin sections shown in the nav, with the permission needed to open each. */
 export const ADMIN_SECTIONS = [
   { slug: "catalogue", title: "Catalogue", permission: "catalogue:read" },
+  // How search engines and AI assistants see the shop: a checklist and the public files (src/lib/discoverability).
+  { slug: "discoverability", title: "Search and AI", permission: "catalogue:read" },
   { slug: "orders", title: "Orders", permission: "orders:read" },
   { slug: "customers", title: "Customers", permission: "customers:read" },
   { slug: "newsletter", title: "Newsletter", permission: "newsletter:read" },
   { slug: "discounts", title: "Discounts", permission: "discounts:write" },
   { slug: "shipping", title: "Shipping", permission: "shipping:write" },
+  { slug: "delivery-dates", title: "Delivery dates", permission: "shipping:write" },
+  // "This is a gift", gift wrap and gift receipts per market (src/lib/gifts).
+  { slug: "gifts", title: "Gift options", permission: "shipping:write" },
   { slug: "markets", title: "Markets", permission: "markets:write" },
   { slug: "exceptions", title: "Exceptions", permission: "exceptions:resolve" },
   { slug: "fulfilment", title: "Fulfilment", permission: "orders:read" },
+  // Orders by delivery or collection date, and what to make each day (src/lib/scheduling).
+  { slug: "due", title: "Orders due", permission: "orders:read" },
   { slug: "returns", title: "Returns", permission: "returns:read" },
   { slug: "subscriptions", title: "Subscriptions", permission: "subscriptions:read" },
   { slug: "inventory", title: "Inventory", permission: "inventory:read" },

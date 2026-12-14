@@ -20,6 +20,7 @@ import { UserError } from "@/lib/admin-data/form";
 import type { AuditActor } from "@/lib/audit";
 import { defaultLocationId } from "@/lib/inventory";
 import { shop } from "@/shop.config";
+import { notReturnable, type ReturnRule, returnReason } from "./rules";
 import { canMoveReturn, OPEN_RETURN_STATUSES, type ReturnReason, type ReturnStatus } from "./status";
 
 /** A return rule was broken (too many units, wrong state). A UserError, so admin actions show it. */
@@ -52,6 +53,12 @@ export type ReturnableLine = {
   onOpenReturns: number;
   /** What a new return may still ask for. */
   returnable: number;
+  /**
+   * The product's return rule when it was bought (src/lib/returns/rules.ts). Anything but `standard`: the
+   * customer can't ask for it back; staff can, with a note saying why.
+   */
+  returnRule: ReturnRule;
+  returnNote: string | null;
 };
 
 /** Per order line: what was sent, what came back, what is on an open return and what is left. */
@@ -69,6 +76,8 @@ export async function returnableLines(db: StoreExecutor, orderId: string): Promi
       // Only units in a shipment that has left: a pending shipment is still on the shelf.
       fulfilled: sql<number>`(${sentUnits(sql`order_lines.id`)})`,
       returned: orderLines.quantityReturned,
+      returnRule: orderLines.returnRule,
+      returnNote: orderLines.returnNote,
       onOpenReturns: sql<number>`(
         SELECT coalesce(sum(rl.quantity), 0)::int FROM ${returnLines} rl
         JOIN ${returns} r ON r.id = rl.return_id
@@ -142,6 +151,10 @@ export type CreateReturnArgs = {
   now?: Date;
 };
 
+/** Thrown when staff take back an item marked can't be returned without saying why. */
+export const NON_RETURNABLE_NOTE_MESSAGE =
+  "Some of these items are marked as can't be returned. Add a staff note saying why you are accepting them";
+
 /** Merge repeated lines and drop zero quantities. */
 function normaliseLines(lines: NewReturnLine[]): NewReturnLine[] {
   const byId = new Map<string, NewReturnLine>();
@@ -188,6 +201,16 @@ export async function createReturn(
   for (const l of lines) {
     const line = available.get(l.orderLineId);
     if (!line) throw new ReturnError("That item isn't on this order");
+    // Items that can't be returned (perishable, made to the customer's design, unsealed hygiene goods): never
+    // by the customer; staff may still accept one, and must say why (the note is in the return and its audit).
+    if (notReturnable(line.returnRule)) {
+      if (a.initiatedBy === "customer") {
+        throw new ReturnError(
+          `${line.title} can't be returned: ${returnReason(line.returnRule, line.returnNote) ?? "see the product page"}`,
+        );
+      }
+      if (!a.staffNote?.trim()) throw new ReturnError(NON_RETURNABLE_NOTE_MESSAGE);
+    }
     if (l.quantity > line.returnable) {
       throw new ReturnError(
         line.returnable === 0
@@ -393,7 +416,11 @@ export async function refundQuote(db: StoreExecutor, returnId: string): Promise<
     .where(eq(returns.id, returnId));
   if (!r) throw new ReturnError("Return not found");
   const [o] = await db
-    .select({ taxInclusive: orders.taxInclusive, shippingMinor: orders.shippingMinor })
+    .select({
+      taxInclusive: orders.taxInclusive,
+      shippingMinor: orders.shippingMinor,
+      giftWrapMinor: orders.giftWrapMinor,
+    })
     .from(orders)
     .where(eq(orders.id, r.orderId));
   const counted = r.status === "received" || r.status === "refunded" || r.status === "closed";
@@ -439,7 +466,13 @@ export async function refundQuote(db: StoreExecutor, returnId: string): Promise<
       .select({ tax: sql<number>`coalesce(sum(${taxLines.amountMinor}), 0)::int` })
       .from(taxLines)
       .where(and(eq(taxLines.orderId, r.orderId), sql`${taxLines.orderLineId} IS NULL`));
-    shippingMinor += Number(t?.tax ?? 0);
+    // The order-level tax lines hold delivery's tax and, when there was gift wrap (never refunded with a
+    // return), its tax too: delivery's share is taken in proportion to the two amounts.
+    const orderTax = Number(t?.tax ?? 0);
+    shippingMinor +=
+      o.giftWrapMinor > 0
+        ? Math.floor((orderTax * shippingMinor) / (shippingMinor + o.giftWrapMinor))
+        : orderTax;
   }
   return {
     currency: r.currency,

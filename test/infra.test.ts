@@ -1,6 +1,6 @@
 // Postgres-backed infrastructure: rate limiting, webhook idempotency, order status log.
 
-import { eq, sql } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { orderStatusLog, orders, webhookEvents } from "@/db";
 import { canTransition, nextOrderNumber, transitionOrder } from "@/lib/orders/status";
@@ -130,7 +130,11 @@ describe("order status", () => {
     await expect(transitionOrder(db, o.id, "shipped", { type: "system" })).rejects.toThrow(/Cannot move/);
     await transitionOrder(db, o.id, "held", { type: "system" });
     await transitionOrder(db, o.id, "processing", { type: "system" }, "hold over");
-    const log = await db.select().from(orderStatusLog).where(eq(orderStatusLog.orderId, o.id));
+    const log = await db
+      .select()
+      .from(orderStatusLog)
+      .where(eq(orderStatusLog.orderId, o.id))
+      .orderBy(asc(orderStatusLog.id));
     expect(log.map((l) => [l.fromStatus, l.toStatus])).toEqual([
       ["paid", "held"],
       ["held", "processing"],

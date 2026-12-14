@@ -20,6 +20,7 @@ export default async function NewLocationPage() {
             country: null,
             active: true,
             fulfilsOrders: true,
+            sellsOnline: true,
             priority: 100,
             notes: "",
           }}

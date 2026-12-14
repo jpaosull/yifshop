@@ -68,6 +68,22 @@ export interface ShopConfig {
     instructions: readonly string[];
   };
   /**
+   * Express checkout buttons (Apple Pay, Google Pay, Link) through Stripe: one tap takes the wallet's email,
+   * name, phone, delivery address and payment. `cart`: above "Go to checkout" on the cart page. `product`:
+   * under "Add to cart" on product pages, buying just that item. Off by default. Shown only where Stripe is
+   * set up, the wallet is available and the cart needs nothing else (docs/deploy.md, "Payment methods").
+   */
+  expressCheckout: { cart: boolean; product: boolean };
+  /**
+   * Which ways to pay Stripe offers at checkout (src/lib/payments/methods.ts).
+   * - "cards" (the default): cards, plus Apple Pay, Google Pay and Link, which pay by card and confirm at
+   *   once. No redirects, no bank debits: an order is always paid when it is made.
+   * - "all": every method turned on in the Stripe Dashboard, including Klarna, iDEAL, Bancontact, EPS and
+   *   SEPA Direct Debit. Some leave the shop for the bank's page and some take days to confirm (the order is
+   *   made when they do; docs/deploy.md, "Payment methods").
+   */
+  paymentMethods: "cards" | "all";
+  /**
    * The parcel used for carrier labels when a shipment's weight isn't known (some variant has no weight), and
    * its size. Staff can change the weight when buying a label.
    */
@@ -98,6 +114,11 @@ export interface ShopConfig {
    * A guard for very large catalogues, so a small shop never notices it. Left out: 500.
    */
   productGridLimit?: number;
+  /**
+   * Show "Only 3 left" on the product page when a counted variant has this many available to sell, or fewer
+   * (a variant can set its own figure). null: never. Left out: 5.
+   */
+  lowStockShown?: number | null;
   /**
    * Age-restricted products: alcohol, tobacco, vapes and nicotine products (docs/restricted-products.md).
    * Off everywhere: a product marked with one of these categories can't be bought in a market until that
@@ -147,6 +168,36 @@ export interface ShopConfig {
      */
     commonLogo: { registerUrl: string | null; image: string | null; alt: string };
   };
+  /**
+   * How search engines and AI assistants find and read the shop (docs/discoverability.md). Left out: everyone
+   * may crawl, the Google feed leaves out age-restricted products and medicines, and IndexNow is off.
+   */
+  discoverability?: {
+    /** Search engines (Googlebot, Bingbot and every other crawler not named below). "block" hides the shop. */
+    searchEngines: "allow" | "block";
+    /**
+     * AI crawlers (GPTBot, ClaudeBot, Claude-SearchBot, PerplexityBot, Google-Extended, Applebot-Extended,
+     * CCBot, ...). "allow": all of them. "search-only": the ones that fetch pages to answer a question or
+     * cite the shop in AI search, not the ones that collect pages to train models. "block": none of them.
+     */
+    aiCrawlers: "allow" | "search-only" | "block";
+    /**
+     * The Google Merchant Center feed (/feeds/google/<market>.xml) leaves out age-restricted products and
+     * medicines unless switched on here: Google has its own policies for them, by country.
+     */
+    googleFeed: { restricted: boolean; medicines: boolean };
+    /**
+     * IndexNow: tell Bing, Yandex, Seznam, Naver and others when a product is published, changed or taken
+     * down, through the `indexnow` job. Off by default; the key is made for you (INDEXNOW_KEY sets your own).
+     */
+    indexNow: boolean;
+    /**
+     * The shopping MCP server at /api/mcp/shop (docs/mcp.md, "For shoppers' AI assistants"): lets a
+     * customer's AI assistant search the catalogue, read products, delivery and policies, and make a cart
+     * the customer opens to check out and pay themselves. No sign-in. Off unless set to true.
+     */
+    shoppingAgents?: boolean;
+  };
 }
 
 export const shop: ShopConfig = {
@@ -174,6 +225,8 @@ export const shop: ShopConfig = {
       "Transfer the total to IBAN IE00 XXXX 0000 0000 0000 00, with your order number as the reference.",
     ],
   },
+  expressCheckout: { cart: false, product: false },
+  paymentMethods: "cards",
   parcel: { weightGrams: 500, lengthCm: 30, widthCm: 20, heightCm: 10 },
   legal: {
     reviewed: false,
@@ -189,6 +242,7 @@ export const shop: ShopConfig = {
   ],
   variantLimits: { maxValuesPerOption: 100, maxVariantsPerProduct: 250 },
   productGridLimit: 500,
+  lowStockShown: 5,
   restricted: {
     markets: {},
     ageGate: true,
@@ -200,5 +254,12 @@ export const shop: ShopConfig = {
     pharmacyOnlyReview: "always",
     noDiscounts: [],
     commonLogo: { registerUrl: null, image: null, alt: "EU common logo: check that we are registered" },
+  },
+  discoverability: {
+    searchEngines: "allow",
+    aiCrawlers: "allow",
+    googleFeed: { restricted: false, medicines: false },
+    indexNow: false,
+    shoppingAgents: false,
   },
 };

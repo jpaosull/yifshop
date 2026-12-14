@@ -1,4 +1,4 @@
-// Builds public/llms.txt (an index for AI tools, following https://llmstxt.org) and public/llms-full.txt (the
+// Builds llms.txt (an index for AI tools, following https://llmstxt.org) and llms-full.txt (the
 // same documents in one file) from README.md, CLAUDE.md, docs/ and the skills. No side effects on import;
 // scripts/llms.ts writes the files.
 import { existsSync, readdirSync, readFileSync } from "node:fs";

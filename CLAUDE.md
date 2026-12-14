@@ -7,7 +7,7 @@ A reusable template for small online shops. A single Next.js 16 app (App Router,
 ## Commands
 
 - `pnpm check` runs types, lint and tests. Run it before saying work is done.
-- `pnpm yifshop` lists every command below in one place (`pnpm yifshop <command> --help`); the old script names still work. Commands are in `scripts/yifshop-commands.ts`. `docs/ai-tools.md` covers it, `create-yifshop/` (not part of the app) and the plugin in `plugins/yifshop/`. After adding or changing a doc or skill, run `pnpm yifshop docs` to refresh `public/llms.txt`.
+- `pnpm yifshop` lists every command below in one place (`pnpm yifshop <command> --help`); the old script names still work. Commands are in `scripts/yifshop-commands.ts`. `docs/ai-tools.md` covers it, `create-yifshop/` (not part of the app) and the plugin in `plugins/yifshop/`. After adding or changing a doc or skill, run `pnpm yifshop docs` to refresh `llms.txt` (repository root; a running shop serves its own `/llms.txt` about what it sells, `docs/discoverability.md`).
 - `pnpm quickstart` sets up a fresh copy (database, test database, first admin). `pnpm db:setup` creates, migrates and seeds the local database and prepares the test one; tests need it. `pnpm db:start` runs Postgres in Docker.
 - After changing `src/db/tables/*`, run `pnpm db:generate` and commit the new file in `drizzle/`. Never edit an applied migration.
 - `pnpm admin dev-login --email ...` gets into `/admin` locally (local database only). On a deployed shop with no admin yet, `/admin/setup` creates the owner (guarded by `SETUP_TOKEN`).

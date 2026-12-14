@@ -21,6 +21,23 @@ export type CspOptions = {
   imgOrigins?: string[];
   /** Extra origins for fetch/XHR, from CSP_CONNECT_ORIGINS. */
   connectOrigins?: string[];
+  /**
+   * A page where the customer pays (checkout, cart, and product pages when express buttons are on there):
+   * adds what Stripe's wallets need beyond Stripe.js (see PAYMENT_PAGE). Every other page is unchanged.
+   */
+  payments?: boolean;
+};
+
+/**
+ * Stripe's published CSP additions for Link (docs.stripe.com/security/guide, "Link"): its sign-in frame and
+ * assets on link.com. Apple Pay and Google Pay run inside Stripe's own frames (js.stripe.com) and need
+ * nothing more; redirect methods (iDEAL, Klarna, ...) are a top-level navigation, which CSP doesn't govern,
+ * and 3-D Secure frames come from hooks.stripe.com (already allowed).
+ */
+const PAYMENT_PAGE = {
+  frame: ["https://link.com", "https://*.link.com"],
+  connect: ["https://link.com", "https://*.link.com"],
+  img: ["https://*.link.com"],
 };
 
 /**
@@ -56,7 +73,17 @@ export function cspModeFor(pathname: string): CspMode {
   return market ? "nonce" : "static";
 }
 
+/**
+ * Pages where Stripe's payment UI (Payment Element or Express Checkout Element) runs: /{market}/checkout,
+ * /{market}/cart and, when express buttons are on for products, /{market}/p/{slug}.
+ */
+export function isPaymentPage(pathname: string, opts: { productExpress?: boolean } = {}): boolean {
+  const sections = opts.productExpress ? ["checkout", "cart", "p"] : ["checkout", "cart"];
+  return MARKET_CODES.some((m) => sections.some((s) => startsWithSegment(pathname, `/${m}/${s}`)));
+}
+
 export function buildCsp(o: CspOptions): string {
+  const pay = o.payments === true;
   if (o.mode === "nonce" && !o.nonce) throw new Error("nonce mode needs a nonce");
   const scriptSrc =
     o.mode === "nonce"
@@ -73,10 +100,15 @@ export function buildCsp(o: CspOptions): string {
     "style-src": styleSrc,
     // React style={{}} props become style attributes; allow those without opening <style> elements.
     "style-src-attr": [`'unsafe-inline'`],
-    "img-src": [`'self'`, "blob:", "data:", ...(o.imgOrigins ?? [])],
+    "img-src": [`'self'`, "blob:", "data:", ...(o.imgOrigins ?? []), ...(pay ? PAYMENT_PAGE.img : [])],
     "font-src": [`'self'`],
-    "connect-src": [`'self'`, ...THIRD_PARTY.connect, ...(o.connectOrigins ?? [])],
-    "frame-src": THIRD_PARTY.frame,
+    "connect-src": [
+      `'self'`,
+      ...THIRD_PARTY.connect,
+      ...(o.connectOrigins ?? []),
+      ...(pay ? PAYMENT_PAGE.connect : []),
+    ],
+    "frame-src": [...THIRD_PARTY.frame, ...(pay ? PAYMENT_PAGE.frame : [])],
     "worker-src": [`'self'`, "blob:"],
     "object-src": [`'none'`],
     "base-uri": [`'none'`],

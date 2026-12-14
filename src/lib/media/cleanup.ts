@@ -1,6 +1,6 @@
-// Deleting uploads nothing uses any more. A photo removed from a product is not deleted straight away (undo,
+// Deleting uploads nothing uses any more (photos and PDF downloads). A photo or download removed from a product is not deleted straight away (undo,
 // a product saved from an older tab); once an upload is MEDIA_GRACE_DAYS old and no product photo, variant
-// photo or option value photo or swatch points at its url, the daily `cleanup` job deletes the file and then
+// photo, option value photo or swatch, or product download points at its url, the daily `cleanup` job deletes the file and then
 // its row. Order lines don't copy photos (the cart and order pages read the product's), so orders never hold
 // a reference. Only files in the storage in use are touched: rows from another driver (local uploads made
 // before R2 was connected) are left alone.
@@ -31,6 +31,8 @@ export async function purgeUnusedMedia(
         AND NOT EXISTS (SELECT 1 FROM product_variants v WHERE v.image_src = m.url)
         AND NOT EXISTS (
           SELECT 1 FROM product_option_values ov WHERE ov.image_src = m.url OR ov.swatch_image = m.url)
+        AND NOT EXISTS (
+          SELECT 1 FROM products p WHERE p.downloads @> jsonb_build_array(jsonb_build_object('src', m.url)))
       ORDER BY m.created_at LIMIT ${opts.limit} FOR UPDATE OF m SKIP LOCKED`);
     // Again, now the rows are locked: this statement sees any save that committed since the one above began.
     const ids = rows.map((r) => r.id);
@@ -47,7 +49,9 @@ export async function purgeUnusedMedia(
                 SELECT 1 FROM products p WHERE p.photos @> jsonb_build_array(jsonb_build_object('src', m.url)))
               AND NOT EXISTS (SELECT 1 FROM product_variants v WHERE v.image_src = m.url)
               AND NOT EXISTS (
-                SELECT 1 FROM product_option_values ov WHERE ov.image_src = m.url OR ov.swatch_image = m.url)`);
+                SELECT 1 FROM product_option_values ov WHERE ov.image_src = m.url OR ov.swatch_image = m.url)
+              AND NOT EXISTS (
+                SELECT 1 FROM products p WHERE p.downloads @> jsonb_build_array(jsonb_build_object('src', m.url)))`);
     const unused = new Set(still.map((r) => r.id));
     let deleted = 0;
     let failed = 0;

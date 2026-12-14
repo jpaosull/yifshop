@@ -8,8 +8,10 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { carts, type PostalAddress, payments, type StoreDb } from "@/db";
+import { carts, type PostalAddress, payments, type StoreDb, type StoreExecutor } from "@/db";
 import { type CartRow, saveCheckoutDetails } from "@/lib/cart/cart";
+import { type GiftChoice, giftBlockedReason, giftMessageSchema } from "@/lib/gifts/rules";
+import { getGiftSettings } from "@/lib/gifts/settings";
 import { getInteractionProvider } from "@/lib/medicines/interactions/registry";
 import { runInteractionCheck } from "@/lib/medicines/interactions/run";
 import type { InteractionProvider } from "@/lib/medicines/interactions/types";
@@ -18,12 +20,14 @@ import type { PaymentGateway } from "@/lib/payments/gateway";
 import { PaymentGatewayError } from "@/lib/payments/gateway";
 import { shopToday } from "@/lib/restricted/age";
 import { type AgeAnswer, checkAgeAnswer, declarationText } from "@/lib/restricted/checkout";
+import { checkDueChoice } from "@/lib/scheduling/data";
 import { sha256Hex } from "@/lib/security/tokens";
 import { ensureStripeCustomer } from "@/lib/subscriptions/core";
 import { shop } from "@/shop.config";
 import { MIN_CHARGE_MINOR } from "./config";
 import { type CheckoutDetails, toPostalAddress } from "./details";
 import { DISCOUNT_MESSAGES } from "./discounts";
+import type { FulfilmentChoice } from "./fulfilment-choice";
 import { type LineProblem, priceCart } from "./pricing";
 import {
   hasMedicine,
@@ -37,6 +41,7 @@ import {
 export const SIGN_IN_TO_SUBSCRIBE_MESSAGE =
   "Please sign in to subscribe: subscriptions are managed from your account, and your email needs to be confirmed";
 
+import { EXPRESS_AMOUNT_CHANGED_MESSAGE, expressBlockedReason } from "./express-rules";
 import { UK_OVER_LIMIT_MESSAGE, ukConsignmentAllowed } from "./uk";
 
 /** What is stored on payments.quote: the priced cart plus who and where. */
@@ -85,6 +90,29 @@ export const snapshotSchema = z.object({
       review: z.array(z.string()),
     })
     .optional(),
+  /**
+   * How the order reaches the customer and when (src/lib/collection, src/lib/scheduling). Absent: delivered,
+   * no date (every snapshot made before these existed). A collection order's shippingAddress holds only the
+   * name and phone to collect under, with the point's country (no street: never matched as an address).
+   */
+  fulfilment: z
+    .object({
+      method: z.enum(["delivery", "collection"]),
+      locationId: z.string().nullable(),
+      dueDate: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .nullable(),
+      slotId: z.string().nullable(),
+      slotStart: z.string().nullable(),
+      slotEnd: z.string().nullable(),
+    })
+    .optional(),
+  /**
+   * Gift options (src/lib/gifts): the message (customer text, already checked), gift wrap (priced in
+   * quote.giftWrap) and a gift receipt (no prices on the packing slip). Absent: not a gift.
+   */
+  gift: z.object({ message: z.string(), wrap: z.boolean(), receipt: z.boolean() }).optional(),
 });
 export type CheckoutSnapshot = z.infer<typeof snapshotSchema>;
 
@@ -108,9 +136,15 @@ export type StartPaymentResult =
         | "uk_over_limit"
         | "sign_in_to_subscribe"
         | "subscription_card_only"
-        | "restricted_payment";
+        | "restricted_payment"
+        | "collection"
+        | "processing"
+        | "express_unavailable"
+        | "amount_changed";
       message: string;
     }
+  | { ok: false; error: "gift"; message: string; fieldErrors: Record<string, string[]> }
+  | { ok: false; error: "due_date"; message: string; fieldErrors: Record<string, string[]> }
   | { ok: false; error: "age"; message: string; fieldErrors: Record<string, string[]> }
   | { ok: false; error: "health"; message: string; fieldErrors: Record<string, string[]> }
   | { ok: false; error: "lines"; message: string; problems: LineProblem[] }
@@ -142,35 +176,70 @@ export async function prepareCheckout(
     age?: AgeAnswer | null;
     /** Medicines: the health-question fields posted (healthFieldsFromForm). Needed for their questions. */
     health?: Record<string, string> | null;
+    /** Delivery or collection (and where), and the date and slot chosen. Left out: delivery, no date. */
+    fulfilment?: FulfilmentChoice | null;
+    /** Gift options (giftChoiceFromForm). Left out: not a gift. */
+    gift?: GiftChoice | null;
   },
 ): Promise<{ ok: true; snapshot: CheckoutSnapshot; quote: Quote } | PrepareError> {
   const { db } = deps;
   const { cart, details } = args;
-  const shippingAddress: PostalAddress = toPostalAddress(details);
+  const gift = args.gift?.gift ? args.gift : null;
+  const choice = args.fulfilment ?? null;
+  const collecting = choice?.method === "collection";
+  if (collecting && !choice.collectionPoint) {
+    return { ok: false, error: "collection", message: "Choose where to collect your order" };
+  }
+  let shippingAddress: PostalAddress = toPostalAddress(details);
   const discountCode = details.discountCode ? details.discountCode.toUpperCase() : null;
 
+  // Collecting: the cart keeps any delivery address it had (there is none to save from this form).
   await saveCheckoutDetails(db, cart.id, {
     email: details.email,
-    shippingAddress,
-    shippingMethod: details.shippingMethod,
+    shippingAddress: collecting ? cart.shippingAddress : shippingAddress,
+    shippingMethod: collecting ? cart.shippingMethod : details.shippingMethod,
     // The code is only saved once pricing accepts it (below); a rejected code never replaces a good one.
     discountCode: cart.discountCode ?? null,
   });
 
   const priced = await priceCart(
     db,
-    { ...cart, email: details.email, shippingAddress, shippingMethod: details.shippingMethod, discountCode },
+    collecting
+      ? { ...cart, email: details.email, discountCode }
+      : {
+          ...cart,
+          email: details.email,
+          shippingAddress,
+          shippingMethod: details.shippingMethod,
+          discountCode,
+        },
     {
-      shippingMethod: details.shippingMethod,
+      shippingMethod: collecting ? null : details.shippingMethod,
       discountCode,
       email: details.email,
-      taxRegion: shippingAddress.region ?? null,
-      destinationCountry: shippingAddress.country,
+      taxRegion: collecting ? null : (shippingAddress.region ?? null),
+      destinationCountry: collecting ? null : shippingAddress.country,
+      customerId: args.customer?.id ?? null,
+      collectionPointId: collecting ? choice.collectionPoint : null,
+      giftWrap: gift?.wrap ?? false,
       now: deps.now,
     },
   );
   if (!priced.ok) {
     switch (priced.reason) {
+      case "gift_wrap":
+        return {
+          ok: false,
+          error: "gift",
+          message: priced.message,
+          fieldErrors: { giftWrap: [priced.message] },
+        };
+      case "collection_point":
+        return {
+          ok: false,
+          error: "collection",
+          message: "We can't take collections there any more. Please choose another point or delivery",
+        };
       case "empty":
         return { ok: false, error: "empty", message: "Your cart is empty" };
       case "lines":
@@ -194,6 +263,49 @@ export async function prepareCheckout(
     await db.update(carts).set({ discountCode, updatedAt: new Date() }).where(eq(carts.id, cart.id));
   }
   const quote = priced.quote;
+  const point = priced.collection;
+  if (point) {
+    // Nothing to deliver to: only the name and phone to collect under, in the point's country.
+    shippingAddress = {
+      name: details.name,
+      line1: "",
+      city: "",
+      postalCode: "",
+      country: point.country,
+      ...(details.phone ? { phone: details.phone } : {}),
+    };
+  }
+  // The delivery or collection date, if this market and method offer one (src/lib/scheduling).
+  const method = point ? "collection" : "delivery";
+  const due = await checkDueChoice(db, {
+    market: quote.market,
+    method,
+    lines: quote.lines,
+    dueDate: choice?.dueDate ?? null,
+    slotId: choice?.dueSlot ?? null,
+    now: deps.now,
+    leadHours: point?.readyHours ?? 0,
+  });
+  if (!due.ok) {
+    return { ok: false, error: "due_date", message: due.message, fieldErrors: { dueDate: [due.message] } };
+  }
+  // Gift options: only where the market offers them, never with age-restricted items or medicines, and the
+  // message checked again here whatever the form did (length, characters, the abuse filter).
+  if (gift) {
+    const blocked = giftBlockedReason(quote.lines);
+    const settings = await getGiftSettings(db, quote.market);
+    const message = giftMessageSchema.safeParse(gift.message);
+    const problem = blocked
+      ? blocked
+      : !settings.enabled
+        ? "Gift options aren't offered here"
+        : !message.success
+          ? (message.error.issues[0]?.message ?? "Check the gift message")
+          : null;
+    if (problem) {
+      return { ok: false, error: "gift", message: problem, fieldErrors: { giftMessage: [problem] } };
+    }
+  }
   if (quote.totalMinor < MIN_CHARGE_MINOR) {
     return { ok: false, error: "too_small", message: "The order total is too small to charge" };
   }
@@ -293,8 +405,48 @@ export async function prepareCheckout(
     newsletter: details.newsletter,
     ...(age ? { age } : {}),
     ...(medicine ? { medicine } : {}),
+    ...(gift
+      ? {
+          gift: {
+            message: giftMessageSchema.parse(gift.message),
+            wrap: quote.giftWrap !== null,
+            receipt: gift.receipt,
+          },
+        }
+      : {}),
+    ...(point || due.due
+      ? {
+          fulfilment: {
+            method,
+            locationId: point?.id ?? null,
+            dueDate: due.due?.date ?? null,
+            slotId: due.due?.slotId ?? null,
+            slotStart: due.due?.slotStart ?? null,
+            slotEnd: due.due?.slotEnd ?? null,
+          },
+        }
+      : {}),
   };
   return { ok: true, snapshot, quote };
+}
+
+/** A payment for this cart is still being confirmed. */
+export const PROCESSING_MESSAGE =
+  "We're still confirming your last payment for this cart. We'll email you as soon as it's through";
+
+/**
+ * True while a payment for this cart is still being confirmed (a bank debit, a redirect method) and has no
+ * order yet. Every way to pay (card, offline, restricted goods) refuses the cart meanwhile, checked inside
+ * the cart's lock, or the cart could be paid twice. It either succeeds (the order is made from its snapshot)
+ * or fails (the cart can be paid again).
+ */
+export async function hasProcessingPayment(db: StoreExecutor, cartId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: payments.id })
+    .from(payments)
+    .where(and(eq(payments.cartId, cartId), eq(payments.status, "processing"), isNull(payments.orderId)))
+    .limit(1);
+  return row !== undefined;
 }
 
 /** Why a cart with restricted items is refused on the card (Stripe) path. */
@@ -309,10 +461,22 @@ export async function startPayment(
     customer?: { id: string; emailVerified: boolean } | null;
     age?: AgeAnswer | null;
     health?: Record<string, string> | null;
+    fulfilment?: FulfilmentChoice | null;
+    gift?: GiftChoice | null;
+    /**
+     * Express checkout (Apple Pay, Google Pay, Link buttons; src/lib/checkout/express.ts): the total the
+     * wallet showed the customer. Refused when the server's total differs, or the cart can't be paid this way.
+     */
+    express?: { shownTotalMinor: number } | null;
   },
 ): Promise<StartPaymentResult> {
   const { db, gateway } = deps;
   const { cart } = args;
+  // A payment for this cart is still being confirmed (a bank debit, a redirect method): a second one could
+  // charge twice. Checked again inside the cart's lock below.
+  if (await hasProcessingPayment(db, cart.id)) {
+    return { ok: false, error: "processing", message: PROCESSING_MESSAGE };
+  }
   const prepared = await prepareCheckout(deps, args);
   if (!prepared.ok) return prepared;
   const { snapshot, quote } = prepared;
@@ -320,6 +484,14 @@ export async function startPayment(
   // provider (src/lib/payments/restricted) or offline.
   if (hasRestricted(quote)) {
     return { ok: false, error: "restricted_payment", message: RESTRICTED_CARD_MESSAGE };
+  }
+  if (args.express) {
+    const blocked = expressBlockedReason(quote);
+    if (blocked) return { ok: false, error: "express_unavailable", message: blocked };
+    // The customer approved an amount in the wallet sheet: never charge a different one.
+    if (args.express.shownTotalMinor !== quote.totalMinor) {
+      return { ok: false, error: "amount_changed", message: EXPRESS_AMOUNT_CHANGED_MESSAGE };
+    }
   }
   // A subscription: charge as the customer's Stripe Customer and save the card for renewals.
   let billing: { customerId: string; setupFutureUsage: "off_session" } | null = null;
@@ -342,6 +514,9 @@ export async function startPayment(
   // Serialise Pay presses for this cart: the cart row stays locked while Stripe is called.
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT id FROM ${carts} WHERE id = ${cart.id} FOR UPDATE`);
+    if (await hasProcessingPayment(tx, cart.id)) {
+      return { ok: false, error: "processing", message: PROCESSING_MESSAGE } as const;
+    }
     const [open] = await tx
       .select({
         id: payments.id,

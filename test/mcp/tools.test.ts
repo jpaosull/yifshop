@@ -12,6 +12,7 @@ import {
   orderStatusLog,
   orders,
   prices,
+  productVariants,
   rateLimits,
 } from "@/db";
 import { importProduct } from "@/lib/catalog/import";
@@ -219,6 +220,38 @@ describe("write tools", () => {
     await t.call("set_stock_count", { sku: v.sku, location: loc, counted: 2, confirm: true });
     expect((await level(db, v.variantId, loc)).onHand).toBe(2);
     expect((await auditFor("stock.count", v.variantId))[0]?.via).toMatchObject({ id: t.tokenId });
+  });
+
+  it("set_held_back keeps units back from sale through the admin's function", async () => {
+    const t = await tokenContext(["inventory:write"]);
+    const loc = await newLocation(db);
+    const v = await trackedVariant(db, { [loc]: 5 });
+    await t.call("set_held_back", { sku: v.sku, location: loc, heldBack: 2, confirm: true });
+    expect((await level(db, v.variantId, loc)).onHand).toBe(5);
+    expect((await auditFor("stock.hold_back", v.variantId))[0]?.via).toMatchObject({ id: t.tokenId });
+    const got = await t.call("get_product", { product: v.slug });
+    expect(JSON.stringify(got)).toContain('"heldBack":2');
+  });
+
+  it("set_selling_limits changes a variant's limits and keeps what it leaves out", async () => {
+    const t = await tokenContext(["catalogue:write"]);
+    const p = await makeProduct(db, { stock: 10 });
+    await t.call("set_selling_limits", {
+      sku: p.sku,
+      sellLimit: 50,
+      sellLimitName: "First batch",
+      confirm: true,
+    });
+    await t.call("set_selling_limits", { sku: p.sku, maxPerOrder: 2, confirm: true });
+    const [v] = await db.select().from(productVariants).where(eq(productVariants.id, p.variantId));
+    expect(v).toMatchObject({ sellLimit: 50, sellLimitName: "First batch", maxPerOrder: 2 });
+    await t.call("set_selling_limits", {
+      product: p.slug,
+      maxPerCustomer: 2,
+      maxPerCustomerDays: 30,
+      confirm: true,
+    });
+    expect((await auditFor("product.limits", p.productId))[0]?.via).toMatchObject({ id: t.tokenId });
   });
 
   it("set_product_sale and end_product_sale use the admin's sale functions", async () => {

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { LineDetails } from "@/components/cart/LineDetails";
 import { LineSaving } from "@/components/catalog/Price";
+import { GiftNote } from "@/components/checkout/GiftNote";
 import { PreorderNote } from "@/components/checkout/PreorderNote";
 import { RefreshWhilePending } from "@/components/checkout/RefreshWhilePending";
 import { Totals } from "@/components/checkout/Totals";
@@ -22,6 +23,39 @@ import { formatTimestamp } from "@/lib/orders/format";
 import { getPaymentGateway, type PaymentGateway, paymentsConfigured } from "@/lib/payments";
 import { lookupRestrictedConfirmation } from "@/lib/payments/restricted/checkout";
 import { getRestrictedPaymentProvider } from "@/lib/payments/restricted/registry";
+import { returnRuleText } from "@/lib/returns/rules";
+
+/** What the page says for each outcome that isn't a confirmed order (src/lib/orders/confirmation.ts). */
+const NOT_CONFIRMED: Record<
+  "pending" | "processing" | "failed" | "cancelled" | "not_found",
+  { title: string; text: string; back: "checkout" | "shop" }
+> = {
+  pending: {
+    title: "Confirming your payment…",
+    text: "This usually takes a few seconds. You'll also get a confirmation email.",
+    back: "shop",
+  },
+  processing: {
+    title: "We're confirming your payment",
+    text: "Your payment is on its way. Some ways of paying, such as bank debits, take a few days to confirm. We'll email you as soon as your order is confirmed. It's safe to close or reload this page.",
+    back: "shop",
+  },
+  failed: {
+    title: "Payment not completed",
+    text: "Your payment didn't go through and you haven't been charged. Your cart is still saved, so you can try again or choose another way to pay.",
+    back: "checkout",
+  },
+  cancelled: {
+    title: "Payment cancelled",
+    text: "The payment was cancelled and you haven't been charged. Your cart is still saved.",
+    back: "checkout",
+  },
+  not_found: {
+    title: "We can't find that order",
+    text: "If you've just paid, check your email for the confirmation and the link to your order.",
+    back: "shop",
+  },
+};
 
 // Rendered per request (see the layout beside it): this page is allowed to block a navigation.
 export const instant = false;
@@ -35,8 +69,9 @@ export const metadata: Metadata = {
 
 /**
  * /[market]/order/confirmed?payment_intent=pi_...&payment_intent_client_secret=pi_..._secret_...
- * Stripe's own return parameters. The order is found by the intent id and proven by the client secret
- * (only its hash is stored). If the webhook hasn't arrived, the lookup asks Stripe and builds the order.
+ * Stripe's own return parameters, after any payment, including methods that leave the shop (iDEAL, Klarna, ...).
+ * The order is found by the intent id and proven by the client secret (only its hash is stored). If the
+ * webhook hasn't arrived, the lookup asks Stripe and builds the order. Reloading is always safe.
  */
 export default async function OrderConfirmedPage({
   params,
@@ -65,45 +100,45 @@ export default async function OrderConfirmedPage({
         : { state: "not_found" as const };
 
   if (result.state !== "confirmed") {
-    const failed = result.state === "failed";
-    const pending = result.state === "pending";
+    const view = NOT_CONFIRMED[result.state];
+    const busy = result.state === "pending" || result.state === "processing";
     return (
       <main id="main" className="mx-auto w-full max-w-[1200px] px-4 py-12 sm:px-6 sm:py-20">
         <div className="mx-auto flex max-w-[600px] flex-col items-center text-center">
-          {pending ? (
+          {busy ? (
             <Spinner
               aria-hidden="true"
               role="presentation"
               className="size-12 text-primary motion-reduce:animate-none"
             />
           ) : null}
-          <h1 className="mt-6 text-[clamp(32px,4.5vw,48px)] leading-none">
-            {pending
-              ? "Confirming your payment…"
-              : failed
-                ? "Payment not completed"
-                : "We can't find that order"}
-          </h1>
+          <h1 className="mt-6 text-[clamp(32px,4.5vw,48px)] leading-none">{view.title}</h1>
           <p role="status" className="mt-4 text-lg leading-snug text-muted-foreground">
-            {pending
-              ? "This usually takes a few seconds. You'll also get a confirmation email."
-              : failed
-                ? "Your payment didn't go through and you haven't been charged. Your cart is still saved."
-                : "If you've just paid, check your email for the confirmation and the link to your order."}
+            {view.text}
           </p>
-          {pending ? (
+          {busy ? (
             <div className="mt-4">
-              <RefreshWhilePending />
+              {/* Processing can take days (bank debits): refresh for a while, then say the email will follow. */}
+              {result.state === "processing" ? (
+                <RefreshWhilePending
+                  maxTries={6}
+                  slowMessage="Still confirming. You can close this page: we'll email you."
+                />
+              ) : (
+                <RefreshWhilePending />
+              )}
             </div>
           ) : null}
           <Button
             nativeButton={false}
-            render={<Link href={marketPath(m.code, failed ? "/checkout" : "")} />}
+            render={
+              <Link href={marketPath(m.code, view.back === "checkout" ? "/checkout?payment=failed" : "")} />
+            }
             size="2xl"
             shape="pill"
             className="mt-8 w-full sm:w-auto"
           >
-            {failed ? "Back to checkout" : "Back to the shop"}
+            {view.back === "checkout" ? "Back to checkout" : "Back to the shop"}
           </Button>
         </div>
       </main>
@@ -203,7 +238,13 @@ export default async function OrderConfirmedPage({
                     variantTitle=""
                     answers={describeAnswers(l.fields, l.personalisation, om)}
                     preorder={l.preorder ? { expected: l.expected } : null}
+                    backorder={
+                      l.backordered > 0
+                        ? { backordered: l.backordered, quantity: l.quantity, expected: l.backorderExpected }
+                        : null
+                    }
                     subscription={l.subscription}
+                    noReturns={returnRuleText(l.returnRule, l.returnNote)}
                   />
                 </li>
               ))}
@@ -217,10 +258,13 @@ export default async function OrderConfirmedPage({
                 saleSavingsMinor={orderSaleSavings(o.lines)}
                 discountMinor={o.discountMinor}
                 shippingMinor={o.shippingMinor}
+                giftWrapMinor={o.giftWrapMinor}
+                giftWrap={o.giftWrap}
                 taxMinor={o.taxMinor}
                 taxInclusive={o.taxInclusive}
                 totalMinor={o.totalMinor}
               />
+              <GiftNote order={o} />
             </div>
           </CardContent>
         </Card>

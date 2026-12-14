@@ -11,8 +11,10 @@ export type LocationDefaults = {
   name: string;
   addressLines: string[];
   country: string | null;
+  region?: string | null;
   active: boolean;
   fulfilsOrders: boolean;
+  sellsOnline: boolean;
   priority: number;
   notes: string;
   isDefault?: boolean;
@@ -59,6 +61,21 @@ export function LocationForm({
           <FieldDescription>Two-letter code. Optional.</FieldDescription>
         </Field>
         <Field>
+          <FieldLabel htmlFor="region">State or region</FieldLabel>
+          <Input
+            id="region"
+            name="region"
+            defaultValue={location.region ?? ""}
+            maxLength={40}
+            placeholder="CA"
+            className="w-32"
+          />
+          <FieldDescription>
+            For a US location, its two-letter state: orders collected here are taxed and counted there.
+            Optional elsewhere.
+          </FieldDescription>
+        </Field>
+        <Field>
           <FieldLabel htmlFor="priority">Priority</FieldLabel>
           <Input
             id="priority"
@@ -83,8 +100,19 @@ export function LocationForm({
         <Field orientation="horizontal">
           <Checkbox id="fulfilsOrders" name="fulfilsOrders" defaultChecked={location.fulfilsOrders} />
           <div className="flex flex-col gap-0.5">
-            <FieldLabel htmlFor="fulfilsOrders">Fulfils orders</FieldLabel>
-            <FieldDescription>Its stock is sold online and orders can be sent from it.</FieldDescription>
+            <FieldLabel htmlFor="fulfilsOrders">Sends orders</FieldLabel>
+            <FieldDescription>Orders can be packed and sent from here.</FieldDescription>
+          </div>
+        </Field>
+        <Field orientation="horizontal">
+          <Checkbox id="sellsOnline" name="sellsOnline" defaultChecked={location.sellsOnline} />
+          <div className="flex flex-col gap-0.5">
+            <FieldLabel htmlFor="sellsOnline">Sells online</FieldLabel>
+            <FieldDescription>
+              Its stock counts towards what the website can sell, and checkout takes orders from it. Untick
+              for a shop floor or showroom: staff can still send an order from here by hand. Needs
+              &ldquo;Sends orders&rdquo;.
+            </FieldDescription>
           </div>
         </Field>
         <Field>

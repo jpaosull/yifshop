@@ -51,6 +51,21 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   exception: "Needs attention",
 };
 
+/**
+ * A collection order (click and collect) goes through the same states: "shipped" is made ready at the
+ * collection point and "delivered" is collected. These are its words for them.
+ */
+const COLLECTION_LABELS: Partial<Record<OrderStatus, string>> = {
+  partially_shipped: "Partly ready",
+  shipped: "Ready for collection",
+  delivered: "Collected",
+};
+
+/** The label for an order's status, in collection words for a collection order. */
+export function orderStatusLabel(status: OrderStatus, method?: "delivery" | "collection" | null): string {
+  return (method === "collection" ? COLLECTION_LABELS[status] : undefined) ?? ORDER_STATUS_LABELS[status];
+}
+
 export function canTransition(from: OrderStatus, to: OrderStatus): boolean {
   return ALLOWED[from].includes(to);
 }

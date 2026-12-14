@@ -1,6 +1,16 @@
 // Fixtures for checkout tests: a live product priced in every market, a fake Stripe, paid-order rows.
 import { randomBytes } from "node:crypto";
-import { discounts, orders, type ProductField, prices, products, productVariants, type StoreDb } from "@/db";
+import { and, gte, lt } from "drizzle-orm";
+import {
+  discounts,
+  orders,
+  type ProductField,
+  prices,
+  products,
+  productVariants,
+  rateLimits,
+  type StoreDb,
+} from "@/db";
 import { createCart } from "@/lib/cart/cart";
 import type { MarketKey } from "@/lib/markets";
 import type { CreateIntentParams, IntentInfo, PaymentGateway, RefundInfo } from "@/lib/payments/gateway";
@@ -150,6 +160,36 @@ export async function makePaidOrder(
  */
 export function isolatedYear(): number {
   return 3000 + Math.floor(Math.random() * 6_900);
+}
+
+/**
+ * A far-future year only this test uses, for totals per year (the EU One Stop Shop threshold, US nexus):
+ * claimed once and for all (a row in rate_limits that never expires, so no later run or parallel test
+ * picks it again), and with no orders in it or the years either side (rows from runs before the claim
+ * existed). Tests never truncate, so a year merely picked at random could repeat and count old rows.
+ */
+export async function unusedYear(db: StoreDb): Promise<number> {
+  for (let tries = 0; tries < 50; tries++) {
+    const year = isolatedYear();
+    const claimed = await db
+      .insert(rateLimits)
+      .values({ key: `test-year:${year}`, count: 1, expiresAt: new Date("9999-01-01T00:00:00Z") })
+      .onConflictDoNothing()
+      .returning({ key: rateLimits.key });
+    if (claimed.length === 0) continue;
+    const [used] = await db
+      .select({ id: orders.id })
+      .from(orders)
+      .where(
+        and(
+          gte(orders.placedAt, new Date(Date.UTC(year - 1, 0, 1))),
+          lt(orders.placedAt, new Date(Date.UTC(year + 2, 0, 1))),
+        ),
+      )
+      .limit(1);
+    if (!used) return year;
+  }
+  throw new Error("No unused year found");
 }
 
 /** Midsummer noon UTC of `year`: far from any time-zone year boundary. */

@@ -42,6 +42,7 @@ const locationForm = (over: Record<string, string> = {}) => ({
   country: "ie",
   active: "on",
   fulfilsOrders: "on",
+  sellsOnline: "on",
   priority: "50",
   notes: "",
   ...over,

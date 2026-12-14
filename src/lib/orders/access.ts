@@ -8,9 +8,11 @@ import {
   orders,
   type Personalisation,
   type ProductField,
+  type ReturnRule,
   type StoreExecutor,
 } from "@/db";
 import { writeAudit } from "@/lib/audit";
+import { collectionPointDetails } from "@/lib/collection/points";
 import { env } from "@/lib/security/env";
 import { hmacHex, randomToken, safeEqual } from "@/lib/security/tokens";
 import { lineInterval, type SubscriptionIntervalOption } from "@/lib/subscriptions/plan";
@@ -36,6 +38,20 @@ export type OrderDetail = OrderSummary & {
   carrier: string | null;
   trackingNumber: string | null;
   trackingUrl: string | null;
+  /** Delivered, or collected (click and collect) from `collection`. */
+  fulfilmentMethod: "delivery" | "collection";
+  /** The delivery or collection date chosen, and its time slot, if any. */
+  dueDate: string | null;
+  dueSlotStart: string | null;
+  dueSlotEnd: string | null;
+  /** Where a collection order is collected: the point's name, address, hours and instructions. */
+  collection: { name: string; addressLines: string[]; hours: string; instructions: string } | null;
+  /** Sent as a gift (src/lib/gifts): the buyer's message, gift wrap and a gift receipt. */
+  gift: boolean;
+  giftMessage: string | null;
+  giftWrap: boolean;
+  giftWrapMinor: number;
+  giftReceipt: boolean;
   lines: {
     id: string;
     title: string;
@@ -53,8 +69,14 @@ export type OrderDetail = OrderSummary & {
     /** Bought as a pre-order, and when the customer was told to expect it. */
     preorder: boolean;
     expected: string | null;
+    /** Units bought on backorder, and when the customer was told to expect them. */
+    backordered: number;
+    backorderExpected: string | null;
     /** Set when the line is (a delivery of) a subscription: how often it comes. */
     subscription: SubscriptionIntervalOption | null;
+    /** Whether it can be returned (src/lib/returns/rules.ts), as the customer was told. */
+    returnRule: ReturnRule;
+    returnNote: string | null;
   }[];
   history: { status: string; at: Date }[];
 };
@@ -108,12 +130,25 @@ const detailCols = {
   carrier: orders.carrier,
   trackingNumber: orders.trackingNumber,
   trackingUrl: orders.trackingUrl,
+  fulfilmentMethod: orders.fulfilmentMethod,
+  dueDate: orders.dueDate,
+  dueSlotStart: orders.dueSlotStart,
+  dueSlotEnd: orders.dueSlotEnd,
+  collectionLocationId: orders.collectionLocationId,
+  gift: orders.gift,
+  giftMessage: orders.giftMessage,
+  giftWrap: orders.giftWrap,
+  giftWrapMinor: orders.giftWrapMinor,
+  giftReceipt: orders.giftReceipt,
 };
 
 /** Loads lines and history for an order row that the caller has ALREADY authorised. Keep private. */
 async function withLines(
   db: StoreExecutor,
-  row: OrderSummary & Omit<OrderDetail, keyof OrderSummary | "lines" | "history">,
+  row: OrderSummary &
+    Omit<OrderDetail, keyof OrderSummary | "lines" | "history" | "collection"> & {
+      collectionLocationId: string | null;
+    },
 ): Promise<OrderDetail> {
   const lines = await db
     .select({
@@ -129,8 +164,12 @@ async function withLines(
       fields: orderLines.fields,
       preorder: orderLines.preorder,
       expected: orderLines.expected,
+      backordered: orderLines.backordered,
+      backorderExpected: orderLines.backorderExpected,
       subscriptionIntervalUnit: orderLines.subscriptionIntervalUnit,
       subscriptionIntervalCount: orderLines.subscriptionIntervalCount,
+      returnRule: orderLines.returnRule,
+      returnNote: orderLines.returnNote,
     })
     .from(orderLines)
     .where(eq(orderLines.orderId, row.id))
@@ -146,7 +185,17 @@ async function withLines(
     .from(orderStatusLog)
     .where(eq(orderStatusLog.orderId, row.id))
     .orderBy(asc(orderStatusLog.id));
-  return { ...row, lines, history };
+  const { collectionLocationId, ...rest } = row;
+  const point = collectionLocationId ? await collectionPointDetails(db, collectionLocationId) : null;
+  const collection = point
+    ? {
+        name: point.name,
+        addressLines: point.addressLines,
+        hours: point.hours,
+        instructions: point.instructions,
+      }
+    : null;
+  return { ...rest, collection, lines, history };
 }
 
 /**

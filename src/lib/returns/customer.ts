@@ -23,6 +23,7 @@ import {
   returnableLines,
 } from "./core";
 import { linesFromForm } from "./form";
+import { notReturnable, returnReason } from "./rules";
 import { RETURN_REASONS, type ReturnReason, type ReturnStatus } from "./status";
 
 /** Who is asking: the signed-in customer, or whoever holds the guest link for that order. */
@@ -46,6 +47,8 @@ export type CustomerReturnsView = {
   window: ReturnWindow;
   /** Lines with units the customer may still ask to return (empty when the window is shut). */
   lines: { id: string; title: string; returnable: number }[];
+  /** Lines sent that can't be returned, and why ("made to your design"), shown beside the form. */
+  notReturnable: { id: string; title: string; reason: string }[];
   returns: CustomerReturn[];
 };
 
@@ -69,11 +72,13 @@ export async function customerReturnsView(
     .from(orders)
     .where(eq(orders.id, order.id));
   const window = customerReturnWindow({ status: order.status, deliveredAt: o?.deliveredAt ?? null }, now);
-  const lines = window.open
-    ? (await returnableLines(db, order.id))
-        .filter((l) => l.returnable > 0)
-        .map((l) => ({ id: l.id, title: l.title, returnable: l.returnable }))
-    : [];
+  const all = window.open ? await returnableLines(db, order.id) : [];
+  const lines = all
+    .filter((l) => l.returnable > 0 && !notReturnable(l.returnRule))
+    .map((l) => ({ id: l.id, title: l.title, returnable: l.returnable }));
+  const exempt = all
+    .filter((l) => l.fulfilled > 0 && notReturnable(l.returnRule))
+    .map((l) => ({ id: l.id, title: l.title, reason: returnReason(l.returnRule, l.returnNote) ?? "" }));
   const rows = await db
     .select({
       id: returns.id,
@@ -113,6 +118,7 @@ export async function customerReturnsView(
   return {
     window,
     lines,
+    notReturnable: exempt,
     returns: rows.map((r) => ({
       id: r.id,
       number: r.number,

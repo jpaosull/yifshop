@@ -1,4 +1,4 @@
-// Uploaded files (product photos) and where they are stored. A row is written for every upload; the daily
+// Uploaded files (product photos and PDF downloads) and where they are stored. A row is written for every upload; the daily
 // `cleanup` job deletes the file and its row once nothing points at its url any more (src/lib/media/cleanup.ts).
 import { index, integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { adminUsers } from "./admin";
@@ -18,8 +18,9 @@ export const mediaAssets = pgTable(
     storage: text("storage").notNull(),
     contentType: text("content_type").notNull(),
     bytes: integer("bytes").notNull(),
-    width: integer("width").notNull(),
-    height: integer("height").notNull(),
+    /** Pictures only; null for a document (a PDF download). */
+    width: integer("width"),
+    height: integer("height"),
     /** The product it was uploaded for. Null after that product is deleted. */
     productId: uuid("product_id").references(() => products.id, { onDelete: "set null" }),
     uploadedBy: uuid("uploaded_by").references(() => adminUsers.id, { onDelete: "set null" }),

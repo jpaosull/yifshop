@@ -141,6 +141,48 @@
       "when": 1797195517023,
       "tag": "0019_erasure_requested",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797201421846,
+      "tag": "0020_inventory_controls",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797203301575,
+      "tag": "0021_dates_and_collection",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797205746711,
+      "tag": "0022_returns_gifts_details",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797209679786,
+      "tag": "0023_discoverability",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797212064607,
+      "tag": "0024_assistant_cart_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797213607313,
+      "tag": "0025_review_fixes",
+      "breakpoints": true
     }
   ]
 }

@@ -15,10 +15,10 @@ import { getDb } from "@/lib/db";
 import { verifyTurnstile } from "@/lib/security/turnstile";
 import { formToObject } from "@/lib/security/validation";
 import { parseIntervalKey } from "@/lib/subscriptions/plan";
-import { ADD_LINE_MESSAGES, addLine, countItems, removeLine, setLineQuantity } from "./cart";
+import { addLine, addLineMessage, countItems, removeLine, setLineQuantity } from "./cart";
 import { MAX_QUANTITY } from "./limits";
 import { answersFromForm } from "./personalisation";
-import { currentCart, ensureCart } from "./session";
+import { cartOwner, currentCart, ensureCart, switchToSavedCart } from "./session";
 
 export type AddToCartState = {
   ok: boolean;
@@ -70,6 +70,7 @@ export async function addToCartAction(_prev: AddToCartState, form: FormData): Pr
   }
   const cart = await ensureCart(db, avail.market);
   const result = await addLine(db, cart, {
+    customerId: (await cartOwner(avail.market)).customerId,
     subscription,
     productSlug: base.data.productSlug,
     variantId: base.data.variantId ?? null,
@@ -81,7 +82,7 @@ export async function addToCartAction(_prev: AddToCartState, form: FormData): Pr
     return {
       ok: false,
       status: "error",
-      message: ADD_LINE_MESSAGES[result.error],
+      message: addLineMessage(result),
       fieldErrors: result.fieldErrors,
     };
   }
@@ -122,6 +123,20 @@ export async function removeCartLineAction(form: FormData): Promise<void> {
   const cart = await currentCart(db, avail.market);
   if (!cart) return;
   await removeLine(db, cart.id, parsed.data.lineId);
+  refresh();
+}
+
+/**
+ * Switch to the cart put aside when an assistant's checkout link was opened (./session.ts): the two carts
+ * swap places, so nothing is lost either way.
+ */
+export async function switchToSavedCartAction(form: FormData): Promise<void> {
+  const db = getDb();
+  const parsed = z.object({ market: z.string().max(4) }).safeParse(formToObject(form));
+  if (!parsed.success) return;
+  const avail = await checkoutAvailabilityForRequest(db, parsed.data.market);
+  if (!avail.market || !(await allowRequest(db, "cartWritePerIp"))) return;
+  await switchToSavedCart(db, avail.market);
   refresh();
 }
 

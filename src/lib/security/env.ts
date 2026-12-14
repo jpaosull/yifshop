@@ -11,12 +11,23 @@
 //    is also bundled for the browser, where this file (node:crypto, secrets) must never go.
 // Changing R2_PUBLIC_URL therefore needs a redeploy. NODE_ENV checks elsewhere are Next's build mode, not a
 // setting.
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { chooseMediaDriver, mediaPublicOrigin, r2ConfigFrom, r2Problems } from "@/lib/media/config";
 import { shop } from "@/shop.config";
 import { resolveDatabaseUrl } from "./database-url";
 
 const isProd = () => process.env.NODE_ENV === "production";
+
+/** What IndexNow accepts as a key: 8 to 128 letters, digits or dashes. */
+export const INDEXNOW_KEY_RE = /^[A-Za-z0-9-]{8,128}$/;
+
+/**
+ * The IndexNow key made from the auth secret when INDEXNOW_KEY isn't set: an HMAC with a fixed label, so the
+ * key (public, served at /indexnow-key.txt) says nothing about the secret and is used for nothing else.
+ */
+export function deriveIndexNowKey(authSecret: string): string {
+  return createHmac("sha256", authSecret).update("yifshop:indexnow-key:v1").digest("hex").slice(0, 32);
+}
 
 /** The photo storage settings (R2_*), as read here and nowhere else. */
 const r2Vars = () => ({
@@ -123,6 +134,26 @@ export const env = {
   medicineInteractionsProvider: () =>
     (optional("MEDICINE_INTERACTIONS_PROVIDER") ?? "none").trim().toLowerCase(),
   /**
+   * Address lookup at checkout (src/lib/address-lookup): "none" (off), "google" (Places API (New), needs
+   * GOOGLE_PLACES_API_KEY), or "fake" (made-up addresses; refused in production). Unset: "google" when the
+   * key is set, otherwise "none", so setting the key alone turns it on.
+   */
+  addressLookupProvider: () =>
+    (optional("ADDRESS_LOOKUP_PROVIDER") ?? (optional("GOOGLE_PLACES_API_KEY") ? "google" : "none"))
+      .trim()
+      .toLowerCase(),
+  /** A server key for Google's Places API (New), restricted to that API in Google Cloud. Never sent out. */
+  googlePlacesApiKey: () => optional("GOOGLE_PLACES_API_KEY")?.trim() || null,
+  /**
+   * The most address lookups (each list of matches, and each picked address) the shop makes in a day, across
+   * all customers: a cost guard. Past it, customers type their address in. ADDRESS_LOOKUP_DAILY_LIMIT, a
+   * whole number; default 2000.
+   */
+  addressLookupDailyLimit: () => {
+    const n = Number.parseInt(optional("ADDRESS_LOOKUP_DAILY_LIMIT") ?? "", 10);
+    return Number.isFinite(n) && n >= 0 ? n : 2000;
+  },
+  /**
    * Optional secret for the first-run setup page (/admin/setup). When set, creating the first owner needs it,
    * so a fresh deployment on a public address can't be claimed by whoever finds it first. Recommended in
    * production until setup is done; it does nothing once an admin exists.
@@ -177,6 +208,18 @@ export const env = {
       .join(" "),
   /** Origins fetch/XHR may reach (CSP connect-src), from CSP_CONNECT_ORIGINS. */
   cspConnectOrigins: () => optional("CSP_CONNECT_ORIGINS") ?? "",
+  /**
+   * The IndexNow key (src/lib/discoverability/indexnow.ts), served at /indexnow-key.txt for search engines to
+   * check. Public by design. INDEXNOW_KEY (8 to 128 letters, digits or dashes) sets your own; unset, one is
+   * derived from BETTER_AUTH_SECRET (one-way), so it stays the same between deploys without any setup.
+   */
+  indexNowKey: () => {
+    const own = optional("INDEXNOW_KEY")?.trim();
+    if (own && INDEXNOW_KEY_RE.test(own)) return own;
+    return deriveIndexNowKey(secret("BETTER_AUTH_SECRET", "better-auth"));
+  },
+  /** INDEXNOW_KEY as set (trimmed), or null: for `pnpm launch:check` to say when it is malformed. */
+  indexNowKeySetting: () => optional("INDEXNOW_KEY")?.trim() || null,
   /** Passkey relying party id: the bare host, e.g. example.com. */
   passkeyRpId: () => new URL(requiredInProd("BETTER_AUTH_URL", "http://localhost:3000")).hostname,
 };

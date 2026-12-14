@@ -22,12 +22,15 @@ The links below are raw Markdown on the main branch of https://github.com/jpaosu
 
 ## Docs
 
+- [Delivery dates, click and collect, and capacity](https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/delivery-dates.md): For shops that make things to order or hand them over in person: a bakery, a florist, a maker.
 - [Deploying the shop with an agent](https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/deploy-with-an-agent.md): A checklist for an AI agent driving a browser to deploy the shop for a person.
 - [Deploy to Vercel with Neon](https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/deploy.md): Deploy to Vercel with Neon and Resend, step by step, with every secret explained.
+- [Search engines and AI assistants](https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/discoverability.md): Every Yifshop shop explains itself to search engines and AI assistants, from live data and per market.
 - [Features in depth](https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/features.md): Sales and the EU 30-day price rule, pre-orders, coming soon, subscriptions, tax.
 - [Non-prescription medicines](https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/medicines.md): Non-prescription medicines: ingredient and clash checks, health questions, limits, pharmacist review, the EU logo.
 - [Operations backend: inventory, fulfilment, returns, purchasing](https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/operations.md): Fulfilment, returns, stock, purchase orders, shipping labels and scheduled jobs.
 - [Age-restricted products: alcohol, tobacco, vapes](https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/restricted-products.md): Age-restricted products (alcohol, tobacco, vapes): the switches, age checks and payment providers.
+- [Returns rules, gift options and product details](https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/returns-gifts-details.md): Three things a shop can add to its products and checkout.
 - [Updating your shop](https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/updating.md): Taking new template releases into your shop with the update workflow.
 
 ## Skills (for Claude Code in a Yifshop repository)

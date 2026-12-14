@@ -1,11 +1,12 @@
 "use client";
-// The spreadsheet: one row per tracked variant, one on-hand cell per location, plus the reorder levels.
+// The spreadsheet: one row per tracked variant, an on-hand and a held-back cell per location, plus the
+// reorder levels.
 // Edits live in client state (keyed by cell, each remembering the figure it started from), so they survive
 // searching, paging and switching columns. Save sends them as one batch (see saveBulkStock).
 import { SearchIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,7 +21,7 @@ import { saveBulkStock } from "./actions";
 const MAX = 1_000_000;
 
 type Edit = {
-  kind: "cell" | "point" | "qty";
+  kind: "cell" | "held" | "point" | "qty";
   variantId: string;
   locationId?: string;
   text: string;
@@ -31,7 +32,11 @@ type Edit = {
 };
 
 const keyOf = (kind: Edit["kind"], variantId: string, locationId?: string) =>
-  kind === "cell" ? `${variantId}|${locationId}` : `${variantId}|${kind}`;
+  kind === "cell"
+    ? `${variantId}|${locationId}`
+    : kind === "held"
+      ? `${variantId}|${locationId}|held`
+      : `${variantId}|${kind}`;
 
 /** The number a cell's text means, or null for empty; undefined when it isn't a whole number. */
 function parse(text: string): number | null | undefined {
@@ -50,6 +55,7 @@ function problem(e: Edit): string | null {
     if (n < e.committed) return `Min ${e.committed} (committed)`;
     return null;
   }
+  if (e.kind === "held") return n === null || n === undefined ? "Whole number" : null;
   if (n === undefined) return "Whole number";
   if (e.kind === "qty" && n === 0) return "At least 1";
   return null;
@@ -121,8 +127,13 @@ export function BulkEditor({
     committed: number,
   ) => {
     const key = keyOf(kind, row.variantId, locationId);
+    const where = locationName.get(locationId ?? "") ?? "";
     const label =
-      kind === "cell" ? `${row.sku} at ${locationName.get(locationId ?? "") ?? ""}` : `${row.sku} reorder`;
+      kind === "cell"
+        ? `${row.sku} at ${where}`
+        : kind === "held"
+          ? `${row.sku} held back at ${where}`
+          : `${row.sku} reorder`;
     setEdits((prev) => {
       const next = { ...prev };
       if (text.trim() === (from === null ? "" : String(from))) delete next[key];
@@ -177,12 +188,20 @@ export function BulkEditor({
         counted: parse(e.text) as number,
         from: e.from as number,
       }));
+    const heldBack = entries
+      .filter((e) => e.kind === "held")
+      .map((e) => ({
+        variantId: e.variantId,
+        locationId: e.locationId as string,
+        value: parse(e.text) as number,
+        from: e.from as number,
+      }));
     const byVariant = new Map<
       string,
       { variantId: string; reorderPoint?: unknown; reorderQuantity?: unknown }
     >();
     for (const e of entries) {
-      if (e.kind === "cell") continue;
+      if (e.kind === "cell" || e.kind === "held") continue;
       const r = byVariant.get(e.variantId) ?? { variantId: e.variantId };
       const field = { value: parse(e.text) ?? null, from: e.from };
       if (e.kind === "point") r.reorderPoint = field;
@@ -192,6 +211,7 @@ export function BulkEditor({
     startTransition(async () => {
       const res = await saveBulkStock({
         cells,
+        heldBack,
         reorders: [...byVariant.values()],
         note: note.trim() || undefined,
       });
@@ -201,7 +221,7 @@ export function BulkEditor({
       }
       setEdits({});
       setNote("");
-      const n = res.result.counted + res.result.reordered;
+      const n = res.result.counted + res.result.heldBack + res.result.reordered;
       toast.add({ title: `Saved ${n} ${n === 1 ? "change" : "changes"}` });
     });
   };
@@ -262,9 +282,10 @@ export function BulkEditor({
               <TableHead>Product</TableHead>
               <TableHead>SKU</TableHead>
               {columns.map((l) => (
-                <TableHead key={l.id} className="text-right">
-                  {l.name} on hand
-                </TableHead>
+                <Fragment key={l.id}>
+                  <TableHead className="text-right">{l.name} on hand</TableHead>
+                  <TableHead className="text-right">{l.name} held back</TableHead>
+                </Fragment>
               ))}
               <TableHead className="text-right">Reorder point</TableHead>
               <TableHead className="text-right">Reorder qty</TableHead>
@@ -273,7 +294,10 @@ export function BulkEditor({
           <TableBody>
             {rows.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={columns.length + 4} className="py-10 text-center text-muted-foreground">
+                <TableCell
+                  colSpan={columns.length * 2 + 4}
+                  className="py-10 text-center text-muted-foreground"
+                >
                   {q ? "No variants match that search." : "No counted stock yet."}
                 </TableCell>
               </TableRow>
@@ -288,44 +312,66 @@ export function BulkEditor({
                 </TableCell>
                 <TableCell className="text-muted-foreground">{row.sku}</TableCell>
                 {columns.map((l, c) => {
-                  const level = row.levels[l.id] ?? { onHand: 0, committed: 0 };
+                  const level = row.levels[l.id] ?? { onHand: 0, committed: 0, heldBack: 0 };
+                  const held = edits[keyOf("held", row.variantId, l.id)];
+                  const heldErr = held ? problem(held) : null;
                   const edit = edits[keyOf("cell", row.variantId, l.id)];
                   const err = edit ? problem(edit) : null;
                   const to = edit ? parse(edit.text) : undefined;
                   const delta = typeof to === "number" && !err ? to - level.onHand : null;
                   return (
-                    <TableCell key={l.id} className="text-right align-top">
-                      <div className="flex items-center justify-end gap-1">
-                        {delta ? (
-                          <span className="text-xs tabular-nums text-muted-foreground">
-                            {delta > 0 ? `+${delta}` : delta}
-                          </span>
-                        ) : null}
-                        <Input
-                          inputMode="numeric"
-                          autoComplete="off"
-                          data-r={r}
-                          data-c={c}
-                          aria-label={`${row.sku} on hand at ${l.name}`}
-                          aria-invalid={err ? true : undefined}
-                          value={edit?.text ?? String(level.onHand)}
-                          onFocus={(ev) => ev.currentTarget.select()}
-                          onKeyDown={onKeyDown}
-                          onChange={(ev) =>
-                            setCell("cell", row, l.id, ev.target.value, level.onHand, level.committed)
-                          }
-                          className={cn(inputCls, edit && "bg-accent ring-1 ring-ring/40")}
-                        />
-                      </div>
-                      <div
-                        className={cn(
-                          "pr-2 text-[11px] tabular-nums",
-                          err ? "text-destructive" : "text-muted-foreground",
-                        )}
-                      >
-                        {err ?? `${level.committed} committed`}
-                      </div>
-                    </TableCell>
+                    <Fragment key={l.id}>
+                      <TableCell className="text-right align-top">
+                        <div className="flex items-center justify-end gap-1">
+                          {delta ? (
+                            <span className="text-xs tabular-nums text-muted-foreground">
+                              {delta > 0 ? `+${delta}` : delta}
+                            </span>
+                          ) : null}
+                          <Input
+                            inputMode="numeric"
+                            autoComplete="off"
+                            data-r={r}
+                            data-c={c}
+                            aria-label={`${row.sku} on hand at ${l.name}`}
+                            aria-invalid={err ? true : undefined}
+                            value={edit?.text ?? String(level.onHand)}
+                            onFocus={(ev) => ev.currentTarget.select()}
+                            onKeyDown={onKeyDown}
+                            onChange={(ev) =>
+                              setCell("cell", row, l.id, ev.target.value, level.onHand, level.committed)
+                            }
+                            className={cn(inputCls, edit && "bg-accent ring-1 ring-ring/40")}
+                          />
+                        </div>
+                        <div
+                          className={cn(
+                            "pr-2 text-[11px] tabular-nums",
+                            err ? "text-destructive" : "text-muted-foreground",
+                          )}
+                        >
+                          {err ?? `${level.committed} committed`}
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-right align-top">
+                        <div className="flex justify-end">
+                          <Input
+                            inputMode="numeric"
+                            autoComplete="off"
+                            data-r={r}
+                            data-c={`h${c}`}
+                            aria-label={`${row.sku} held back at ${l.name}`}
+                            aria-invalid={heldErr ? true : undefined}
+                            value={held?.text ?? String(level.heldBack)}
+                            onFocus={(ev) => ev.currentTarget.select()}
+                            onKeyDown={onKeyDown}
+                            onChange={(ev) => setCell("held", row, l.id, ev.target.value, level.heldBack, 0)}
+                            className={cn(inputCls, held && "bg-accent ring-1 ring-ring/40")}
+                          />
+                        </div>
+                        {heldErr ? <div className="pr-2 text-[11px] text-destructive">{heldErr}</div> : null}
+                      </TableCell>
+                    </Fragment>
                   );
                 })}
                 {(["point", "qty"] as const).map((kind, k) => {

@@ -2,12 +2,16 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { siteUrl } from "@/app/_brand/site";
 import { ProductGrid, ProductGridSkeleton } from "@/components/catalog/ProductGrid";
 import { ProductView } from "@/components/catalog/ProductView";
+import { JsonLd } from "@/components/seo/JsonLd";
 import { getShopProduct } from "@/lib/catalog";
 import { resolveVariant } from "@/lib/catalog/variant-select";
 import { checkoutAvailabilityForRequest } from "@/lib/checkout/availability";
+import { listShippingOptions } from "@/lib/checkout/pricing";
 import { getDb } from "@/lib/db";
+import { organizationJsonLd, websiteJsonLd } from "@/lib/discoverability/jsonld";
 import { alternatesFor, getMarket, type Market, marketPath } from "@/lib/markets";
 import { loadMedicines } from "@/lib/medicines/data";
 import { getSubscribeOffer } from "@/lib/subscriptions/settings";
@@ -52,6 +56,9 @@ export default function HomePage({ params, searchParams }: PageProps<"/[market]"
         <Suspense fallback={null}>
           <Products params={params} exclude={slug} heading="More from the shop" />
         </Suspense>
+        <Suspense fallback={null}>
+          <SiteJsonLd params={params} />
+        </Suspense>
       </main>
     );
   }
@@ -64,6 +71,9 @@ export default function HomePage({ params, searchParams }: PageProps<"/[market]"
       <Suspense fallback={<ProductGridSkeleton />}>
         <Products params={params} />
       </Suspense>
+      <Suspense fallback={null}>
+        <SiteJsonLd params={params} />
+      </Suspense>
     </main>
   );
 }
@@ -72,6 +82,13 @@ async function marketFrom(params: MarketParams): Promise<Market> {
   const m = getMarket((await params).market);
   if (!m) notFound();
   return m;
+}
+
+/** The shop (Organization) and this market's section of the site (WebSite), for search engines. */
+async function SiteJsonLd({ params }: { params: MarketParams }) {
+  const market = await marketFrom(params);
+  const origin = siteUrl();
+  return <JsonLd data={[organizationJsonLd(origin), websiteJsonLd(origin, market)]} />;
 }
 
 async function Products({
@@ -114,10 +131,11 @@ async function FeaturedProduct({
       </div>
     );
   }
-  const [subscribe, query, medicines] = await Promise.all([
+  const [subscribe, query, medicines, shipping] = await Promise.all([
     getSubscribeOffer(db, product.id),
     searchParams,
     product.medicine ? loadMedicines(db, [product.id]) : null,
+    listShippingOptions(db, market.key, market.currency),
   ]);
   const variant = resolveVariant(product, query);
   return (
@@ -128,6 +146,7 @@ async function FeaturedProduct({
       subscribe={subscribe}
       variantId={variant?.id ?? null}
       medicine={medicines?.get(product.id) ?? null}
+      shipping={shipping}
     />
   );
 }

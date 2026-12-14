@@ -96,6 +96,31 @@ Each variant:
 | `active` | boolean | `false` hides the variant. |
 | `volumeMl` | integer or null | Alcohol: one unit's volume in ml, for minimum unit pricing. |
 | `abv` | number or null | Alcohol: strength in % (`40`, `12.5`). |
+| `heldBack` | integer | Units kept back from sale at the default location (they stay on hand). Needs `inventory:manage`, like `stock`. |
+| `sellLimit` | integer or null | A limited run: sell at most this many, counted from when it is first set. `null` clears it. |
+| `sellLimitName` | string or null | The run's name, for staff ("First batch"). |
+| `resetSellLimit` | boolean | `true`: start counting the limited run again from now (a new batch). |
+| `maxPerOrder` | integer or null | At most this many of the variant in one order. |
+| `maxPerCustomer`, `maxPerCustomerDays` | integers or null | At most this many per buyer every so many days (both or neither). |
+| `backorder` | boolean | Keep selling when out of stock; the extra units are a backorder. |
+| `backorderExpected` | string or null | When more is expected ("early March"), shown with the backorder. |
+| `lowStockAt` | integer or null | Show "Only N left" from this many (0 never; `null` the shop's `lowStockShown`). |
+
+The product itself also takes `maxPerOrder`, `maxPerCustomer` and `maxPerCustomerDays`, over all its variants together. Left out, each of these keeps its current value.
+
+For shops that let customers choose a delivery or collection day (`docs/delivery-dates.md`), the product also takes `noticeDays` (integer 0 to 365 or null: the days' notice it needs, e.g. `3` for "cakes need 3 days' notice"; the longest in a cart wins) and `dailyLimit` (integer or null: the most units of it, all variants and markets together, due on one day, e.g. `20`). Left out, each keeps its current value; `null` clears it.
+
+Returns, gift wrap and details (`docs/returns-gifts-details.md`), each optional; left out, each keeps its current value:
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `returnRule` | `"standard"`, `"perishable"`, `"personalised"`, `"hygiene"` or `"custom"` | Whether it can be returned. Anything but standard is shown before payment ("This item can't be returned: made to your design") and kept out of customer return requests. Suggest `"personalised"` for a product with `fields` made to each customer's design. |
+| `returnNote` | string or null | The reason for `"custom"` (up to 200 characters), read after "This item can't be returned:". |
+| `giftWrap` | boolean | `false` for items that can't be gift wrapped (large or awkward). Default `true`. |
+| `attributes` | `[{ "label", "value", "unit"? }]` | Details shown in a table and to search engines, in order: `[{ "label": "Metal", "value": "Sterling silver" }, { "label": "Weight", "value": "3", "unit": "g" }]`. Labels unique, up to 40. A variant can have its own `attributes` too: each replaces the product's with the same label. |
+| `faqs` | `[{ "question", "answer" }]` | Questions and answers shown on the product page, up to 30. |
+| `food` | object or null | Food or drink only: `{ "ingredients": "...", "contains": ["milk", "eggs"], "mayContain": ["tree_nuts"], "storage": "...", "shelfLife": "...", "nutrition": { "per": "100g", "energyKj": 1800, "energyKcal": 430, "fat": 21, "saturates": 13, "carbohydrate": 55, "sugars": 30, "protein": 6, "salt": 0.4 } }`. Allergen keys: `cereals_gluten`, `crustaceans`, `eggs`, `fish`, `peanuts`, `soya`, `milk`, `tree_nuts`, `celery`, `mustard`, `sesame`, `sulphites`, `lupin`, `molluscs`. `nutrition` is optional (all figures or none). `null`: not food. Ask the owner for the producer's information; never guess allergens. |
+| `downloads` | `[{ "src", "name" }]` | PDFs listed on the product page: a path under `public/` or an `https://` address ending `.pdf`, up to 10. On a live shop, upload them in the admin (Downloads card) instead. |
 
 What a left-out key does on an existing product:
 

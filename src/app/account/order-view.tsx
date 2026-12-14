@@ -1,5 +1,6 @@
 import { LineDetails } from "@/components/cart/LineDetails";
 import { LineSaving } from "@/components/catalog/Price";
+import { GiftNote } from "@/components/checkout/GiftNote";
 import { OrderStatus } from "@/components/checkout/OrderStatus";
 import { PreorderNote } from "@/components/checkout/PreorderNote";
 import { Totals } from "@/components/checkout/Totals";
@@ -13,6 +14,7 @@ import { DEFAULT_MARKET, MARKETS, marketForKey } from "@/lib/markets";
 import { formatMoney, money } from "@/lib/money";
 import type { OrderDetail } from "@/lib/orders/access";
 import { formatTimestamp } from "@/lib/orders/format";
+import { returnRuleText } from "@/lib/returns/rules";
 import { cn } from "@/lib/utils";
 
 /**
@@ -87,6 +89,7 @@ export function OrderView({ order, children }: { order: OrderDetail; children?: 
                   answers={describeAnswers(l.fields, l.personalisation, market)}
                   preorder={l.preorder ? { expected: l.expected } : null}
                   subscription={l.subscription}
+                  noReturns={returnRuleText(l.returnRule, l.returnNote)}
                 />
               </li>
             ))}
@@ -100,10 +103,13 @@ export function OrderView({ order, children }: { order: OrderDetail; children?: 
               saleSavingsMinor={orderSaleSavings(order.lines)}
               discountMinor={order.discountMinor}
               shippingMinor={order.shippingMinor}
+              giftWrapMinor={order.giftWrapMinor}
+              giftWrap={order.giftWrap}
               taxMinor={order.taxMinor}
               taxInclusive={order.taxInclusive}
               totalMinor={order.totalMinor}
             />
+            <GiftNote order={order} />
           </div>
         </CardContent>
       </Card>

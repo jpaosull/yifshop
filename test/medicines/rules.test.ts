@@ -3,6 +3,7 @@
 // pharmacist, the interaction provider, no subscriptions, and prescription-only refused everywhere.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HealthQuestion } from "@/db";
+import { addressKey, buyerIdentity, normaliseAddress } from "@/lib/buyers/identity";
 import { addLine } from "@/lib/cart/cart";
 import { importProduct, ProductFileError } from "@/lib/catalog/import";
 import { priceCart } from "@/lib/checkout/pricing";
@@ -17,7 +18,6 @@ import {
 } from "@/lib/medicines/admin";
 import { checkMedicineCart } from "@/lib/medicines/cart-check";
 import { PRESCRIPTION_REFUSED } from "@/lib/medicines/categories";
-import { addressKey, buyerIdentity, normaliseAddress } from "@/lib/medicines/identity";
 import { FakeInteractionProvider } from "@/lib/medicines/interactions/fake";
 import { getInteractionProvider } from "@/lib/medicines/interactions/registry";
 import { ackField, answerField } from "@/lib/medicines/questions";

@@ -51,7 +51,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/admin/
       subtitle={
         location
           ? `Stock at ${location.name}.`
-          : "Stock across all locations. Available is what can be sold: it leaves out locations that are switched off or don't send orders."
+          : "Stock across all locations. Available is what the website can sell: it leaves out units held back and locations that are switched off or don't sell online."
       }
       secondaryActions={
         <>
@@ -110,6 +110,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/admin/
           "SKU",
           { label: "Reorder point", align: "end" },
           { label: "Committed", align: "end" },
+          { label: "Held back", align: "end" },
           { label: "Available", align: "end" },
           { label: "On hand", align: "end" },
           ...(canManage ? [{ label: "", className: "w-24" }] : []),
@@ -160,9 +161,12 @@ export default async function InventoryPage({ searchParams }: PageProps<"/admin/
             <TableCell className="text-muted-foreground">{r.sku}</TableCell>
             <TableCell className="text-right tabular-nums">{r.reorderPoint ?? ""}</TableCell>
             <TableCell className="text-right tabular-nums">{r.committed}</TableCell>
+            <TableCell className="text-right tabular-nums">{r.heldBack || ""}</TableCell>
             <TableCell className="text-right tabular-nums">
               <span className="inline-flex items-center justify-end gap-2">
-                {r.available <= 0 ? (
+                {r.available <= 0 && r.backorder ? (
+                  <Badge tone="info">Backorder</Badge>
+                ) : r.available <= 0 ? (
                   <Badge tone="critical">Out of stock</Badge>
                 ) : r.low ? (
                   <Badge tone="warning">Low</Badge>

@@ -43,6 +43,7 @@ import {
   returnableLines,
 } from "./core";
 import { linesFromForm } from "./form";
+import { notReturnable } from "./rules";
 import {
   RETURN_CONDITIONS,
   RETURN_DISPOSITIONS,
@@ -277,12 +278,17 @@ export async function createStaffReturn({
     enforceWindow: false,
   });
   if (input.approve) await approveLocked(tx, actor, created.id, null, null);
+  // Items marked can't be returned that staff accepted anyway: named in the audit row with the note.
+  const exempt = (await returnableLines(tx, input.orderId))
+    .filter((l) => notReturnable(l.returnRule) && input.lines.some((x) => x.id === l.id && x.quantity > 0))
+    .map((l) => ({ orderLineId: l.id, title: l.title, returnRule: l.returnRule }));
   return {
     target: { type: "return", id: created.id },
     after: {
       number: created.number,
       orderId: input.orderId,
       reason: input.reason,
+      ...(exempt.length > 0 ? { acceptedNotReturnable: exempt, staffNote: input.staffNote } : {}),
       lines: input.lines.filter((l) => l.quantity > 0),
       status: input.approve ? "approved" : "requested",
     },

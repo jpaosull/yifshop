@@ -155,7 +155,7 @@ describe("one run at a time", () => {
   it("runs every job in a call to runJobs, in order, sharing the budget", async () => {
     const results = await runJobs(["payments", "orders"], { ...options(null), budgetMs: 30_000 });
     expect(results.map((r) => r.job)).toEqual(["payments", "orders"]);
-    expect(JOB_NAMES).toHaveLength(6);
+    expect(JOB_NAMES).toHaveLength(7);
   });
 });
 
@@ -216,6 +216,38 @@ describe("job payments", () => {
       .set({ createdAt: daysAgo(20) })
       .where(eq(payments.id, recent.paymentId));
     expect((await runJob("payments", options(stripe))).counts.checked).toBe(1);
+  });
+
+  it("covers missed webhooks for slow methods: records processing, then a later failure", async () => {
+    const stripe = fakeGateway();
+    const slow = await startedPayment(db, stripe);
+    stripe.intents.get(slow.intentId)!.status = "processing";
+    await db
+      .update(payments)
+      .set({ createdAt: at(-60) })
+      .where(eq(payments.id, slow.paymentId));
+    const row = async () => (await db.select().from(payments).where(eq(payments.id, slow.paymentId)))[0]!;
+
+    const tokenOf = async () =>
+      (await db.select({ t: carts.guestTokenHash }).from(carts).where(eq(carts.id, slow.cart.id)))[0]!.t;
+    const before = await tokenOf();
+    await runJob("payments", options(stripe));
+    expect((await row()).status).toBe("processing");
+    // The visitor's cookie no longer finds the cart: they shop on in a fresh one meanwhile.
+    expect(await tokenOf()).not.toBe(before);
+    // The bank debit fails days later and that webhook is missed too: the cart can be paid again.
+    stripe.intents.get(slow.intentId)!.status = "requires_payment_method";
+    await runJob("payments", options(stripe));
+    expect((await row()).status).toBe("failed");
+    expect((await row()).orderId).toBeNull();
+
+    // Or it succeeds in the end: the order is made once.
+    stripe.succeed(slow.intentId);
+    await runJob("payments", options(stripe));
+    await runJob("payments", options(stripe));
+    const done = await row();
+    expect(done.status).toBe("succeeded");
+    expect(await db.select().from(orders).where(eq(orders.id, done.orderId!))).toHaveLength(1);
   });
 
   it("does nothing without Stripe, and reports an error when Stripe can't be reached", async () => {

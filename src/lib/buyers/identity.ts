@@ -1,7 +1,10 @@
-// Who is buying, for medicine limits over time. An account is matched by its id; anyone (guest or not) is
-// also matched by a key of their normalised email and one of their normalised delivery address, so checking
-// out twice as a guest, or with "name+1@" for an address, doesn't get round a limit. The keys are one-way
-// hashes kept on the order (orders.medicine_email_key, orders.medicine_address_key).
+// Who is buying, for limits over time: the medicine limits (src/lib/medicines) and the purchase limits per
+// customer (src/lib/selling). An account is matched by its id; anyone (guest or not) is also matched by a key
+// of their normalised email and one of their normalised delivery address, so checking out twice as a guest,
+// or with "name+1@" for an address, doesn't get round a limit. The keys are one-way hashes kept on the order
+// (orders.buyer_email_key / buyer_address_key, and the medicine_* pair for medicine orders).
+//
+// The hashes keep their "medicine-" prefix: keys stored before this module was shared still match.
 import type { PostalAddress } from "@/db";
 import { sha256Hex } from "@/lib/security/tokens";
 

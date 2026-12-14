@@ -419,6 +419,7 @@ export function VariantSection({
                 <TableRow>
                   <TableHead className="pl-4">Location</TableHead>
                   <TableHead className="text-right">Committed</TableHead>
+                  <TableHead className="text-right">Held back</TableHead>
                   <TableHead className="text-right">Available</TableHead>
                   <TableHead className="pr-4 text-right">On hand</TableHead>
                 </TableRow>
@@ -426,10 +427,16 @@ export function VariantSection({
               <TableBody>
                 {levels.map((l) => (
                   <TableRow key={l.locationId}>
-                    <TableCell className="pl-4">{l.locationName}</TableCell>
+                    <TableCell className="pl-4">
+                      {l.locationName}
+                      {l.sellsOnline ? null : (
+                        <span className="ml-2 text-xs text-muted-foreground">not sold online</span>
+                      )}
+                    </TableCell>
                     <TableCell className="text-right tabular-nums">{l.committed}</TableCell>
+                    <TableCell className="text-right tabular-nums">{l.heldBack}</TableCell>
                     <TableCell className="text-right tabular-nums">
-                      {Math.max(l.onHand - l.committed, 0)}
+                      {Math.max(l.onHand - l.committed - l.heldBack, 0)}
                     </TableCell>
                     <TableCell className="pr-4 text-right tabular-nums">{l.onHand}</TableCell>
                   </TableRow>

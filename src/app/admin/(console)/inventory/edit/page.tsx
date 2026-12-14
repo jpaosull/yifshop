@@ -25,7 +25,7 @@ export default async function BulkEditPage({ searchParams }: PageProps<"/admin/i
       title="Bulk edit stock"
       width="full"
       back={{ href: "/admin/inventory", label: "Inventory" }}
-      subtitle="Type new on-hand counts and reorder levels, then save them all at once."
+      subtitle="Type new on-hand counts, units held back from sale and reorder levels, then save them all at once."
     >
       <BulkEditor
         key="bulk-editor"

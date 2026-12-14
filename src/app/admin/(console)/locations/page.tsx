@@ -47,6 +47,8 @@ export default async function LocationsPage() {
                 {l.isDefault ? <Badge tone="info">Default</Badge> : null}
                 <Badge tone={l.active ? "success" : "neutral"}>{l.active ? "Active" : "Inactive"}</Badge>
                 {l.fulfilsOrders ? null : <Badge tone="neutral">Not for orders</Badge>}
+                {l.fulfilsOrders && !l.sellsOnline ? <Badge tone="neutral">Not sold online</Badge> : null}
+                {l.heldBack > 0 ? <Badge tone="neutral">{l.heldBack} held back</Badge> : null}
               </div>
             </TableCell>
             <TableCell className="text-right tabular-nums">{l.priority}</TableCell>

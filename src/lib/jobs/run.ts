@@ -6,6 +6,7 @@ import type { MediaStorage } from "@/lib/media/storage";
 import type { PaymentGateway } from "@/lib/payments/gateway";
 import type { RestrictedPaymentProvider } from "@/lib/payments/restricted/types";
 import { cleanupJob } from "./cleanup";
+import { indexNowJob } from "./indexnow";
 import { withJobLock } from "./lock";
 import { notificationsJob } from "./notifications";
 import { ordersJob } from "./orders";
@@ -28,6 +29,7 @@ export const JOBS: Record<JobName, JobDefinition> = {
   subscriptions: subscriptionsJob,
   notifications: notificationsJob,
   cleanup: cleanupJob,
+  indexnow: indexNowJob,
 };
 
 export const DEFAULT_BATCH_SIZE = 100;
@@ -48,6 +50,10 @@ export type RunOptions = {
   restricted?: RestrictedPaymentProvider | null;
   /** For tests: a fake clock for the budget. */
   clock?: () => number;
+  /** Outbound HTTP for the indexnow job; left out, fetch. Tests pass a fake. */
+  http?: JobContext["http"];
+  /** Overrides shop.config.ts discoverability.indexNow (tests). */
+  indexNow?: boolean;
 };
 
 export async function runJob(name: JobName, opts: RunOptions & { deadline?: Deadline }): Promise<JobResult> {
@@ -64,6 +70,8 @@ export async function runJob(name: JobName, opts: RunOptions & { deadline?: Dead
     baseUrl: opts.baseUrl,
     media: opts.media,
     restricted: opts.restricted,
+    http: opts.http,
+    indexNow: opts.indexNow,
   };
   try {
     const locked = await withJobLock(opts.db, name, () => job.run(ctx));

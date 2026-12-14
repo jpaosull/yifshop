@@ -9,17 +9,25 @@ Core: `src/lib/inventory` (import from `@/lib/inventory`). Tests: `test/inventor
 
 ## The model
 
-- **Locations** (`locations`): name, address lines, country, `active`, `fulfils_orders`, `priority` (lowest
-  allocated first), `is_default` (exactly one; it must be active and fulfil orders). Never deleted.
-- **Levels** (`inventory_levels`, one row per variant x location): `on_hand` (physically there) and
-  `committed` (promised to unshipped order lines). Both >= 0. `committed` can exceed `on_hand` only after a
-  count or write-off found fewer units than promised; that location then adds 0 to available.
-- **Available to sell** for a variant = sum over active, order-fulfilling locations of
-  `max(on_hand - committed, 0)`. One SQL definition: `shop_inventory_available(variant_id)`.
+- **Locations** (`locations`): name, address lines, country, `active`, `fulfils_orders` ("Sends orders": staff
+  can send from it), `sells_online` (its stock counts towards what the website sells and checkout allocates
+  from it; needs `fulfils_orders`; untick it for a shop floor or showroom), `priority` (lowest allocated
+  first), `is_default` (exactly one; it must be active, send orders and sell online). Never deleted.
+- **Levels** (`inventory_levels`, one row per variant x location): `on_hand` (physically there),
+  `committed` (promised to unshipped order lines) and `held_back` (safety stock kept from sale there: the
+  shop floor, a damaged-box buffer, gifts). All >= 0. `committed` can exceed `on_hand` only after a count or
+  write-off found fewer units than promised; that location then adds 0 to available. Held-back units are
+  still on hand in the ledger and stock screens; changing the figure (`setHeldBack`, the "Hold back" tab of
+  the stock dialog, the bulk editor's "held back" columns, the `set_held_back` MCP tool) is audited but is not
+  a stock movement.
+- **Available to sell** for a variant = sum over active locations that sell online of
+  `max(on_hand - committed - held_back, 0)`. One SQL definition: `shop_inventory_available(variant_id)`.
+  Automatic allocation (`allocateOrder`) uses only that too; staff may still ship or transfer held-back units
+  by hand.
 - **`product_variants.stock`** stays, as a cache of available to sell (null = not tracked). The core refreshes it
   in the same transaction as every change. The storefront, cart and checkout keep reading it unchanged. A
-  direct write to it (seed, old code, tests) is turned by a trigger into a `count` at the default location so
-  levels, ledger and cache always agree.
+  direct write to it (seed, old code, tests) is turned by a trigger into a `count` at the default location
+  (keeping its held-back units) so levels, ledger and cache always agree.
 - **Ledger** (`stock_movements`, append-only by trigger): one row per change to one level, with deltas,
   levels after, reason, reference (type + id), order line, unit cost snapshot, actor and note. The sum of a
   pair's movements always equals its level (checked by `test/inventory/ledger.test.ts`).
@@ -146,7 +154,11 @@ tracking, timestamps), `fulfilment_lines` (order line, quantity).
    and raise `order_lines.quantity_cancelled`; refund through the existing refund path.
 5. **Mark delivered** per fulfilment; when every non-cancelled shipment is delivered and the order is
    `shipped`, move it to `delivered` with `deliveredAt`.
-6. The logic lives in `src/lib/fulfilment/core.ts` (`shipEverything`, `deliverEverything`, `stopFulfilment`, ...);
+6. **Collection orders** (click and collect, `docs/delivery-dates.md`) use the same steps: every shipment is
+   made at the order's collection point (`orders.collection_location_id`; allocation and `createShipment` keep
+   to it), "shipped" means ready for collection (no carrier or tracking; the ready email replaces the shipped
+   one) and "delivered" means collected. No shipping label is made for them.
+7. The logic lives in `src/lib/fulfilment/core.ts` (`shipEverything`, `deliverEverything`, `stopFulfilment`, ...);
    `orderActionsFor` offers `ship` for `processing` and `partially_shipped`. `startFulfilment` in `create-from-payment.ts` remains the supplier hand-off point.
 
 ### Shipping labels
@@ -362,7 +374,8 @@ paid renewal into an ordinary order. Tables: `src/db/tables/subscriptions.ts`. C
   code), so the tax breakdown is the shop's own (EU: OSS rate of the day). If Stripe's `amount_paid` differs,
   the order is still made and `renewal_amount_mismatch` is raised.
 - `insertOrderFromSnapshot` writes the order, lines, tax lines and commits stock through `allocateOrder` (short:
-  the order stands and `oversold` is queued). `startFulfilment(..., { hold: false })` moves it
+  the order stands and `oversold` is queued, unless the line was sold as a backorder when it was priced; a
+  backorder variant that ran short between Pay and the order still raises it). `startFulfilment(..., { hold: false })` moves it
   `paid -> processing` with `moveOrder` (no hold window: nobody placed it just now; the supplier hand-off is
   the same function). The ordinary order confirmation email is sent.
 - The money was taken, so the order is always made; but if the product is no longer live, the variant is
@@ -444,7 +457,7 @@ sends its own.
 ## Scheduled jobs
 
 Some work can't wait for someone to open a page: retrying what failed halfway, and trimming tables that
-grow without limit. Six jobs do it, in `src/lib/jobs`. Each calls the functions the rest of the app already
+grow without limit. Seven jobs do it, in `src/lib/jobs`. Each calls the functions the rest of the app already
 uses (it adds no rule of its own) and is safe to run twice or at the same time as itself.
 
 | Job | What it does | Reuses |
@@ -455,6 +468,7 @@ uses (it adds no rule of its own) and is safe to run twice or at the same time a
 | `subscriptions` | Subscriptions `pending` for 10 minutes are started again, and `subscription_not_started` is raised for any that still are. Open `subscription_cancel_needed` exceptions retry the Stripe cancel. Open `subscription_still_running` exceptions cancel again in Stripe and resolve on success. An exception is left alone for 5 minutes after its last change and after 10 failed tries is left for staff. | `startOrderSubscriptions`, `flagStalledSubscriptions`, `cancelStoppedSubscriptions`, `recancelInStripe` |
 | `notifications` | Back-in-stock emails: sign-ups for a variant whose stock came back (marked by the inventory core) are emailed once, while the variant can be bought. A sign-up whose variant sold out again waits for the next restock. | `sendBackInStockEmails` |
 | `cleanup` | Deletes expired rate-limit rows (ours and Better Auth's), customer sessions and sign-in tokens, admin sign-in links (a day after expiry) and sessions (a week after), carts past their expiry (30 days untouched), Stripe events processed more than 90 days ago, newsletter sign-ups whose link expired more than 30 days ago, and uploaded photos (`media_assets`) that no product, variant or option value uses, a week after upload, from storage first and then the table. Removes the saved priced cart (email, address) from payments that never became an order 60 days after they started. Retention periods: `RETENTION` in `cleanup.ts`. | `purgeExpiredRateLimits`, `purgeExpiredPending`, `purgeUnusedMedia` |
+| `indexnow` | Off unless `discoverability.indexNow` is on in `src/shop.config.ts` and the shop has a public address. Tells IndexNow about product pages published, changed or taken down since the last run; a refused call is sent again next run ([discoverability](discoverability.md)). | `notifyIndexNow` |
 
 Never touched by a job: orders and their lines, payments (apart from the abandoned cart copy), refunds, the audit
 log, the status log, stock movements and the newsletter consent log.

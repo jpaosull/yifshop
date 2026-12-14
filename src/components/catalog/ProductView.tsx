@@ -1,6 +1,7 @@
 import { siteUrl } from "@/app/_brand/site";
-import { AddToCartForm } from "@/components/cart/AddToCartForm";
+import { AddToCartForm, type ProductExpress } from "@/components/cart/AddToCartForm";
 import { WaitlistForm } from "@/components/cart/WaitlistForm";
+import { JsonLd } from "@/components/seo/JsonLd";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Separator } from "@/components/ui/separator";
 import type { ShopProduct } from "@/lib/catalog";
@@ -8,14 +9,17 @@ import { comingSoonLabel, preorderLabel } from "@/lib/catalog/availability";
 import { productStructuredData } from "@/lib/catalog/seo";
 import { defaultVariant, photoIndexFor, selectionOf, variantById } from "@/lib/catalog/variant-select";
 import { HOLD_MINUTES } from "@/lib/checkout/config";
+import type { ShippingOption } from "@/lib/checkout/quote";
 import type { Market } from "@/lib/markets";
 import type { MedicineDetails } from "@/lib/medicines/data";
+import { returnRuleText } from "@/lib/returns/rules";
 import { env } from "@/lib/security/env";
 import type { SubscribeOffer } from "@/lib/subscriptions/plan";
 import { shop } from "@/shop.config";
 import { Gallery } from "./Gallery";
 import { MedicineNotice, medicineNotSoldHere } from "./MedicineNotice";
 import { Price } from "./Price";
+import { FoodAllergens, ProductDetails } from "./ProductDetails";
 import { ProductImage } from "./ProductImage";
 import { notSoldHere, RestrictedNotice } from "./RestrictedNotice";
 import { type PickableProduct, VariantProvider } from "./VariantContext";
@@ -42,6 +46,8 @@ export function ProductView({
   subscribe = null,
   variantId = null,
   medicine = null,
+  express = null,
+  shipping,
 }: {
   product: ShopProduct;
   market: Market;
@@ -53,6 +59,10 @@ export function ProductView({
   subscribe?: SubscribeOffer | null;
   /** A medicine's details (src/lib/medicines/data.ts loadMedicines); null for anything else. */
   medicine?: MedicineDetails | null;
+  /** Express checkout buttons for this item (the product page decides; src/lib/checkout/express.ts). */
+  express?: ProductExpress | null;
+  /** The market's delivery rates, for the structured data's shippingDetails. Left out: not given. */
+  shipping?: readonly ShippingOption[];
 }) {
   const paragraphs = product.description
     .split(/\n\s*\n/)
@@ -63,6 +73,7 @@ export function ProductView({
   // Alcohol, tobacco or nicotine where the shop doesn't sell it: shown, never addable.
   // Medicines the same, where the shop doesn't sell their category.
   const blocked = notSoldHere(market, product) || medicineNotSoldHere(market, product);
+  const noReturns = returnRuleText(product.returnRule, product.returnNote);
   const initial = variantById(product, variantId) ?? defaultVariant(product);
   const firstPhoto = (initial && photoIndexFor(product, selectionOf(product, initial))) ?? 0;
   const slides = (product.photos.length > 0 ? product.photos : [undefined]).map((photo, i) => ({
@@ -129,6 +140,7 @@ export function ProductView({
                   </AlertDescription>
                 </Alert>
               ) : null}
+              {product.food ? <FoodAllergens food={product.food} /> : null}
               <AddToCartForm
                 market={market.code}
                 turnstileSiteKey={env.turnstileSiteKey()}
@@ -139,9 +151,11 @@ export function ProductView({
                 // Nor can anything age-restricted: subscriptions renew on Stripe Billing.
                 // Nor a medicine: each order is checked on its own (limits, a pharmacist).
                 subscribe={preorder || product.restricted || product.medicine ? null : subscribe}
+                express={express}
               />
               <Separator />
               <ul className="-mt-1 flex flex-col gap-1.5 text-sm text-muted-foreground">
+                {noReturns ? <li className="font-medium text-foreground">{noReturns}.</li> : null}
                 <li>{market.taxNote}.</li>
                 <li>Delivery is worked out at checkout.</li>
                 {HOLD_MINUTES > 0 ? (
@@ -162,8 +176,9 @@ export function ProductView({
               </div>
             </>
           ) : null}
+          <ProductDetails product={product} />
         </div>
-        <ProductJsonLd product={product} market={market} open={open} />
+        <ProductJsonLd product={product} market={market} open={open} shipping={shipping} />
       </article>
     </VariantProvider>
   );
@@ -171,22 +186,26 @@ export function ProductView({
 
 /**
  * Product structured data (schema.org) for search engines: a ProductGroup with its variants when the product
- * has options, else a Product (src/lib/catalog/seo.ts).
+ * has options, else a Product (src/lib/catalog/seo.ts), with the return policy and delivery rates.
  */
-function ProductJsonLd({ product, market, open }: { product: ShopProduct; market: Market; open: boolean }) {
+function ProductJsonLd({
+  product,
+  market,
+  open,
+  shipping,
+}: {
+  product: ShopProduct;
+  market: Market;
+  open: boolean;
+  shipping?: readonly ShippingOption[];
+}) {
   const data = productStructuredData(product, market, {
     baseUrl: siteUrl(),
     brand: shop.name,
     fallbackDescription: shop.description,
     open,
+    shipping,
+    returnWindowDays: shop.returnWindowDays,
   });
-  // "<" escaped so no value can close the script element.
-  const json = JSON.stringify(data).replace(/</g, "\\u003c");
-  return (
-    <script
-      type="application/ld+json"
-      // biome-ignore lint/security/noDangerouslySetInnerHtml: JSON-LD data block, "<" escaped above.
-      dangerouslySetInnerHTML={{ __html: json }}
-    />
-  );
+  return <JsonLd data={data} />;
 }

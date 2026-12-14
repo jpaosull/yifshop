@@ -75,15 +75,27 @@ export async function lockVariant(tx: StoreTx, id: string): Promise<LockedVarian
 export type Level = { onHand: number; committed: number };
 
 /** A level as it stands (zero when the pair has never had stock). Lock the variant first. */
-export async function readLevel(tx: StoreExecutor, variantId: string, locationId: string): Promise<Level> {
+export async function readLevel(
+  tx: StoreExecutor,
+  variantId: string,
+  locationId: string,
+): Promise<Level & { heldBack: number }> {
   const [row] = await tx
-    .select({ onHand: inventoryLevels.onHand, committed: inventoryLevels.committed })
+    .select({
+      onHand: inventoryLevels.onHand,
+      committed: inventoryLevels.committed,
+      heldBack: inventoryLevels.heldBack,
+    })
     .from(inventoryLevels)
     .where(
       sql`${inventoryLevels.variantId} = ${variantId} AND ${inventoryLevels.locationId} = ${locationId}`,
     );
-  return row ?? { onHand: 0, committed: 0 };
+  return row ?? { onHand: 0, committed: 0, heldBack: 0 };
 }
+
+/** What a level can sell: on hand less committed and held back, never below 0. */
+export const freeToSell = (l: { onHand: number; committed: number; heldBack?: number }) =>
+  Math.max(0, l.onHand - l.committed - (l.heldBack ?? 0));
 
 export type MovementInput = {
   variant: LockedVariant;
@@ -167,7 +179,7 @@ export async function applyMovement(tx: StoreTx, m: MovementInput): Promise<Move
 
 /**
  * Set product_variants.stock to available to sell (shop_inventory_available, the same SQL the trigger
- * uses), for a tracked variant. An untracked variant keeps null. When it goes from 0 to more, the people
+ * uses: active locations that sell online, on hand less committed and held back), for a tracked variant. An untracked variant keeps null. When it goes from 0 to more, the people
  * waiting for it are marked as due a back-in-stock email (./back-in-stock.ts).
  */
 export async function refreshStockCache(tx: StoreTx, variantId: string): Promise<void> {

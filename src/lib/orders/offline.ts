@@ -5,6 +5,7 @@
 //
 // Idempotent per cart: the cart row is locked, a converted cart returns its existing order, and the payment
 // row's idempotency key is derived from the cart id, so a double press can never make two orders.
+
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { carts, orders, payments, type StoreDb } from "@/db";
 import type { AuditActor } from "@/lib/audit";
@@ -12,10 +13,18 @@ import { writeAudit } from "@/lib/audit";
 import type { OutboundEmail } from "@/lib/auth/email";
 import type { CartRow } from "@/lib/cart/cart";
 import type { CheckoutDetails } from "@/lib/checkout/details";
+import type { FulfilmentChoice } from "@/lib/checkout/fulfilment-choice";
 import { hasSubscription } from "@/lib/checkout/quote";
-import { type PrepareError, prepareCheckout } from "@/lib/checkout/start-payment";
+import {
+  hasProcessingPayment,
+  PROCESSING_MESSAGE,
+  type PrepareError,
+  prepareCheckout,
+} from "@/lib/checkout/start-payment";
+import { collectionPointDetails } from "@/lib/collection/points";
 import { orderConfirmationEmail, orderLink } from "@/lib/email/order-confirmation";
 import { sendOrderEmail } from "@/lib/email/send";
+import type { GiftChoice } from "@/lib/gifts/rules";
 import { type NewsletterConfirmation, sendNewsletterConfirmation } from "@/lib/newsletter";
 import type { AgeAnswer } from "@/lib/restricted/checkout";
 import { shop } from "@/shop.config";
@@ -43,6 +52,8 @@ export async function placeOfflineOrder(
     age?: AgeAnswer | null;
     /** Medicines' health-question fields (src/lib/medicines/questions.ts healthFieldsFromForm). */
     health?: Record<string, string> | null;
+    fulfilment?: FulfilmentChoice | null;
+    gift?: GiftChoice | null;
   },
 ): Promise<OfflineOrderResult> {
   const now = deps.now ?? new Date();
@@ -70,6 +81,9 @@ export async function placeOfflineOrder(
       const { token } = await issueGuestAccessToken(tx, already, { now, secret: deps.guestSecret });
       return { orderId: already, number: o!.number, guestToken: token, created: false };
     }
+    // A card payment for this cart is still being confirmed (a bank debit): it may yet succeed, and the
+    // cart must not be paid twice.
+    if (await hasProcessingPayment(tx, cartId)) return { processing: true } as const;
 
     // A card attempt left open on this cart is abandoned: this cart is now paid for offline.
     await tx
@@ -113,7 +127,11 @@ export async function placeOfflineOrder(
     return { orderId, number, guestToken: token, created: true };
   });
 
+  if ("processing" in placed) return { ok: false, error: "processing", message: PROCESSING_MESSAGE };
+
   if (placed.created) {
+    const pointId = snap.fulfilment?.locationId;
+    const collectionPoint = pointId ? await collectionPointDetails(deps.db, pointId) : null;
     await sendOrderEmail(
       deps.db,
       { orderId: placed.orderId, number: placed.number, kind: "order_confirmation" },
@@ -124,6 +142,7 @@ export async function placeOfflineOrder(
           link: orderLink(snap.quote.market, placed.number, placed.guestToken, deps.baseUrl),
           holdMinutes: 0,
           offlinePayment: shop.offlinePayment,
+          collectionPoint,
         }),
       deps.sendEmail,
     );
