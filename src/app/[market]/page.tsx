@@ -13,6 +13,7 @@ import { listShippingOptions } from "@/lib/checkout/pricing";
 import { getDb } from "@/lib/db";
 import { organizationJsonLd, websiteJsonLd } from "@/lib/discoverability/jsonld";
 import { alternatesFor, getMarket, type Market, marketPath } from "@/lib/markets";
+import { getChangeWindowMinutes } from "@/lib/orders/change-window";
 import { getSubscribeOffer } from "@/lib/subscriptions/settings";
 import { shop } from "@/shop.config";
 
@@ -130,10 +131,11 @@ async function FeaturedProduct({
       </div>
     );
   }
-  const [subscribe, query, shipping] = await Promise.all([
+  const [subscribe, query, shipping, changeWindowMinutes] = await Promise.all([
     getSubscribeOffer(db, product.id),
     searchParams,
     listShippingOptions(db, market.key, market.currency),
+    getChangeWindowMinutes(db),
   ]);
   const variant = resolveVariant(product, query);
   return (
@@ -144,6 +146,7 @@ async function FeaturedProduct({
       subscribe={subscribe}
       variantId={variant?.id ?? null}
       shipping={shipping}
+      changeWindowMinutes={changeWindowMinutes}
     />
   );
 }

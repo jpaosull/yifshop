@@ -40,9 +40,12 @@ import {
   unusedYear,
 } from "../checkout/helpers";
 import { level, newLocation, trackedVariant } from "../inventory/helpers";
+import { withChangeWindow } from "../support/change-window";
 import { testDb, uid } from "../support/db";
 
 const db = testDb();
+// These tests use the hold (the customer's change window), which is off by default.
+withChangeWindow(db, 30);
 const ie = getMarket("ie")!;
 const uk = getMarket("uk")!;
 const GUEST_SECRET = "test-guest-secret-0123456789abcdef";

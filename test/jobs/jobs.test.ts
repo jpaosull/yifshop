@@ -34,10 +34,13 @@ import { withJobLock } from "@/lib/jobs/lock";
 import { PaymentGatewayError } from "@/lib/payments/gateway";
 import { newAdmin, run } from "../admin/helpers";
 import { fakeGateway, intentEvent, makeCart } from "../checkout/helpers";
+import { withChangeWindow } from "../support/change-window";
 import { makeCustomer, makeOrder, testDb, uid } from "../support/db";
 import { at, DAY, daysAgo, mailbox, NOW, paidSubscription, startedPayment, subscriptionRow } from "./helpers";
 
 const db = testDb();
+// These tests use the hold (the customer's change window), which is off by default.
+withChangeWindow(db, 30);
 
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});

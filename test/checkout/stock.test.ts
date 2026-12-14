@@ -17,10 +17,13 @@ import { placeOfflineOrder } from "@/lib/orders/offline";
 import { cancelHeldOrder } from "@/lib/orders/self-service";
 import { handleStripeEvent } from "@/lib/payments/webhook";
 import { newAdmin, run } from "../admin/helpers";
+import { withChangeWindow } from "../support/change-window";
 import { testDb } from "../support/db";
 import { ADDRESS, fakeGateway, intentEvent, makeCart, makeProduct, type TestProduct } from "./helpers";
 
 const db = testDb();
+// These tests use the hold (the customer's change window), which is off by default.
+withChangeWindow(db, 30);
 const GUEST_SECRET = "test-guest-secret-0123456789abcdef";
 const ie = getMarket("ie")!;
 const details = () => checkoutDetailsSchema(ie).parse(ADDRESS.IE);

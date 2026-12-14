@@ -1,6 +1,6 @@
 # Features in depth
 
-How sales, pre-orders, coming-soon products, how much of your stock is offered for sale, subscriptions, age-restricted products, medicines and the tax rules work. Running the shop day to day (fulfilment, returns, stock, purchase orders, scheduled jobs) is in [operations.md](operations.md).
+How sales, pre-orders, coming-soon products, how much of your stock is offered for sale, changing an order after paying, subscriptions, age-restricted products, medicines and the tax rules work. Running the shop day to day (fulfilment, returns, stock, purchase orders, scheduled jobs) is in [operations.md](operations.md).
 
 ## Sales
 
@@ -63,6 +63,10 @@ Subscriptions: a subscription line counts every delivery that can fall in a per-
 ## Delivery dates, click and collect, and capacity
 
 Customers can collect from one of your stock locations, choose the day (and time) their order is delivered or collected, and you can limit how many orders, or how many of a product, are due on one day. A printable **Orders due** list adds up what to make each day. All off until switched on: see `docs/delivery-dates.md`.
+
+## Changing or cancelling after paying
+
+You can give customers a few minutes after paying to fix a typo in their delivery details or cancel the order themselves, from the link in their confirmation email. It is **off** until you switch it on in the admin under Settings, **Orders** (Off, 15, 30 or 60 minutes; owner only). While it is on, the product page, cart and checkout say how long they have, and a paid order waits as "Confirmed" until the time is up, then moves to "Being prepared" by itself. You can't send it before then, but **Start preparing now** on the order ends the wait at once. Orders you mark as paid from a draft never wait. Switching it off leaves orders already waiting as they are. How it works: `docs/operations.md`, "The customer's change window".
 
 ## Returns rules, gift options and product details
 

@@ -26,7 +26,6 @@ import { lineTitle } from "@/lib/catalog";
 import { PREORDER_SHIPPING_NOTE } from "@/lib/catalog/availability";
 import { allergenSummary } from "@/lib/catalog/knowledge";
 import { checkoutAvailabilityForRequest } from "@/lib/checkout/availability";
-import { HOLD_MINUTES } from "@/lib/checkout/config";
 import { DISCOUNT_MESSAGES } from "@/lib/checkout/discounts";
 import { expressQuote } from "@/lib/checkout/express";
 import { describeDiscount, freeDeliveryProgress } from "@/lib/checkout/free-delivery";
@@ -35,6 +34,7 @@ import { hasPreorder, hasSubscription } from "@/lib/checkout/quote";
 import { getDb } from "@/lib/db";
 import { getMarket, marketPath } from "@/lib/markets";
 import { formatMoney, money } from "@/lib/money";
+import { getChangeWindowMinutes, minutesText } from "@/lib/orders/change-window";
 import { paymentsConfigured } from "@/lib/payments";
 import { returnRuleText } from "@/lib/returns/rules";
 import { env } from "@/lib/security/env";
@@ -75,6 +75,7 @@ export default async function CartPage({ params, searchParams }: PageProps<"/[ma
   if (!avail.open) return <OpeningSoon market={m} reason={avail.reason} source="cart" />;
 
   const cart = await currentCart(db, m);
+  const changeWindowMinutes = await getChangeWindowMinutes(db);
   const lines = cart ? await listLines(db, cart.id) : [];
   const count = lines.reduce((n, l) => n + l.quantity, 0);
   // A cart put aside when an assistant's checkout link was opened: offered back, never thrown away.
@@ -344,8 +345,8 @@ export default async function CartPage({ params, searchParams }: PageProps<"/[ma
               <Separator />
               <ul className="flex flex-col gap-2 text-sm text-muted-foreground">
                 <li>{m.taxNote}.</li>
-                {HOLD_MINUTES > 0 ? (
-                  <li>After you pay you have {HOLD_MINUTES} minutes to fix a typo or cancel.</li>
+                {changeWindowMinutes > 0 ? (
+                  <li>After you pay you have {minutesText(changeWindowMinutes)} to fix a typo or cancel.</li>
                 ) : null}
               </ul>
             </CardContent>
