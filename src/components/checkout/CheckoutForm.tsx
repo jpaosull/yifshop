@@ -1,6 +1,7 @@
 "use client";
 // One-page checkout: email, delivery address, delivery option, discount code, totals and Stripe's Payment
-// Element (the only part that comes from Stripe; card data never touches our server).
+// Element (the only part that comes from Stripe; card data never touches our server). The element lists every
+// way to pay the owner turned on in Stripe (cards, wallets, Klarna, iDEAL, ...; src/lib/payments/methods.ts).
 //
 // Flow on Pay: elements.submit() validates the card fields -> startPaymentAction prices the cart on the
 // server and creates/updates the PaymentIntent -> stripe.confirmPayment with the returned client secret.
@@ -47,6 +48,7 @@ import type { FulfilmentView } from "@/lib/checkout/fulfilment-options";
 import type { ProductQuestions } from "@/lib/medicines/questions";
 import { formatMoney, money } from "@/lib/money";
 import { NEWSLETTER_CONSENT_TEXT } from "@/lib/newsletter/text";
+import { elementsMethodOptions, returnPath } from "@/lib/payments/methods";
 import { TurnstileWidget } from "@/lib/security/turnstile-widget";
 import { cn } from "@/lib/utils";
 import { DueDateFields } from "./DueDateFields";
@@ -80,6 +82,11 @@ export type CheckoutFormProps = {
   initialDiscountError?: string | null;
   initialTotals: Omit<TotalsProps, "currency" | "locale">;
   publishableKey: string | null;
+  /**
+   * The cart starts a subscription: the Payment Element offers only methods Stripe can charge again for
+   * renewals (src/lib/payments/methods.ts), matching the intent's setup_future_usage.
+   */
+  subscription?: boolean;
   /** What offline payment is called ("Bank transfer"), or null when the shop doesn't offer it. */
   offlineLabel: string | null;
   /** Minutes after payment in which the customer can fix details or cancel. 0: no such window. */
@@ -183,6 +190,7 @@ export function CheckoutForm(props: CheckoutFormProps) {
   const onToken = useCallback(() => {}, []);
   const isUS = props.marketKey === "US";
   const restricted = props.restrictedPayment ?? null;
+  const subscription = props.subscription ?? false;
   // Stripe never takes restricted items: the card form isn't even loaded for them.
   const cardOffered = Boolean(props.publishableKey) && !restricted;
   const restrictedOffered = Boolean(restricted?.provider);
@@ -222,7 +230,8 @@ export function CheckoutForm(props: CheckoutFormProps) {
         mode: "payment",
         amount: initialAmountRef.current,
         currency: props.currency.toLowerCase(),
-        allowedPaymentMethodTypes: ["card"],
+        // Every method turned on in the Stripe Dashboard; redirect methods come back to the return page.
+        ...elementsMethodOptions(subscription),
         appearance: {
           theme: "stripe",
           variables: {
@@ -244,7 +253,7 @@ export function CheckoutForm(props: CheckoutFormProps) {
       cancelled = true;
       unmount?.();
     };
-  }, [props.publishableKey, props.currency, restricted]);
+  }, [props.publishableKey, props.currency, restricted, subscription]);
 
   /** Re-price on the server after a delivery, country or code change. */
   const refreshTotals = useCallback(
@@ -505,7 +514,9 @@ export function CheckoutForm(props: CheckoutFormProps) {
         );
         return;
       }
-      const returnUrl = `${window.location.origin}/${props.market}/order/confirmed`;
+      // Redirect methods (iDEAL, Klarna, ...) leave for the bank or provider and come back here; cards and
+      // wallets usually finish in the page and are sent on below.
+      const returnUrl = `${window.location.origin}${returnPath(props.market)}`;
       const { error, paymentIntent } = await stripe.confirmPayment({
         elements,
         clientSecret: r.clientSecret,

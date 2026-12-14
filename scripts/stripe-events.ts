@@ -50,3 +50,35 @@ export function webhookUrlFor(site: string): { url: string } | { error: string }
   }
   return { url: `${u.origin}${STRIPE_WEBHOOK_PATH}` };
 }
+
+// ---------- Payment method domains (Apple Pay, Google Pay, Link, Klarna in Elements) ----------
+//
+// Stripe shows Apple Pay only on a domain registered with its payment method domains API, and recommends
+// registering for Google Pay and Link too. Stripe does Apple's merchant validation itself: no Apple Merchant
+// ID, and no apple-developer-merchantid-domain-association file to host. Each host name is registered on its
+// own (example.com and www.example.com are two). Registering in live mode also registers it in test mode.
+
+/** The host name to register for a public site address, or an error message. */
+export function paymentDomainFor(site: string): { domain: string } | { error: string } {
+  const target = webhookUrlFor(site);
+  if ("error" in target) {
+    return {
+      error: target.error.replace(
+        /Stripe can't reach localhost.*/,
+        "Wallets need a public https address; localhost can't be registered (use a tunnel such as ngrok to test).",
+      ),
+    };
+  }
+  return { domain: new URL(target.url).hostname };
+}
+
+export type ExistingDomain = { id: string; enabled: boolean; applePayStatus: string };
+
+/** What stripe:setup does for the shop's domain: register it, turn it back on, ask Stripe to check it, or nothing. */
+export function planPaymentDomain(
+  existing: ExistingDomain | null,
+): "create" | "enable" | "validate" | "none" {
+  if (!existing) return "create";
+  if (!existing.enabled) return "enable";
+  return existing.applePayStatus === "active" ? "none" : "validate";
+}

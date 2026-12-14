@@ -105,6 +105,19 @@ STRIPE_SECRET_KEY=sk_live_... pnpm stripe:setup --url https://myshop.example --l
 
 (`--dry-run` shows the plan without calling Stripe.) It prints `STRIPE_WEBHOOK_SECRET=whsec_...` once: store it in Vercel and redeploy. If any product offers subscriptions, also turn on Smart Retries in Stripe's Billing settings.
 
+The same command registers the shop's domain for Apple Pay, Google Pay and Link (see "Payment methods" below). Running it again changes only what differs.
+
+## Payment methods
+
+Checkout shows every way to pay you turn on in Stripe, not only cards. Stripe picks the ones that suit the customer's country, currency and amount.
+
+- **Turn methods on** in the Stripe Dashboard: Settings, Payment methods. Cards, Apple Pay, Google Pay and Link are usually on already. Klarna, iDEAL, Bancontact, EPS, SEPA Direct Debit and others are one switch each (some ask for details first). Nothing changes in the shop's code.
+- **Methods that leave the shop** (a bank's page, Klarna) bring the customer back to the order confirmation page, which handles every outcome: paid (the order is shown), still confirming (bank debits can take a few days: the customer is told, and gets the confirmation email when it clears), and not paid or cancelled (back to checkout, cart kept, nothing charged). The webhook makes the order once, whichever comes first; the `payments` job catches anything a missed webhook left behind. A cart can't be paid twice while a payment is still being confirmed.
+- **Subscriptions** only offer methods Stripe can charge again for renewals: cards, Apple Pay, Google Pay, Link and SEPA Direct Debit (iDEAL and Bancontact are saved as SEPA Direct Debit). Pay-later methods such as Klarna, and EPS, are hidden for a cart with a subscription.
+- **Apple Pay** shows only on a registered domain served over HTTPS. `pnpm stripe:setup --url https://myshop.example` registers it (run it again with `https://www.myshop.example` if you use www too). Stripe handles Apple's merchant validation: there is no Apple file to host. Registering in live mode registers the domain in test mode as well.
+- **Express buttons** (Apple Pay, Google Pay, Link above "Go to checkout", one tap with the wallet's address) are off by default. Turn them on with `expressCheckout: { cart: true }` in `src/shop.config.ts`; `product: true` adds them under "Add to cart" to buy that item alone. They are hidden for carts that need the full checkout: age-restricted items, medicines, subscriptions, a delivery date the customer must choose, or a UK order over £135. Express orders are delivered (not collected), with no gift options. The server prices every address the wallet sends and refuses to charge if the total changed.
+- **Test mode**: with test keys, use Stripe's test cards and the test pages of redirect methods (they offer "Authorize" and "Fail"). Apple Pay and Google Pay need HTTPS and a registered domain even in test mode, so test them on a preview deployment or through a tunnel such as ngrok, not on `localhost`.
+
 ## 7. The first admin
 
 Open `https://myshop.example/admin/setup` straight after the first deploy. While the shop has no admin, that page creates the owner: enter your name and email, open the sign-in link it emails you, and scan the QR code with an authenticator app. Once an owner exists the page is gone for good.

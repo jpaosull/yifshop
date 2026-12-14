@@ -47,8 +47,10 @@ const COUNTRY_NAMES: Record<string, string> = {
 };
 
 /** One-page checkout. Rendered per request under the strict nonce CSP (see the segment layout). */
-export default async function CheckoutPage({ params }: PageProps<"/[market]/checkout">) {
+export default async function CheckoutPage({ params, searchParams }: PageProps<"/[market]/checkout">) {
   const { market } = await params;
+  // Back from a payment that didn't go through (the return page links here): say so above the form.
+  const paymentFailed = (await searchParams).payment === "failed";
   const m = getMarket(market);
   if (!m) notFound();
   const db = getDb();
@@ -225,6 +227,14 @@ export default async function CheckoutPage({ params }: PageProps<"/[market]/chec
         </ol>
       </nav>
       <h1 className="mt-3 text-[clamp(32px,4.5vw,52px)] leading-none">Checkout</h1>
+      {paymentFailed ? (
+        <Alert className="mt-4 max-w-[720px] rounded-2xl p-5">
+          <AlertDescription className="text-base text-foreground">
+            Your last payment didn&apos;t go through and you haven&apos;t been charged. Your cart is just as
+            you left it: try again, or choose another way to pay.
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {ukBlocked ? (
         <Alert
           variant="destructive"
@@ -294,6 +304,7 @@ export default async function CheckoutPage({ params }: PageProps<"/[market]/chec
               sellerVatNumber: q.market === "GB" ? ukVatNumber() : null,
             }}
             publishableKey={paymentsConfigured() ? env.stripePublishableKey() : null}
+            subscription={hasSubscription(q)}
             offlineLabel={shop.offlinePayment.enabled ? shop.offlinePayment.label : null}
             holdMinutes={HOLD_MINUTES}
             turnstileSiteKey={env.turnstileSiteKey()}

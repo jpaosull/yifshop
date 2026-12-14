@@ -76,7 +76,7 @@ or empty until set up: see `docs/returns-gifts-details.md`.
 
 Any product can offer **Subscribe & save**: switch it on in the admin on the product's page, set the percentage off and the intervals customers choose from (every 2 weeks, every month, ...). Stripe Billing runs the schedule and charges the card; every paid renewal becomes an ordinary order in the admin.
 
-- A cart can mix one-off items and subscriptions. With a subscription in it the customer must be signed in with a verified email; the first delivery is paid at checkout and the card is saved for renewals.
+- A cart can mix one-off items and subscriptions. With a subscription in it the customer must be signed in with a verified email; the first delivery is paid at checkout and the card is saved for renewals. Checkout then offers only ways to pay Stripe can charge again (cards, wallets, Link, SEPA Direct Debit; not Klarna): see [deploy.md](deploy.md#payment-methods).
 - Subscribers skip the next delivery, pause, resume or cancel from their account. Owner and staff can pause, resume or cancel under Subscriptions in the admin; support can see them.
 - **The price is fixed** for the life of a subscription, at the regular price less the subscribe & save % when it starts: a sale price applies to the first delivery only (the product page, cart and checkout then say what later deliveries cost), and later price changes or sales don't reach existing subscribers. **Discount codes** apply to the first order only.
 - Pre-order, coming-soon and age-restricted products, and medicines, can't be subscribed to.

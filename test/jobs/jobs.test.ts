@@ -218,6 +218,33 @@ describe("job payments", () => {
     expect((await runJob("payments", options(stripe))).counts.checked).toBe(1);
   });
 
+  it("covers missed webhooks for slow methods: records processing, then a later failure", async () => {
+    const stripe = fakeGateway();
+    const slow = await startedPayment(db, stripe);
+    stripe.intents.get(slow.intentId)!.status = "processing";
+    await db
+      .update(payments)
+      .set({ createdAt: at(-60) })
+      .where(eq(payments.id, slow.paymentId));
+    const row = async () => (await db.select().from(payments).where(eq(payments.id, slow.paymentId)))[0]!;
+
+    await runJob("payments", options(stripe));
+    expect((await row()).status).toBe("processing");
+    // The bank debit fails days later and that webhook is missed too: the cart can be paid again.
+    stripe.intents.get(slow.intentId)!.status = "requires_payment_method";
+    await runJob("payments", options(stripe));
+    expect((await row()).status).toBe("failed");
+    expect((await row()).orderId).toBeNull();
+
+    // Or it succeeds in the end: the order is made once.
+    stripe.succeed(slow.intentId);
+    await runJob("payments", options(stripe));
+    await runJob("payments", options(stripe));
+    const done = await row();
+    expect(done.status).toBe("succeeded");
+    expect(await db.select().from(orders).where(eq(orders.id, done.orderId!))).toHaveLength(1);
+  });
+
   it("does nothing without Stripe, and reports an error when Stripe can't be reached", async () => {
     const stripe = fakeGateway();
     const { intentId, paymentId } = await startedPayment(db, stripe);

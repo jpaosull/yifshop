@@ -1,5 +1,5 @@
 import { siteUrl } from "@/app/_brand/site";
-import { AddToCartForm } from "@/components/cart/AddToCartForm";
+import { AddToCartForm, type ProductExpress } from "@/components/cart/AddToCartForm";
 import { WaitlistForm } from "@/components/cart/WaitlistForm";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Separator } from "@/components/ui/separator";
@@ -44,6 +44,7 @@ export function ProductView({
   subscribe = null,
   variantId = null,
   medicine = null,
+  express = null,
 }: {
   product: ShopProduct;
   market: Market;
@@ -55,6 +56,8 @@ export function ProductView({
   subscribe?: SubscribeOffer | null;
   /** A medicine's details (src/lib/medicines/data.ts loadMedicines); null for anything else. */
   medicine?: MedicineDetails | null;
+  /** Express checkout buttons for this item (the product page decides; src/lib/checkout/express.ts). */
+  express?: ProductExpress | null;
 }) {
   const paragraphs = product.description
     .split(/\n\s*\n/)
@@ -143,6 +146,7 @@ export function ProductView({
                 // Nor can anything age-restricted: subscriptions renew on Stripe Billing.
                 // Nor a medicine: each order is checked on its own (limits, a pharmacist).
                 subscribe={preorder || product.restricted || product.medicine ? null : subscribe}
+                express={express}
               />
               <Separator />
               <ul className="-mt-1 flex flex-col gap-1.5 text-sm text-muted-foreground">

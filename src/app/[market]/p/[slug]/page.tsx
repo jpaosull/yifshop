@@ -6,9 +6,12 @@ import { ProductView } from "@/components/catalog/ProductView";
 import { getShopProduct } from "@/lib/catalog";
 import { resolveVariant } from "@/lib/catalog/variant-select";
 import { checkoutAvailabilityForRequest } from "@/lib/checkout/availability";
+import { productExpressRates } from "@/lib/checkout/express";
 import { getDb } from "@/lib/db";
 import { alternatesFor, getMarket, type Market, marketPath } from "@/lib/markets";
 import { loadMedicines } from "@/lib/medicines/data";
+import { paymentsConfigured } from "@/lib/payments";
+import { env } from "@/lib/security/env";
 import { getSubscribeOffer } from "@/lib/subscriptions/settings";
 import { shop } from "@/shop.config";
 
@@ -64,6 +67,20 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
   // ?variant=<id> or ?size=m&colour=navy opens on that variant, so a shared link or a reload keeps the
   // choice. The canonical URL (generateMetadata) stays without parameters.
   const variant = resolveVariant(product, query);
+  // Express buttons for this item alone (Apple Pay, Google Pay, Link), when turned on for products. Never for
+  // what needs the checkout: age-restricted items, medicines, or anything with fields to fill in.
+  const publishableKey = env.stripePublishableKey();
+  const expressRates =
+    shop.expressCheckout.product &&
+    avail.open &&
+    paymentsConfigured() &&
+    publishableKey &&
+    !product.restricted &&
+    !product.medicine &&
+    product.fields.length === 0 &&
+    product.availability !== "coming_soon"
+      ? await productExpressRates(getDb(), m)
+      : null;
   return (
     <main id="main" className="mx-auto w-full max-w-[1200px] px-4 py-8 sm:px-6 sm:py-12">
       <ProductView
@@ -73,6 +90,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
         subscribe={subscribe}
         variantId={variant?.id ?? null}
         medicine={medicines?.get(product.id) ?? null}
+        express={expressRates && publishableKey ? { publishableKey, rates: expressRates } : null}
       />
     </main>
   );

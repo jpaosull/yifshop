@@ -10,6 +10,7 @@ import { LineDetails } from "@/components/cart/LineDetails";
 import { OpeningSoon } from "@/components/cart/OpeningSoon";
 import { SubscriptionNote } from "@/components/cart/SubscriptionNote";
 import { LineSaving } from "@/components/catalog/Price";
+import { ExpressCheckout } from "@/components/checkout/ExpressCheckout";
 import { Totals } from "@/components/checkout/Totals";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
@@ -25,15 +26,19 @@ import { allergenSummary } from "@/lib/catalog/knowledge";
 import { checkoutAvailabilityForRequest } from "@/lib/checkout/availability";
 import { HOLD_MINUTES } from "@/lib/checkout/config";
 import { DISCOUNT_MESSAGES } from "@/lib/checkout/discounts";
+import { expressQuote } from "@/lib/checkout/express";
 import { describeDiscount, freeDeliveryProgress } from "@/lib/checkout/free-delivery";
 import { lineProblemMessage, priceCart } from "@/lib/checkout/pricing";
 import { hasPreorder, hasSubscription } from "@/lib/checkout/quote";
 import { getDb } from "@/lib/db";
 import { getMarket, marketPath } from "@/lib/markets";
 import { formatMoney, money } from "@/lib/money";
+import { paymentsConfigured } from "@/lib/payments";
 import { returnRuleText } from "@/lib/returns/rules";
+import { env } from "@/lib/security/env";
 import { renewalPhrase } from "@/lib/subscriptions/plan";
 import { cn } from "@/lib/utils";
+import { shop } from "@/shop.config";
 
 // Rendered per request (see the layout beside it): this page is allowed to block a navigation.
 export const instant = false;
@@ -110,6 +115,19 @@ export default async function CartPage({ params }: PageProps<"/[market]/cart">) 
     priced.ok && cart.discountCode && priced.discountError
       ? { code: cart.discountCode, message: DISCOUNT_MESSAGES[priced.discountError] }
       : null;
+
+  // Express checkout buttons (Apple Pay, Google Pay, Link), when the owner turned them on and this cart can be
+  // paid that way (src/lib/checkout/express-rules.ts). Priced for the saved or the market's first country.
+  const express =
+    shop.expressCheckout.cart && paymentsConfigured() && priced.ok
+      ? await expressQuote(db, {
+          cart,
+          market: m,
+          address: { country: cart.shippingAddress?.country || m.shipTo[0] || m.key },
+          customerId: customer?.id ?? null,
+        })
+      : null;
+  const publishableKey = env.stripePublishableKey();
 
   return (
     <main id="main" className="mx-auto w-full max-w-[1200px] px-4 pt-8 pb-28 sm:px-6 lg:pt-12 lg:pb-20">
@@ -261,6 +279,22 @@ export default async function CartPage({ params }: PageProps<"/[market]/cart">) 
                         {PREORDER_SHIPPING_NOTE}
                       </AlertDescription>
                     </Alert>
+                  ) : null}
+                  {express?.ok && publishableKey ? (
+                    <ExpressCheckout
+                      market={m.code}
+                      currency={m.currency}
+                      publishableKey={publishableKey}
+                      shopName={shop.name}
+                      countries={[...m.shipTo]}
+                      source={{ source: "cart" }}
+                      initial={{
+                        amountMinor: express.totalMinor,
+                        rates: express.shippingRates,
+                        lineItems: express.lineItems,
+                      }}
+                      divider="or"
+                    />
                   ) : null}
                   <Link href={marketPath(m.code, "/checkout")} className={primary}>
                     Go to checkout

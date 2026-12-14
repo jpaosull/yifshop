@@ -41,6 +41,7 @@ import {
 export const SIGN_IN_TO_SUBSCRIBE_MESSAGE =
   "Please sign in to subscribe: subscriptions are managed from your account, and your email needs to be confirmed";
 
+import { EXPRESS_AMOUNT_CHANGED_MESSAGE, expressBlockedReason } from "./express-rules";
 import { UK_OVER_LIMIT_MESSAGE, ukConsignmentAllowed } from "./uk";
 
 /** What is stored on payments.quote: the priced cart plus who and where. */
@@ -136,7 +137,10 @@ export type StartPaymentResult =
         | "sign_in_to_subscribe"
         | "subscription_card_only"
         | "restricted_payment"
-        | "collection";
+        | "collection"
+        | "processing"
+        | "express_unavailable"
+        | "amount_changed";
       message: string;
     }
   | { ok: false; error: "gift"; message: string; fieldErrors: Record<string, string[]> }
@@ -426,6 +430,10 @@ export async function prepareCheckout(
   return { ok: true, snapshot, quote };
 }
 
+/** A payment for this cart is still being confirmed. */
+export const PROCESSING_MESSAGE =
+  "We're still confirming your last payment for this cart. We'll email you as soon as it's through";
+
 /** Why a cart with restricted items is refused on the card (Stripe) path. */
 export const RESTRICTED_CARD_MESSAGE =
   "Some items in your cart can't be paid for by card here. Please choose another way to pay";
@@ -440,10 +448,23 @@ export async function startPayment(
     health?: Record<string, string> | null;
     fulfilment?: FulfilmentChoice | null;
     gift?: GiftChoice | null;
+    /**
+     * Express checkout (Apple Pay, Google Pay, Link buttons; src/lib/checkout/express.ts): the total the
+     * wallet showed the customer. Refused when the server's total differs, or the cart can't be paid this way.
+     */
+    express?: { shownTotalMinor: number } | null;
   },
 ): Promise<StartPaymentResult> {
   const { db, gateway } = deps;
   const { cart } = args;
+  // A payment for this cart is still being confirmed (a bank debit, a redirect method): a second one could
+  // charge twice. It either succeeds (the order is made) or fails (the cart can be paid again).
+  const [confirming] = await db
+    .select({ id: payments.id })
+    .from(payments)
+    .where(and(eq(payments.cartId, cart.id), eq(payments.status, "processing"), isNull(payments.orderId)))
+    .limit(1);
+  if (confirming) return { ok: false, error: "processing", message: PROCESSING_MESSAGE };
   const prepared = await prepareCheckout(deps, args);
   if (!prepared.ok) return prepared;
   const { snapshot, quote } = prepared;
@@ -451,6 +472,14 @@ export async function startPayment(
   // provider (src/lib/payments/restricted) or offline.
   if (hasRestricted(quote)) {
     return { ok: false, error: "restricted_payment", message: RESTRICTED_CARD_MESSAGE };
+  }
+  if (args.express) {
+    const blocked = expressBlockedReason(quote);
+    if (blocked) return { ok: false, error: "express_unavailable", message: blocked };
+    // The customer approved an amount in the wallet sheet: never charge a different one.
+    if (args.express.shownTotalMinor !== quote.totalMinor) {
+      return { ok: false, error: "amount_changed", message: EXPRESS_AMOUNT_CHANGED_MESSAGE };
+    }
   }
   // A subscription: charge as the customer's Stripe Customer and save the card for renewals.
   let billing: { customerId: string; setupFutureUsage: "off_session" } | null = null;

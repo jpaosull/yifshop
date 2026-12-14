@@ -4,8 +4,9 @@
 // Every payment row with no order, still open on our side (`requires_payment`, `processing`, `failed`), made
 // between 15 minutes and 14 days ago, is looked up in Stripe. A succeeded intent goes through fulfilPayment,
 // the same function the webhook and the return page call (it locks the payment row, so any number of callers
-// make one order). A cancelled intent is marked cancelled. Anything else is still in progress or abandoned
-// and is left alone. Newest first: when there are more open payments than the batch, the oldest are the
+// make one order). A cancelled intent is marked cancelled; one still processing (bank debits, redirect methods)
+// is marked processing, and one that failed after processing is marked failed so the cart can be paid again.
+// Anything else is still in progress or abandoned and is left alone. Newest first: when there are more open payments than the batch, the oldest are the
 // abandoned ones.
 //
 // The restricted-goods provider's payments (src/lib/payments/restricted) get the same safety net through
@@ -36,6 +37,7 @@ export const paymentsJob: JobDefinition = {
         order_exists: 0,
         mismatched: 0,
         cancelled: 0,
+        processing: 0,
         missing_in_stripe: 0,
         failed: 0,
         missing_at_provider: 0,
@@ -78,12 +80,14 @@ export const paymentsJob: JobDefinition = {
           else if (r.outcome === "mismatch") out.counts.mismatched += 1;
         } else if (intent.status === "canceled") {
           // Like the webhook's payment_intent.canceled: only an open payment moves, never one that succeeded.
-          const moved = await db
-            .update(payments)
-            .set({ status: "cancelled", updatedAt: new Date() })
-            .where(and(eq(payments.id, p.id), inArray(payments.status, [...OPEN_STATUSES])))
-            .returning({ id: payments.id });
-          out.counts.cancelled += moved.length;
+          out.counts.cancelled += await moveOpen(db, p.id, "cancelled", OPEN_STATUSES);
+        } else if (intent.status === "processing") {
+          // A missed payment_intent.processing (a bank debit, a redirect method still settling): recorded so
+          // the cart can't be paid twice meanwhile; the job looks again until it succeeds or fails.
+          out.counts.processing += await moveOpen(db, p.id, "processing", ["requires_payment"]);
+        } else if (intent.status === "requires_payment_method" && p.status === "processing") {
+          // A missed payment_intent.payment_failed after processing: the cart can be paid again.
+          out.counts.failed += await moveOpen(db, p.id, "failed", ["processing"]);
         }
       } catch (err) {
         if (err instanceof PaymentGatewayError && err.code === "resource_missing") {
@@ -102,7 +106,7 @@ export const paymentsJob: JobDefinition = {
 /** Open payments with no order, old enough to have missed their webhook and young enough to be looked at. */
 function openPayments(db: StoreDb, now: Date, provider: string, limit: number) {
   return db
-    .select({ id: payments.id, ref: payments.stripePaymentIntentId })
+    .select({ id: payments.id, ref: payments.stripePaymentIntentId, status: payments.status })
     .from(payments)
     .where(
       and(
@@ -116,6 +120,21 @@ function openPayments(db: StoreDb, now: Date, provider: string, limit: number) {
     )
     .orderBy(desc(payments.createdAt))
     .limit(limit);
+}
+
+/** Move a payment with no order to `status`, only from the open statuses given. Returns 1 when it moved. */
+async function moveOpen(
+  db: StoreDb,
+  id: string,
+  status: "cancelled" | "processing" | "failed",
+  from: readonly ("requires_payment" | "processing" | "failed")[],
+): Promise<number> {
+  const moved = await db
+    .update(payments)
+    .set({ status, updatedAt: new Date() })
+    .where(and(eq(payments.id, id), isNull(payments.orderId), inArray(payments.status, [...from])))
+    .returning({ id: payments.id });
+  return moved.length;
 }
 
 /** The restricted-goods provider's missed payments, asked about one by one (its webhook's safety net). */

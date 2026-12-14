@@ -68,6 +68,13 @@ export interface ShopConfig {
     instructions: readonly string[];
   };
   /**
+   * Express checkout buttons (Apple Pay, Google Pay, Link) through Stripe: one tap takes the wallet's email,
+   * name, phone, delivery address and payment. `cart`: above "Go to checkout" on the cart page. `product`:
+   * under "Add to cart" on product pages, buying just that item. Off by default. Shown only where Stripe is
+   * set up, the wallet is available and the cart needs nothing else (docs/deploy.md, "Payment methods").
+   */
+  expressCheckout: { cart: boolean; product: boolean };
+  /**
    * The parcel used for carrier labels when a shipment's weight isn't known (some variant has no weight), and
    * its size. Staff can change the weight when buying a label.
    */
@@ -179,6 +186,7 @@ export const shop: ShopConfig = {
       "Transfer the total to IBAN IE00 XXXX 0000 0000 0000 00, with your order number as the reference.",
     ],
   },
+  expressCheckout: { cart: false, product: false },
   parcel: { weightGrams: 500, lengthCm: 30, widthCm: 20, heightCm: 10 },
   legal: {
     reviewed: false,
