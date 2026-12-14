@@ -36,6 +36,8 @@ const DESCRIPTIONS: Record<string, string> = {
     "Skill: add or change products (options, personalised fields, pre-order, sales, subscriptions, photos, stock).",
   ".claude/skills/customise-shop/SKILL.md":
     "Skill: change colours, name, delivery, tax, emails, pages and the home page.",
+  ".claude/skills/design-storefront/SKILL.md":
+    "Skill: design or redesign the storefront's look: palette, type, header and footer, home page sections, product cards and page.",
   "create-yifshop/README.md": "The npx create-yifshop command that starts a new shop.",
   "plugins/yifshop/README.md": "The Claude Code plugin: install it from this repository's marketplace.",
 };

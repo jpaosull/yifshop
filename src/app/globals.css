@@ -5,17 +5,23 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * The shop's look. One theme for the storefront and the admin: the standard shadcn/ui tokens. Change the
- * colours here and every page follows. Pages and components use only these names (bg-background,
- * text-foreground, text-muted-foreground, bg-muted, bg-accent, border-border, border-input, bg-primary,
- * ring, ...), never raw colours. The same values are mirrored in src/app/_brand/site.ts for generated images.
+ * Two themes on the standard shadcn/ui tokens:
+ *
+ * - The storefront's, on :root below. This is the shop's design: change the colours, radius and fonts there
+ *   and every page customers see follows. The same values are mirrored in src/app/_brand/site.ts for
+ *   generated images.
+ * - The admin's, under :root:has([data-admin]) further down. Fixed and neutral: a shop's design never
+ *   changes it, so staff screens stay the same in every shop.
+ *
+ * Pages and components use only these names (bg-background, text-foreground, text-muted-foreground, bg-muted,
+ * bg-accent, border-border, border-input, bg-primary, ring, ...), never raw colours.
  *
  * The radius scale is Tailwind's default (rounded-lg = 8px, rounded-xl = 12px, ...); --radius is only read
  * by a few shadcn components.
  */
 @theme inline {
-  --font-sans: var(--font-sans-face), system-ui, sans-serif;
-  --font-display: var(--font-sans-face), system-ui, sans-serif;
+  --font-sans: var(--font-body);
+  --font-display: var(--font-headings);
   --font-heading: var(--font-display);
 
   --color-background: var(--background);
@@ -69,6 +75,10 @@
 }
 
 :root {
+  /* The storefront's typefaces (loaded in src/app/layout.tsx). A heading font of its own: load it with the
+     variable --font-display-face and put var(--font-display-face) first in --font-headings. */
+  --font-body: var(--font-sans-face), system-ui, sans-serif;
+  --font-headings: var(--font-sans-face), system-ui, sans-serif;
   --radius: 0.5rem;
   /* Page background and text. */
   --background: #ffffff;
@@ -114,11 +124,43 @@
 }
 
 /*
- * Admin surfaces, in the style of commerce admins: a dark top bar, a grey sidebar and a lighter grey main
- * frame, plus status tones. Set on the root element whenever an admin layout (which carries data-admin) is on
- * the page, so popups portalled into <body> (menus, dialogs, sheets, toasts) see them too.
+ * The admin's theme, in the style of commerce admins: neutral colours, its own typeface, a dark top bar, a
+ * grey sidebar and a lighter grey main frame, plus status tones. Every token is set again here so nothing of
+ * the storefront's design reaches the admin. Set on the root element whenever an admin layout (which carries
+ * data-admin) is on the page, so popups portalled into <body> (menus, dialogs, sheets, toasts) see them too.
+ * Leave these values alone when designing the shop.
  */
 :root:has([data-admin]) {
+  --font-body: var(--font-admin-face), system-ui, sans-serif;
+  --font-headings: var(--font-admin-face), system-ui, sans-serif;
+  --radius: 0.5rem;
+  --background: #ffffff;
+  --foreground: #16181d;
+  --card: #ffffff;
+  --card-foreground: #16181d;
+  --popover: #ffffff;
+  --popover-foreground: #16181d;
+  --primary: #16181d;
+  --primary-foreground: #ffffff;
+  --secondary: #f6f5f2;
+  --secondary-foreground: #16181d;
+  --muted: #f6f5f2;
+  --muted-foreground: #5c6170;
+  --accent: #ebe9e4;
+  --accent-foreground: #16181d;
+  --destructive: #991b1b;
+  --border: #e4e2dc;
+  --input: #c6c4bd;
+  --ring: #2447f9;
+  --chart-1: #2447f9;
+  --chart-2: #29845a;
+  --chart-3: #b28400;
+  --chart-4: #8051ff;
+  --chart-5: #991b1b;
+  --sidebar-primary: #16181d;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent-foreground: #16181d;
+  --sidebar-ring: #2447f9;
   --sidebar: #ebebeb;
   --sidebar-foreground: #303030;
   --sidebar-accent: #f6f6f6;

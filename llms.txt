@@ -38,6 +38,7 @@ The links below are raw Markdown on the main branch of https://github.com/jpaosu
 
 - [Add or change a product](https://raw.githubusercontent.com/jpaosull/yifshop/main/.claude/skills/add-product/SKILL.md): Skill: add or change products (options, personalised fields, pre-order, sales, subscriptions, photos, stock).
 - [Change something about the shop](https://raw.githubusercontent.com/jpaosull/yifshop/main/.claude/skills/customise-shop/SKILL.md): Skill: change colours, name, delivery, tax, emails, pages and the home page.
+- [Design the storefront](https://raw.githubusercontent.com/jpaosull/yifshop/main/.claude/skills/design-storefront/SKILL.md): Skill: design or redesign the storefront's look: palette, type, header and footer, home page sections, product cards and page.
 - [Make this template the user's shop](https://raw.githubusercontent.com/jpaosull/yifshop/main/.claude/skills/new-shop/SKILL.md): Skill: turn the template into the user's shop ("create my store").
 
 ## Optional

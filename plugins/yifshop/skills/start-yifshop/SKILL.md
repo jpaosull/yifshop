@@ -5,7 +5,7 @@ description: Start a new online shop with Yifshop when the user does not have th
 
 # Start a Yifshop shop
 
-Use this when the user wants a shop and there is no Yifshop repository open. If the current folder already is one (its `package.json` is named `yifshop` or has `src/shop.config.ts`), stop: the repository's own skills (`new-shop`, `add-product`, `customise-shop`) do the work from there.
+Use this when the user wants a shop and there is no Yifshop repository open. If the current folder already is one (its `package.json` is named `yifshop` or has `src/shop.config.ts`), stop: the repository's own skills (`new-shop`, `add-product`, `customise-shop`, `design-storefront`) do the work from there.
 
 ## What to tell them
 
