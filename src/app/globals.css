@@ -75,52 +75,52 @@
 }
 
 :root {
-  /* The storefront's typefaces (loaded in src/app/layout.tsx). A heading font of its own: load it with the
-     variable --font-display-face and put var(--font-display-face) first in --font-headings. */
+  /* The storefront's typefaces (loaded in src/app/layout.tsx). */
   --font-body: var(--font-sans-face), system-ui, sans-serif;
-  --font-headings: var(--font-sans-face), system-ui, sans-serif;
-  --radius: 0.5rem;
-  /* Page background and text. */
-  --background: #ffffff;
-  --foreground: #16181d;
+  --font-headings: var(--font-display-face), var(--font-sans-face), system-ui, sans-serif;
+  --radius: 1rem;
+  /* Page background and text: sunny cream and deep indigo. */
+  --background: #fffdf5;
+  --foreground: #1e1b4b;
   /* Cards, popovers, menus. */
   --card: #ffffff;
-  --card-foreground: #16181d;
+  --card-foreground: #1e1b4b;
   --popover: #ffffff;
-  --popover-foreground: #16181d;
-  /* Filled buttons. Under the pointer: bg-primary/90. */
-  --primary: #16181d;
+  --popover-foreground: #1e1b4b;
+  /* Filled buttons: grape. Under the pointer: bg-primary/90. White on it is 5.7:1. */
+  --primary: #7c3aed;
   --primary-foreground: #ffffff;
-  /* Soft panels: the footer, order summaries, photo backgrounds. */
-  --secondary: #f6f5f2;
-  --secondary-foreground: #16181d;
-  --muted: #f6f5f2;
-  /* Secondary text. Keep it at least 4.5:1 against white and muted. */
-  --muted-foreground: #5c6170;
-  /* A step darker than muted, for hover states. */
-  --accent: #ebe9e4;
-  --accent-foreground: #16181d;
+  /* Sky-blue panels: the story, photo backgrounds. */
+  --secondary: #e0f2fe;
+  --secondary-foreground: #1e1b4b;
+  /* Soft panels: the footer, order summaries. */
+  --muted: #fdf3dc;
+  /* Secondary text. 7.9:1 on the background, 7.1:1 on muted. */
+  --muted-foreground: #4b4870;
+  /* Lemon, for hover states and the home page's values band. */
+  --accent: #fde68a;
+  --accent-foreground: #1e1b4b;
   /* Errors and destructive actions. */
-  --destructive: #991b1b;
+  --destructive: #b91c1c;
   /* Hairlines between things. */
-  --border: #e4e2dc;
+  --border: #f0e3c2;
   /* Borders of inputs. */
-  --input: #c6c4bd;
+  --input: #c9b98f;
   /* Keyboard focus (and the cart badge). */
-  --ring: #2447f9;
-  --chart-1: #2447f9;
-  --chart-2: #29845a;
-  --chart-3: #b28400;
-  --chart-4: #8051ff;
-  --chart-5: #991b1b;
-  --sidebar: #f6f5f2;
-  --sidebar-foreground: #16181d;
-  --sidebar-primary: #16181d;
+  --ring: #db2777;
+  --chart-1: #7c3aed;
+  --chart-2: #0284c7;
+  --chart-3: #d97706;
+  --chart-4: #db2777;
+  --chart-5: #059669;
+  --sidebar: #fdf3dc;
+  --sidebar-foreground: #1e1b4b;
+  --sidebar-primary: #7c3aed;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #ebe9e4;
-  --sidebar-accent-foreground: #16181d;
-  --sidebar-border: #e4e2dc;
-  --sidebar-ring: #2447f9;
+  --sidebar-accent: #fde68a;
+  --sidebar-accent-foreground: #1e1b4b;
+  --sidebar-border: #f0e3c2;
+  --sidebar-ring: #db2777;
 }
 
 /*
@@ -201,7 +201,7 @@ html {
   h3 {
     font-family: var(--font-display);
     font-weight: 600;
-    letter-spacing: -0.02em;
+    letter-spacing: -0.01em;
   }
   /* Visible keyboard focus everywhere. Components that draw their own ring (the shadcn ones) set
      outline-none, which wins because utilities come after this layer. */

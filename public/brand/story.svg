@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" role="img" aria-label="A notebook covered in crayon doodles beside a camping mug">
+  <rect width="1200" height="900" fill="#e0f2fe"/>
+  <circle cx="1010" cy="170" r="90" fill="#fde68a"/>
+  <g stroke="#f59e0b" stroke-width="14" stroke-linecap="round">
+    <path d="M1010 40v-10M1010 310v10M880 170h-10M1140 170h10M918 78l-8-8M1102 262l8 8M918 262l-8 8M1102 78l8-8"/>
+  </g>
+  <ellipse cx="600" cy="780" rx="460" ry="34" fill="#bae6fd"/>
+  <g transform="rotate(-6 470 520)">
+    <rect x="230" y="260" width="480" height="520" rx="26" fill="#7c3aed" stroke="#1e1b4b" stroke-width="12"/>
+    <rect x="270" y="300" width="400" height="440" rx="14" fill="#fffdf5"/>
+    <path d="M320 400c40-50 80 40 120-10s80 40 120-10 60 20 70 10" fill="none" stroke="#db2777" stroke-width="12" stroke-linecap="round"/>
+    <circle cx="380" cy="520" r="44" fill="none" stroke="#0284c7" stroke-width="12"/>
+    <path d="M340 640l50-70 40 50 40-30 60 50" fill="none" stroke="#059669" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M540 500l18 36 40 6-29 28 7 40-36-19-36 19 7-40-29-28 40-6z" fill="#fde68a" stroke="#d97706" stroke-width="8" stroke-linejoin="round"/>
+  </g>
+  <g transform="translate(760 450)">
+    <path d="M200 90h30a55 55 0 0 1 55 55v20a55 55 0 0 1-55 55h-30v-36h28a22 22 0 0 0 22-22v-14a22 22 0 0 0-22-22h-28z" fill="#ffffff" stroke="#1e1b4b" stroke-width="12"/>
+    <path d="M0 40h220v240a36 36 0 0 1-36 36H36a36 36 0 0 1-36-36z" fill="#ffffff" stroke="#1e1b4b" stroke-width="12"/>
+    <rect x="-10" y="26" width="240" height="28" rx="14" fill="#1e1b4b"/>
+    <circle cx="70" cy="150" r="16" fill="#db2777"/><circle cx="130" cy="200" r="16" fill="#fde68a"/><circle cx="90" cy="250" r="16" fill="#0284c7"/>
+    <path d="M60 0c-10-30 30-40 20-70M130 -10c-10-30 30-40 20-70" fill="none" stroke="#94a3b8" stroke-width="10" stroke-linecap="round"/>
+  </g>
+</svg>

@@ -62,6 +62,24 @@ export interface ShopConfig {
    * (a one-page shop), with the others, if any, listed underneath.
    */
   home: "catalogue" | { product: string };
+  /**
+   * Optional words and pictures for the home page's sections (src/components/home). A section whose entry is
+   * missing is not shown. Write only what is true about the shop: no invented reviews, awards or promises.
+   */
+  content?: {
+    /** One word of the tagline to set apart (it must appear in `tagline`). */
+    heroHighlight?: string;
+    /** Up to four short, true points, shown in a band under the products. `icon` is a lucide icon name. */
+    values?: {
+      icon: "truck" | "rotate" | "pencil" | "heart" | "leaf" | "gift";
+      title: string;
+      body: string;
+    }[];
+    /** A picture (under public/) and a short paragraph about the shop. */
+    story?: { heading: string; body: string; image: { src: string; alt: string } };
+    /** Questions and answers. Delivery and returns answers must agree with the shop's real settings. */
+    faq?: { question: string; answer: string }[];
+  };
   /** Offline payment at checkout (bank transfer or cheque): the order waits until staff mark it paid. */
   offlinePayment: {
     enabled: boolean;
@@ -221,6 +239,43 @@ export const shop: ShopConfig = {
   holdMinutes: 30,
   returnWindowDays: 30,
   home: "catalogue",
+  content: {
+    heroHighlight: "properly",
+    values: [
+      {
+        icon: "pencil",
+        title: "Their name on it",
+        body: "Keyrings engraved with any name, up to 20 letters.",
+      },
+      { icon: "rotate", title: "30 days to return", body: "Changed your mind? Send it back within 30 days." },
+      {
+        icon: "heart",
+        title: "Back soon? We'll say",
+        body: "Sold out? Leave your email and we'll tell you when it's back.",
+      },
+    ],
+    story: {
+      heading: "Made for small hands and big days out",
+      body: "We pick a few sturdy, cheerful things that survive the bottom of a school bag, a muddy campsite and a very enthusiastic owner. Nothing fussy, nothing flimsy.",
+      image: { src: "/brand/story.svg", alt: "A notebook covered in crayon doodles beside a camping mug" },
+    },
+    faq: [
+      {
+        question: "How much is delivery?",
+        answer: "Delivery prices for your country are shown in the cart, before you pay.",
+      },
+      {
+        question: "Can I return something?",
+        answer:
+          "Yes, within 30 days of delivery: start it from your order page. Things made to your design, like engraved keyrings, can't be returned.",
+      },
+      {
+        question: "What can you engrave?",
+        answer:
+          "A name of up to 20 letters on the front, and a short line of up to 40 characters on the back, in serif, sans or script lettering.",
+      },
+    ],
+  },
   offlinePayment: {
     enabled: false,
     label: "Bank transfer",

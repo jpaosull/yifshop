@@ -5,6 +5,10 @@ import { Suspense } from "react";
 import { siteUrl } from "@/app/_brand/site";
 import { ProductGrid, ProductGridSkeleton } from "@/components/catalog/ProductGrid";
 import { ProductView } from "@/components/catalog/ProductView";
+import { Faq } from "@/components/home/Faq";
+import { Hero } from "@/components/home/Hero";
+import { Story } from "@/components/home/Story";
+import { Values } from "@/components/home/Values";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { getShopProduct } from "@/lib/catalog";
 import { resolveVariant } from "@/lib/catalog/variant-select";
@@ -62,14 +66,18 @@ export default function HomePage({ params, searchParams }: PageProps<"/[market]"
     );
   }
   return (
-    <main id="main" className={page}>
-      <header className="mb-10 max-w-[720px] sm:mb-14">
-        <h1 className="text-[clamp(36px,6vw,64px)] leading-[1.02]">{shop.tagline}</h1>
-        <p className="mt-4 text-lg leading-snug text-muted-foreground sm:text-xl">{shop.description}</p>
-      </header>
-      <Suspense fallback={<ProductGridSkeleton />}>
-        <Products params={params} />
-      </Suspense>
+    <main id="main" className={`${page} flex flex-col gap-16 sm:gap-24`}>
+      <div>
+        <Hero />
+        <div id="products" className="scroll-mt-6">
+          <Suspense fallback={<ProductGridSkeleton />}>
+            <Products params={params} />
+          </Suspense>
+        </div>
+      </div>
+      <Values />
+      <Story />
+      <Faq />
       <Suspense fallback={null}>
         <SiteJsonLd params={params} />
       </Suspense>

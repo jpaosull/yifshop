@@ -34,7 +34,7 @@ export function ProductCardView({
   const hovered = shown !== null && shown !== 0 ? photos[shown] : undefined;
   return (
     <div className="group relative flex flex-col gap-3 text-foreground">
-      <div className="relative aspect-square overflow-hidden rounded-2xl bg-muted">
+      <div className="relative aspect-square overflow-hidden rounded-3xl border-[3px] border-foreground bg-muted shadow-[5px_5px_0_0] shadow-foreground transition-transform motion-safe:rotate-(--tilt) motion-safe:group-hover:rotate-0 motion-safe:group-hover:-translate-y-1">
         <ProductImage photo={photos[0]} title={title} sizes={SIZES} eager={eager} />
         {hovered ? (
           <div className="absolute inset-0 bg-muted">
@@ -44,7 +44,7 @@ export function ProductCardView({
         {badge}
       </div>
       <div>
-        <h3 className="text-lg leading-snug">
+        <h3 className="mt-1 text-xl leading-snug font-semibold">
           <Link
             href={href}
             className="text-foreground no-underline underline-offset-4 group-hover:underline after:absolute after:inset-0 after:rounded-2xl focus-visible:outline-none focus-visible:after:ring-3 focus-visible:after:ring-ring/50"

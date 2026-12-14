@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import { Fredoka, Inter, Nunito } from "next/font/google";
 import { shop } from "@/shop.config";
 import { siteUrl } from "./_brand/site";
 import "./globals.css";
@@ -12,11 +12,15 @@ const admin = Inter({
   preload: false,
 });
 
-// The storefront's typeface (--font-body and --font-headings on :root in globals.css read it). To give
-// headings their own, load a second font here with the variable "--font-display-face" and put it first in
-// --font-headings.
-const sans = Inter({
+// The storefront's typefaces: Nunito for text, Fredoka (rounded) for headings. --font-body and
+// --font-headings on :root in globals.css read these.
+const sans = Nunito({
   variable: "--font-sans-face",
+  subsets: ["latin"],
+  display: "swap",
+});
+const display = Fredoka({
+  variable: "--font-display-face",
   subsets: ["latin"],
   display: "swap",
 });
@@ -34,13 +38,13 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#ffffff",
+  themeColor: "#fffdf5",
   colorScheme: "light",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${admin.variable} ${sans.variable} h-full antialiased`}>
+    <html lang="en" className={`${admin.variable} ${sans.variable} ${display.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col">{children}</body>
     </html>
   );

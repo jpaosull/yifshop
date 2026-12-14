@@ -23,8 +23,8 @@ export function siteUrl(env: NodeJS.ProcessEnv = process.env): string {
  * --muted, --muted-foreground, --border).
  */
 export const BRAND = {
-  foreground: "#16181d",
-  muted: "#f6f5f2",
-  mutedForeground: "#5c6170",
-  border: "#e4e2dc",
+  foreground: "#1e1b4b",
+  muted: "#fdf3dc",
+  mutedForeground: "#4b4870",
+  border: "#f0e3c2",
 } as const;

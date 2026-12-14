@@ -46,7 +46,7 @@ export async function ProductGrid({
       {heading ? <h2 className="mb-6 text-[28px] leading-none">{heading}</h2> : null}
       <ul className={grid}>
         {list.map((p, i) => (
-          <li key={p.id}>
+          <li key={p.id} className="odd:[--tilt:-1.5deg] even:[--tilt:1.5deg]">
             <ProductCard product={p} market={market} eager={!heading && i < 3} />
           </li>
         ))}

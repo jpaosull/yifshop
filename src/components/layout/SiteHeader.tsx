@@ -20,12 +20,12 @@ export function SiteHeader({ market }: { market: MarketCode }) {
       <a href="#main" className="skip-link">
         Skip to content
       </a>
-      <header className="relative z-40 border-b border-border bg-background">
+      <header className="relative z-40 bg-background">
         <div className="mx-auto flex h-16 w-full max-w-[1200px] items-center gap-2 px-4 sm:gap-3 sm:px-6">
           <MobileMenu market={market} />
           <Link
             href={marketPath(market)}
-            className="flex shrink-0 items-center gap-2.5 font-display text-[20px] leading-none font-semibold tracking-[-0.02em] text-foreground no-underline sm:text-[22px]"
+            className="flex shrink-0 items-center gap-2.5 font-display text-[22px] leading-none font-semibold text-foreground no-underline sm:text-[26px]"
           >
             <LogoMark className="max-[359px]:hidden" />
             {shop.name}

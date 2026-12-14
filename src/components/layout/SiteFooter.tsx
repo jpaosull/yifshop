@@ -19,13 +19,13 @@ function footerHref(href: string, market: MarketCode): string {
 export function SiteFooter({ market }: { market: MarketCode }) {
   const m = MARKETS[market];
   return (
-    <footer className="mt-auto border-t border-border bg-muted">
+    <footer className="mt-auto rounded-t-[2.5rem] bg-muted">
       <div className="mx-auto w-full max-w-[1200px] px-4 pt-12 pb-10 sm:px-6">
         <div className="grid grid-cols-2 gap-x-6 gap-y-10 text-[15px] md:grid-cols-[1.6fr_1fr_1fr]">
           <div className="col-span-2 md:col-span-1">
             <Link
               href={marketPath(market)}
-              className="inline-flex items-center gap-2.5 font-display text-[22px] leading-none font-semibold tracking-[-0.02em] text-foreground no-underline"
+              className="inline-flex items-center gap-2.5 font-display text-[26px] leading-none font-semibold text-foreground no-underline"
             >
               <LogoMark size={24} />
               {shop.name}
