@@ -84,6 +84,11 @@ export type AdminSection = {
   icon?: string;
   /** One line shown on the Settings page (settings sections). */
   description?: string;
+  /**
+   * Whether it is listed in the sidebar and on the Settings page right now; leave it out to always list it.
+   * An unlisted section still opens by its address and is still found by the search.
+   */
+  listed?: () => boolean;
 };
 
 /**
@@ -233,6 +238,8 @@ export function adminSections(): AdminSection[] {
   return Object.values(bySlug);
 }
 
+const isListed = (s: AdminSection): boolean => s.listed?.() ?? true;
+
 export type AdminNavChild = { slug: string; title: string; href: string; icon?: string };
 /** A top-level sidebar item. `href` is the section's own page, or its first openable child's. */
 export type AdminNavItem = AdminNavChild & { children: AdminNavChild[]; badge?: "exceptions" };
@@ -258,8 +265,8 @@ export function adminNav(role: AdminRole): AdminNav {
   });
   const top = (area: AdminArea): AdminNavItem[] => {
     const items: AdminNavItem[] = [];
-    for (const parent of all.filter((s) => !s.parent && (s.area ?? "main") === area)) {
-      const children = allowed.filter((s) => s.parent === parent.slug).map(toChild);
+    for (const parent of all.filter((s) => !s.parent && (s.area ?? "main") === area && isListed(s))) {
+      const children = allowed.filter((s) => s.parent === parent.slug && isListed(s)).map(toChild);
       const own = can(role, parent.permission);
       if (!own && children.length === 0) continue;
       items.push({
@@ -275,7 +282,7 @@ export function adminNav(role: AdminRole): AdminNav {
     main: top("main"),
     channels: top("channels"),
     settings: allowed
-      .filter((s) => s.area === "settings")
+      .filter((s) => s.area === "settings" && isListed(s))
       .map((s) => ({ ...toChild(s), description: s.description })),
   };
 }

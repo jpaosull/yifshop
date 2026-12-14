@@ -206,6 +206,11 @@ export type ModuleAdminSection = {
   /** One line shown on the Settings page (settings sections). */
   description?: string;
   /**
+   * Whether it is listed in the sidebar and on the Settings page right now (e.g. only while the shop sells
+   * what it is for); leave it out to always list it. Unlisted, it still opens by address and in the search.
+   */
+  listed?: () => boolean;
+  /**
    * Its pages: "" is /admin/<slug>, "ingredients" is /admin/<slug>/ingredients, and ":id" matches any one
    * segment (passed as `param`). Loaded only when asked for.
    */
