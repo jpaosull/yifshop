@@ -4,6 +4,7 @@ import { toTaxClass } from "@/lib/tax/classes";
 import { countryTaxes, explainScheme, taxTodos } from "@/lib/tax/explain";
 import { type Registration, taxPosition } from "@/lib/tax/position";
 import { OSS_THRESHOLD_EUR_MINOR, RATES_CONFIRMED_BY_ACCOUNTANT, rateFor } from "@/lib/tax/rates";
+import { taxReferences } from "@/lib/tax/references";
 
 const NONE = { currentYearEurMinor: 0, previousYearEurMinor: 0 };
 
@@ -366,5 +367,26 @@ describe("tax in plain words", () => {
       { taxClass: "books", rateBp: 0, source: "built_in" },
     ]);
     expect(rows[2]!.rates).toEqual([]);
+  });
+
+  it("points each question at the tax office's own guidance, and nowhere else", () => {
+    const official = /^https:\/\/([a-z0-9-]+\.)*(revenue\.ie|europa\.eu|gov\.uk)\//;
+    const ie = taxReferences("ie");
+    expect(ie.registering.map((r) => r.source)).toEqual(["Revenue"]);
+    expect(ie.oneStopShop.map((r) => r.source)).toEqual([
+      "Revenue",
+      "Revenue",
+      "European Commission",
+      "Your Europe",
+    ]);
+    expect(ie.uk[0]!.href).toContain("gov.uk");
+    for (const r of [...ie.registering, ...ie.oneStopShop, ...ie.uk, ...ie.rates]) {
+      expect(r.href).toMatch(official);
+      expect(r.title.length).toBeGreaterThan(5);
+    }
+    // A country whose tax office isn't on file still gets the EU-wide pages, and nobody else's tax office.
+    const de = taxReferences("DE");
+    expect(de.registering).toEqual([]);
+    expect(de.oneStopShop.map((r) => r.source)).toEqual(["European Commission", "Your Europe"]);
   });
 });

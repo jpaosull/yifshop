@@ -29,6 +29,7 @@ import {
   RATES_CONFIRMED_BY_ACCOUNTANT,
   rateFor,
 } from "@/lib/tax/rates";
+import { type TaxReference, taxReferences } from "@/lib/tax/references";
 import { usNexusReport } from "@/lib/tax/us-nexus";
 import { ActionForm } from "../_components/action-form";
 import { Badge, type BadgeTone, Page, Section } from "../_components/ui";
@@ -81,6 +82,31 @@ function rateLine(t: CountryTax): string {
   return `${parts.join(". ")}.`;
 }
 
+/** The official guidance a question rests on, so the owner can read the rule itself. */
+function Sources({ refs, label = "Official guidance" }: { refs: TaxReference[]; label?: string }) {
+  if (refs.length === 0) return null;
+  return (
+    <div className="mt-4 border-t border-border pt-3 text-xs text-muted-foreground">
+      <p className="font-medium">{label}</p>
+      <ul className="mt-1 flex flex-col gap-0.5">
+        {refs.map((r) => (
+          <li key={r.href}>
+            {r.source}:{" "}
+            <a
+              href={r.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-foreground underline underline-offset-2 hover:no-underline"
+            >
+              {r.title}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function AnswerBadge({ answer, number }: { answer: string; number: string | null }) {
   if (answer === "registered") return <Badge tone="success">{number ? `Yes, ${number}` : "Yes"}</Badge>;
   if (answer === "not_registered") return <Badge tone="neutral">No</Badge>;
@@ -101,6 +127,7 @@ export default async function AdminTaxPage() {
   ]);
   const home = ctx.home;
   const homeName = countryName(home);
+  const refs = taxReferences(home);
   const classes = classRows.map((r) => toTaxClass(r.taxClass) as TaxLineClass);
   const todos = taxTodos({ ctx, sellsTo, euSales, nexus, classes });
   const taxes = countryTaxes(ctx, sellsTo, { classes, euSales });
@@ -174,6 +201,7 @@ export default async function AdminTaxPage() {
           numberHelp="As printed on letters from your tax office. It goes on your customers' receipts."
           saved={savedFor(home) !== null}
         />
+        <Sources refs={refs.registering} />
       </Section>
 
       {askOss ? (
@@ -208,6 +236,7 @@ export default async function AdminTaxPage() {
             numberOptional
             saved={savedFor("EU") !== null}
           />
+          <Sources refs={refs.oneStopShop} />
         </Section>
       ) : null}
 
@@ -235,6 +264,7 @@ export default async function AdminTaxPage() {
             numberHelp="Starts with GB. It is printed on UK customers' receipts."
             saved={savedFor("GB") !== null}
           />
+          <Sources refs={refs.uk} />
         </Section>
       ) : null}
 
@@ -391,6 +421,7 @@ export default async function AdminTaxPage() {
                 : "The built-in rates come with the shop and haven't been checked by your accountant yet. Ask them to look over the table above before you launch."}
             </FieldDescription>
           </ActionForm>
+          <Sources refs={refs.rates} label="Where the built-in rates come from" />
         </div>
       </Section>
     </Page>

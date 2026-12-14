@@ -2745,6 +2745,8 @@ Settings, Tax (owner only) has four parts.
 - **What your customers are charged.** For every country the shop delivers to: the rate, and a sentence saying why.
 - **Rates from your accountant.** Only for when your accountant gives you a different rate for one kind of goods in one country. It wins over the built-in rate from the next order.
 
+Each question links to the official guidance it rests on (the tax office's own pages and the European Commission's), so an owner can read the rule itself.
+
 Every change is recorded in the audit log.
 
 ## What the shop does with the answers
@@ -2778,6 +2780,18 @@ A product's kind (`products.tax_class`, "What kind of thing is it, for tax?" on 
 Where the shop has no rate on file for a kind of goods in a country, it uses that country's standard rate and tells you. That is the safe side: more VAT declared than owed, never less, and the customer pays the same.
 
 A rate change with a start date goes in `RATE_CHANGES`, so it can ship ahead of the day and old sales stay as they were.
+
+## Where the rules come from
+
+The links shown on the Tax page are in `src/lib/tax/references.ts`: official pages only, by the country the business is based in. Add a country's tax office there when a shop is based in it.
+
+- EU sales and the €10,000 limit: Revenue, [VAT and intra-Community distance sales of goods](https://www.revenue.ie/en/tax-professionals/tdm/value-added-tax/Part04-place-of-taxable-transactions-place-of-supply/distance-sales/vat-and-intra-community-distance-sales-of-goods.pdf); European Commission, [The One Stop Shop](https://vat-one-stop-shop.ec.europa.eu/one-stop-shop_en).
+- The One Stop Shop itself: Revenue, [Union scheme](https://www.revenue.ie/en/tax-professionals/tdm/value-added-tax/part10-special-schemes/vat-ecommerce-rules/union-scheme-one-stop-shop-oss-20230531075846.pdf).
+- Registering for VAT in Ireland and its sales limits: Revenue, [VAT thresholds](https://www.revenue.ie/en/vat/vat-registration/who-should-register-for-vat/persons-required-register-goods-services-abroad.aspx).
+- UK orders of £135 or less: HMRC, [VAT and overseas goods sold directly to customers in the UK](https://www.gov.uk/guidance/vat-and-overseas-goods-sold-directly-to-customers-in-the-uk).
+- Rates: European Commission, [Taxes in Europe Database](https://ec.europa.eu/taxation_customs/tedb/index.html).
+
+Two places the shop is stricter than the rule, on purpose: the EU limit is measured without VAT and the shop counts order totals with it, so it switches a little early; and goods with excise duty (alcohol, tobacco) can't go through the One Stop Shop, which the shop doesn't account for yet.
 
 ## For developers
 
