@@ -8,13 +8,11 @@ import { getCurrentCustomer } from "@/lib/auth/customer";
 import { currentCart } from "@/lib/cart/session";
 import { getDb } from "@/lib/db";
 import { giftChoiceFromForm } from "@/lib/gifts/rules";
-import { healthFieldsFromForm } from "@/lib/medicines/questions";
+import { moduleCheckoutArgs } from "@/lib/modules/checkout";
+import { shopModules } from "@/lib/modules/registry";
 import { formatMoney, money } from "@/lib/money";
 import { placeOfflineOrder } from "@/lib/orders/offline";
 import { getPaymentGateway, paymentsConfigured } from "@/lib/payments";
-import { startRestrictedPayment } from "@/lib/payments/restricted/checkout";
-import { getRestrictedPaymentProvider } from "@/lib/payments/restricted/registry";
-import { ageAnswerFromForm } from "@/lib/restricted/checkout";
 import { env } from "@/lib/security/env";
 import { verifyTurnstile } from "@/lib/security/turnstile";
 import { formToObject } from "@/lib/security/validation";
@@ -128,8 +126,7 @@ export async function startPaymentAction(form: FormData): Promise<PayState> {
       cart,
       details: details.data,
       customer: customer && { id: customer.id, emailVerified: customer.emailVerified },
-      age: ageAnswerFromForm(raw),
-      health: healthFieldsFromForm(raw),
+      ...moduleCheckoutArgs(raw),
       fulfilment,
       gift: gift.choice,
     },
@@ -137,7 +134,7 @@ export async function startPaymentAction(form: FormData): Promise<PayState> {
   if (!r.ok) {
     if (r.error === "discount")
       return { ok: false, message: r.message, fieldErrors: { discountCode: [r.message] } };
-    if (r.error === "age" || r.error === "health" || r.error === "due_date" || r.error === "gift")
+    if ("fieldErrors" in r && r.fieldErrors)
       return { ok: false, message: r.message, fieldErrors: r.fieldErrors };
     return { ok: false, message: r.message };
   }
@@ -197,8 +194,7 @@ export async function placeOfflineOrderAction(form: FormData): Promise<OfflineOr
     {
       cart,
       details: details.data,
-      age: ageAnswerFromForm(raw),
-      health: healthFieldsFromForm(raw),
+      ...moduleCheckoutArgs(raw),
       fulfilment,
       gift: gift.choice,
     },
@@ -206,7 +202,7 @@ export async function placeOfflineOrderAction(form: FormData): Promise<OfflineOr
   if (!r.ok) {
     if (r.error === "discount")
       return { ok: false, message: r.message, fieldErrors: { discountCode: [r.message] } };
-    if (r.error === "age" || r.error === "health" || r.error === "due_date" || r.error === "gift")
+    if ("fieldErrors" in r && r.fieldErrors)
       return { ok: false, message: r.message, fieldErrors: r.fieldErrors };
     return { ok: false, message: r.message };
   }
@@ -216,20 +212,21 @@ export async function placeOfflineOrderAction(form: FormData): Promise<OfflineOr
   };
 }
 
-export type RestrictedPayState =
+export type ModulePayState =
   | { ok: true; url: string }
   | { ok: false; message: string; fieldErrors?: Record<string, string[] | undefined> };
 
 /**
- * Pay for a cart with age-restricted items (alcohol, tobacco, nicotine) through the restricted-goods
- * provider: the same checks as Pay (switches, rate limit, Turnstile, details, date of birth and declaration),
- * then a payment at the provider. Returns the provider's payment page to send the customer to.
+ * Pay through a module's own payment provider (`modulePayment` in the form names the module; the
+ * age-restricted module's for alcohol, tobacco and nicotine): the same checks as Pay (switches, rate limit,
+ * Turnstile, details, the module's own fields), then a payment at the provider. Returns the provider's
+ * payment page to send the customer to.
  */
-export async function startRestrictedPaymentAction(form: FormData): Promise<RestrictedPayState> {
-  const provider = getRestrictedPaymentProvider();
-  if (!provider) return { ok: false, message: "These items can't be paid for online yet" };
-  const db = getDb();
+export async function startModulePaymentAction(form: FormData): Promise<ModulePayState> {
   const raw = formToObject(form);
+  const payment = shopModules().find((m) => m.id === raw.modulePayment)?.payment;
+  if (!payment?.available()) return { ok: false, message: "These items can't be paid for online yet" };
+  const db = getDb();
   const market = typeof raw.market === "string" ? raw.market : "";
   const avail = await checkoutAvailabilityForRequest(db, market);
   if (!avail.open) return { ok: false, message: "We're not taking orders here yet" };
@@ -252,22 +249,21 @@ export async function startRestrictedPaymentAction(form: FormData): Promise<Rest
   const cart = await currentCart(db, avail.market);
   if (!cart) return { ok: false, message: "Your cart is empty" };
   const customer = await getCurrentCustomer();
-  const r = await startRestrictedPayment(
-    { db, provider, baseUrl: await returnOrigin() },
+  const r = await payment.start(
+    { db, baseUrl: await returnOrigin() },
     {
       cart,
       details: details.data,
       marketCode: avail.market.code,
       customer: customer && { id: customer.id, emailVerified: customer.emailVerified },
-      age: ageAnswerFromForm(raw),
-      health: healthFieldsFromForm(raw),
+      ...moduleCheckoutArgs(raw),
       fulfilment,
     },
   );
   if (!r.ok) {
     if (r.error === "discount")
       return { ok: false, message: r.message, fieldErrors: { discountCode: [r.message] } };
-    if (r.error === "age" || r.error === "health" || r.error === "due_date")
+    if ("fieldErrors" in r && r.fieldErrors)
       return { ok: false, message: r.message, fieldErrors: r.fieldErrors };
     return { ok: false, message: r.message };
   }

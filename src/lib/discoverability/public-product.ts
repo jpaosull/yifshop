@@ -8,6 +8,8 @@ import { allergenLabel, attributeValue, mergeAttributes } from "@/lib/catalog/kn
 import { brandOf } from "@/lib/catalog/seo";
 import { variantSearchParams } from "@/lib/catalog/variant-select";
 import { formatMoney, type Market, marketPath } from "@/lib/markets";
+import { modulePublicFacts } from "@/lib/modules/discoverability";
+import type { PublicProductFacts } from "@/lib/modules/extensions";
 import { money, toDecimalString } from "@/lib/money";
 import { returnRuleText } from "@/lib/returns/rules";
 import { shop } from "@/shop.config";
@@ -40,7 +42,8 @@ export type PublicVariant = {
   attributes: { label: string; value: string; unit?: string }[];
 };
 
-export type PublicProduct = {
+/** A product as anyone may see it. Modules add facts of their own (PublicProductFacts: `ageRestricted`). */
+export type PublicProduct = PublicProductFacts & {
   slug: string;
   title: string;
   summary: string;
@@ -61,9 +64,6 @@ export type PublicProduct = {
   variants: PublicVariant[];
   attributes: { label: string; value: string; unit?: string }[];
   returns: { returnable: boolean; note: string | null };
-  /** Alcohol, tobacco or nicotine, or a minimum age of its own: checked at checkout. */
-  ageRestricted: boolean;
-  medicine: boolean;
   /** Questions and answers, food information and downloads: in full detail only. */
   faqs?: { question: string; answer: string }[];
   food?: {
@@ -142,8 +142,7 @@ export function publicProduct(
       returnable: p.returnRule === "standard",
       note: returnRuleText(p.returnRule, p.returnNote),
     },
-    ageRestricted: p.restricted !== null || p.minAge !== null,
-    medicine: p.medicine !== null,
+    ...modulePublicFacts(p),
   };
   if (!opts.full) return out;
   return {

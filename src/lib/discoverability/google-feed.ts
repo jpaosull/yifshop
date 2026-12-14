@@ -3,15 +3,18 @@
 // item_group_id when a product has several. Built from the same product data the pages show (prices through
 // getEffectivePrices, only live products and sellable variants priced in the market). Pure.
 //
-// Left out: coming-soon products (nothing to buy), products this market doesn't sell (age-restricted or
-// medicine categories it hasn't switched on), and age-restricted products and medicines altogether unless
+// Left out: coming-soon products (nothing to buy), products this market doesn't sell (a module's category it
+// hasn't switched on), and a module's products (age-restricted products, medicines) altogether unless
 // shop.config.ts `discoverability.googleFeed` allows them, as Google's policies for them differ by country.
 // An item missing what Google requires (a photo, a price) is left out and reported (googleFeedProblems).
+
 import type { ShopProduct, ShopVariant } from "@/lib/catalog";
 import { mergeAttributes } from "@/lib/catalog/knowledge";
 import { brandOf } from "@/lib/catalog/seo";
 import type { ShippingOption } from "@/lib/checkout/quote";
 import { type Market, marketPath } from "@/lib/markets";
+import { moduleFeedExclusion } from "@/lib/modules/discoverability";
+import type { ProductExtensions } from "@/lib/modules/extensions";
 import { money, toDecimalString } from "@/lib/money";
 import { shop } from "@/shop.config";
 import type { DiscoverabilitySettings } from "./config";
@@ -104,15 +107,12 @@ const clean = (s: string, max = Number.POSITIVE_INFINITY) =>
   [...[...s].filter(xmlChar).join("").trim()].slice(0, max).join("");
 
 export function excludedFromGoogle(
-  p: Pick<ShopProduct, "availability" | "restricted" | "minAge" | "medicine">,
+  p: Pick<ShopProduct, "id" | "availability"> & ProductExtensions,
   settings: DiscoverabilitySettings,
 ): string | null {
   if (p.availability === "coming_soon") return "coming soon";
-  if ((p.restricted !== null || p.minAge !== null) && !settings.googleFeed.restricted)
-    return "age-restricted (switch on in discoverability.googleFeed)";
-  if (p.medicine !== null && !settings.googleFeed.medicines)
-    return "medicine (switch on in discoverability.googleFeed)";
-  return null;
+  // A module's products (age-restricted, medicines) unless switched on in discoverability.googleFeed.
+  return moduleFeedExclusion(p, settings.googleFeed);
 }
 
 /** The feed's items for a market, and what was left out and why. */

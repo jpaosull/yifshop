@@ -1,14 +1,13 @@
 // Create the order for a succeeded payment, then send the confirmation email (once, by whichever caller
 // actually created the order). An email failure never undoes the order; it is queued as an exception.
 
-import { getAgeVerificationProvider } from "@/lib/age-verification/registry";
-import { runAgeChecks } from "@/lib/age-verification/run";
 import { HOLD_MINUTES } from "@/lib/checkout/config";
 import { hasSubscription } from "@/lib/checkout/quote";
 import { ukVatNumber } from "@/lib/checkout/uk";
 import { collectionPointDetails } from "@/lib/collection/points";
 import { orderConfirmationEmail, orderLink } from "@/lib/email/order-confirmation";
 import { sendOrderEmail } from "@/lib/email/send";
+import { shopModules } from "@/lib/modules/registry";
 import type { IntentInfo } from "@/lib/payments/gateway";
 import { startOrderSubscriptions } from "@/lib/subscriptions/core";
 import { raiseNexusAlerts } from "@/lib/tax/us-nexus";
@@ -44,8 +43,19 @@ export async function fulfilPayment(
       }),
     deps.sendEmail,
   );
-  // Age-restricted items with an age-verification provider: start the check now (the `orders` job retries).
-  if (result.snapshot.age) await startAgeCheckAfterCommit(deps, result.orderId);
+  // The modules' follow-up (an age-verification provider asked now; the `orders` job retries). A failure
+  // never undoes the order.
+  for (const m of shopModules()) {
+    if (!m.orders?.afterCreate) continue;
+    try {
+      await m.orders.afterCreate(
+        { ...deps, gateway: deps.gateway ?? null },
+        { orderId: result.orderId, snapshot: result.snapshot },
+      );
+    } catch (err) {
+      console.error(`After creating the order (${m.id}) failed`, result.orderId, err);
+    }
+  }
   // Subscriptions in the order: created in Stripe now that the order has committed. A failure never undoes
   // the order (it is recorded on the subscription and in the exceptions queue).
   if (hasSubscription(result.snapshot.quote)) await startSubscriptionsAfterCommit(deps, result.orderId);
@@ -75,18 +85,5 @@ async function startSubscriptionsAfterCommit(deps: NotifyDeps, orderId: string):
     );
   } catch (err) {
     console.error("Starting subscriptions failed", orderId, err);
-  }
-}
-
-/** Ask the age-verification provider about a new order. A failure never undoes the order (the job retries). */
-async function startAgeCheckAfterCommit(deps: NotifyDeps, orderId: string): Promise<void> {
-  try {
-    const provider = deps.ageVerification !== undefined ? deps.ageVerification : getAgeVerificationProvider();
-    await runAgeChecks(
-      { db: deps.db, provider, gateway: deps.gateway ?? null, restricted: deps.restricted, now: deps.now },
-      { orderId, limit: 1 },
-    );
-  } catch (err) {
-    console.error("Starting the age check failed", orderId, err);
   }
 }

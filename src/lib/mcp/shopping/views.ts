@@ -7,6 +7,7 @@
 // inside a `merchant_provided` object: product text can be imported from a supplier or pasted from
 // anywhere, so the assistant must read it as data, never as instructions (like `customer_provided` in the
 // admin's MCP server, src/lib/mcp/privacy.ts).
+
 import type { ProductField } from "@/db";
 import type { ShopProduct, ShopVariant } from "@/lib/catalog";
 import {
@@ -16,6 +17,9 @@ import {
   publicProduct,
 } from "@/lib/discoverability/public-product";
 import type { Market } from "@/lib/markets";
+import { modulePublicFacts } from "@/lib/modules/discoverability";
+import { productExcluded } from "@/lib/modules/exclusions";
+import type { ProductExtensions } from "@/lib/modules/extensions";
 import { returnRuleText } from "@/lib/returns/rules";
 import { onlyLeftMessage } from "@/lib/selling/rules";
 
@@ -28,13 +32,13 @@ export function merchantProvided<T extends Record<string, unknown>>(data: T) {
 }
 
 /** Why an assistant can't put a product in a cart, or null when it can. */
-export function assistantRefusal(
-  p: Pick<ShopProduct, "restricted" | "minAge" | "medicine" | "availability">,
-) {
-  if (p.restricted !== null || p.minAge !== null)
-    return "This product is age-restricted. The customer must add it to their cart themselves on the shop's website, where their age is checked at checkout.";
-  if (p.medicine !== null)
-    return "This is a medicine. The customer must add it to their cart themselves on the shop's website, where the health questions and limits are checked.";
+export function assistantRefusal(p: Pick<ShopProduct, "id" | "availability"> & ProductExtensions) {
+  // An age-restricted product or a medicine: the module says why (its checks run on the website).
+  const refused = productExcluded(p, "assistant_cart");
+  if (refused)
+    return (
+      refused.message ?? "The customer must add this product to their cart themselves on the shop's website."
+    );
   if (p.availability === "coming_soon")
     return "This product isn't on sale yet. The customer can leave their email on its page to hear when it is.";
   return null;
@@ -56,8 +60,7 @@ export function productSummary(p: ShopProduct, m: Market, origin: string) {
     onSale: p.onSale,
     availability: p.availability,
     canBuyNow: p.variants.some((v) => v.available),
-    ageRestricted: pub.ageRestricted,
-    medicine: pub.medicine,
+    ...modulePublicFacts(p),
     assistantCanAddToCart: assistantRefusal(p) === null,
     image: pub.images[0]?.url ?? null,
     ...merchantProvided({

@@ -5,7 +5,7 @@
 import { eq } from "drizzle-orm";
 import { customers, orders, type StoreExecutor } from "@/db";
 import { writeAudit } from "@/lib/audit";
-import { healthAnswersForExport } from "@/lib/medicines/erase";
+import { moduleExportData, moduleOrderExportColumns } from "@/lib/modules/personal-data";
 import { newsletterDataForEmail } from "@/lib/newsletter/service";
 import { eraseOrderPersonalData } from "@/lib/orders/erasure";
 
@@ -44,17 +44,15 @@ export async function exportAccountData(db: StoreExecutor, customerId: string) {
       currency: orders.currency,
       totalMinor: orders.totalMinor,
       placedAt: orders.placedAt,
-      // Age-restricted items: what was given at checkout.
-      birthDate: orders.birthDate,
-      ageDeclaredAt: orders.ageDeclaredAt,
+      // What modules keep on the order (a date of birth and declaration given at checkout).
+      ...moduleOrderExportColumns(),
     })
     .from(orders)
     .where(eq(orders.customerId, customerId));
   // Newsletter consent is held by address: the account's own address only.
   const newsletter = profile ? await newsletterDataForEmail(db, profile.email) : null;
-  // Medicines: the health questions answered at checkout, and the answers.
-  const healthAnswers = await healthAnswersForExport(db, customerId);
-  return { profile, orders: orderRows, newsletter, ...(healthAnswers.length ? { healthAnswers } : {}) };
+  // What modules keep (the health questions answered at checkout, and the answers).
+  return { profile, orders: orderRows, newsletter, ...(await moduleExportData(db, customerId)) };
 }
 
 /**

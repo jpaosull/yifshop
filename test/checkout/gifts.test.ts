@@ -11,7 +11,8 @@ import { addLine, type CartRow } from "@/lib/cart/cart";
 import { checkoutDetailsSchema } from "@/lib/checkout/details";
 import { priceCart } from "@/lib/checkout/pricing";
 import { prepareCheckout, startPayment } from "@/lib/checkout/start-payment";
-import { GIFT_MESSAGE_MAX, type GiftChoice, giftBlockedReason, giftChoiceFromForm } from "@/lib/gifts/rules";
+import { giftBlockedReason } from "@/lib/gifts/blocked";
+import { GIFT_MESSAGE_MAX, type GiftChoice, giftChoiceFromForm } from "@/lib/gifts/rules";
 import { getGiftSettings, saveGiftSettings, saveGiftSettingsSpec } from "@/lib/gifts/settings";
 import { getMarket } from "@/lib/markets";
 import { handleStripeEvent } from "@/lib/payments/webhook";
@@ -77,10 +78,8 @@ describe("the gift message", () => {
     }
   });
 
-  it("isn't offered with age-restricted items or medicines", () => {
+  it("is offered for ordinary lines (what a module keeps from gifts: test/modules)", () => {
     expect(giftBlockedReason([{ restricted: null, medicine: null }])).toBeNull();
-    expect(giftBlockedReason([{ restricted: "alcohol" }])).toMatch(/Age-restricted/);
-    expect(giftBlockedReason([{ medicine: { category: "gsl" } }])).toMatch(/Medicines/);
   });
 });
 

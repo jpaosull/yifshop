@@ -1,5 +1,5 @@
-// Right to erasure for what an order holds about the buyer's body: the date of birth (age-restricted items)
-// and health answers (medicines). Used when an account is deleted (by the customer or staff) and when staff
+// Right to erasure for what modules keep on an order about the buyer (src/modules: the date of birth for
+// age-restricted items, health answers for medicines; ShopModule.personalData). Used when an account is deleted (by the customer or staff) and when staff
 // erase a guest's data by email.
 //
 // An order a check is still deciding (an age check, a pharmacist's review: whatever its status, awaiting
@@ -9,8 +9,7 @@
 // account: deleting the customer row nulls orders.customer_id, so it couldn't be found that way afterwards.
 import { and, eq, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
 import { carts, orders, payments, type StoreExecutor } from "@/db";
-import { eraseHealthAnswers } from "@/lib/medicines/erase";
-import { eraseBirthDates } from "@/lib/restricted/erase";
+import { eraseModuleData, type ModuleErasureCounts } from "@/lib/modules/personal-data";
 
 /** Whose orders: an account's, a guest's (orders with no account, by email), or one order. */
 export type ErasureScope = { customerId: string } | { guestEmail: string } | { orderId: string };
@@ -49,7 +48,8 @@ function targets(tx: StoreExecutor, scope: ErasureScope): ErasureTargets {
   return { orders: erasable, payments: unpaid ? or(own, unpaid)! : own };
 }
 
-export type ErasureCounts = { birthDates: number; healthAnswers: number; deferred: number };
+/** What each module erased (by its own keys), and how many orders wait for their checks first. */
+export type ErasureCounts = ModuleErasureCounts & { deferred: number };
 
 /** Erase what can be erased now and flag the orders still under review. The caller holds the transaction. */
 export async function eraseOrderPersonalData(
@@ -63,13 +63,12 @@ export async function eraseOrderPersonalData(
     .where(and(scopeWhere(scope), underReview))
     .returning({ id: orders.id });
   const t = targets(tx, scope);
-  const birthDates = await eraseBirthDates(tx, t);
-  const healthAnswers = await eraseHealthAnswers(tx, t);
+  const erased = await eraseModuleData(tx, t);
   await tx
     .update(orders)
     .set({ erasureRequestedAt: null })
     .where(and(scopeWhere(scope), isNotNull(orders.erasureRequestedAt), sql`NOT ${underReview}`));
-  return { birthDates, healthAnswers, deferred: deferred.length };
+  return { ...erased, deferred: deferred.length };
 }
 
 /**

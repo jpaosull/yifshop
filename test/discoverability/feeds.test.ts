@@ -3,7 +3,6 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { products, productVariants } from "@/db";
-import { DISCOVERABILITY_DEFAULTS } from "@/lib/discoverability/config";
 import { loadCatalogueFeed, loadGoogleFeed } from "@/lib/discoverability/feeds";
 import {
   expectedDate,
@@ -97,12 +96,10 @@ describe("Google feed", () => {
 
   it("says when an item has no barcode, and leaves out what Google can't take", async () => {
     const plain = await richProduct(db, { photos: [] });
-    const alcohol = await richProduct(db, { restricted: "alcohol" });
-    const medicine = await richProduct(db, { medicine: "general_sale" });
     const soon = await richProduct(db, { availability: "coming_soon" });
     const noGtin = await richProduct(db);
     await db.update(productVariants).set({ barcode: null }).where(eq(productVariants.id, noGtin.variantId));
-    const slugs = [plain.slug, alcohol.slug, medicine.slug, soon.slug, noGtin.slug];
+    const slugs = [plain.slug, soon.slug, noGtin.slug];
     const feed = await loadGoogleFeed(db, MARKETS.ie, BASE, { scope: { slugs } });
     expect(feed.items.map((i) => i.id)).toEqual([noGtin.sku]);
     expect(feed.items[0]!.identifierExists).toBe(false);
@@ -111,17 +108,7 @@ describe("Google feed", () => {
     );
     const reason = (slug: string) => feed.excluded.find((e) => e.slug === slug)?.reason;
     expect(reason(plain.slug)).toMatch(/no photo/);
-    expect(reason(alcohol.slug)).toMatch(/age-restricted/);
-    expect(reason(medicine.slug)).toMatch(/medicine/);
     expect(reason(soon.slug)).toBe("coming soon");
-
-    // Allowed by the owner: still left out where the market doesn't sell it.
-    const allowed = await loadGoogleFeed(db, MARKETS.ie, BASE, {
-      scope: { slugs: [alcohol.slug] },
-      settings: { ...DISCOVERABILITY_DEFAULTS, googleFeed: { restricted: true, medicines: true } },
-    });
-    expect(allowed.items).toEqual([]);
-    expect(allowed.excluded[0]?.reason).toBe("not sold in this market");
   });
 
   it("never lists drafts or switched-off variants", async () => {
@@ -156,7 +143,6 @@ describe("products.json", () => {
       url: `${BASE}/ie/p/${t.slug}`,
       price: { amount: "39.00", currency: "EUR", minor: 3900, text: "€39" },
       returns: { returnable: true, note: null },
-      ageRestricted: false,
     });
     expect(p.food?.contains).toEqual(["Milk"]);
     expect(p.faqs).toHaveLength(1);

@@ -25,8 +25,8 @@ import { collectionPointDetails } from "@/lib/collection/points";
 import { orderConfirmationEmail, orderLink } from "@/lib/email/order-confirmation";
 import { sendOrderEmail } from "@/lib/email/send";
 import type { GiftChoice } from "@/lib/gifts/rules";
+import type { CheckoutArgsExtensions } from "@/lib/modules/extensions";
 import { type NewsletterConfirmation, sendNewsletterConfirmation } from "@/lib/newsletter";
-import type { AgeAnswer } from "@/lib/restricted/checkout";
 import { shop } from "@/shop.config";
 import { issueGuestAccessToken } from "./access";
 import { insertOrderFromSnapshot } from "./create-from-payment";
@@ -49,12 +49,9 @@ export async function placeOfflineOrder(
   args: {
     cart: CartRow;
     details: CheckoutDetails;
-    age?: AgeAnswer | null;
-    /** Medicines' health-question fields (src/lib/medicines/questions.ts healthFieldsFromForm). */
-    health?: Record<string, string> | null;
     fulfilment?: FulfilmentChoice | null;
     gift?: GiftChoice | null;
-  },
+  } & CheckoutArgsExtensions,
 ): Promise<OfflineOrderResult> {
   const now = deps.now ?? new Date();
   const prepared = await prepareCheckout({ db: deps.db, now }, args);

@@ -3,8 +3,8 @@
 // then goes on to the hold or straight to processing like any other paid order. A failed check cancels the
 // order, puts its stock back and refunds it through the shop's own refund path (sendRefund).
 //
-// The checks live on the order (orders.checks, a list), one entry per kind. "age" is the only kind today;
-// another (a pharmacist's review, say) is a new kind with its own way of deciding, and needs no new status:
+// The checks live on the order (orders.checks, a list), one entry per kind. Modules bring the kinds (an age
+// check, a pharmacist's review: src/modules), each with its own way of deciding; none needs a new status:
 // the order waits while any check is pending and is cancelled when any fails.
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
@@ -12,81 +12,37 @@ import { z } from "zod";
 import { exceptions, type OrderCheck, orders, payments, refunds, type StoreDb, type StoreTx } from "@/db";
 import { UserError, zText, zUuid } from "@/lib/admin-data/form";
 import { type RefundIntent, refundIdempotencyKey, sendRefund } from "@/lib/admin-data/orders";
-import { getAgeVerificationProvider } from "@/lib/age-verification/registry";
 import { type AuditActor, writeAudit } from "@/lib/audit";
 import type { MutationOutcome, MutationSpec } from "@/lib/auth/admin/mutations";
 import type { AdminIdentity } from "@/lib/auth/admin/service";
 import { HOLD_MINUTES } from "@/lib/checkout/config";
-import type { CheckoutSnapshot } from "@/lib/checkout/start-payment";
+import type { ModuleDeps } from "@/lib/modules/extensions";
+import { shopModules } from "@/lib/modules/registry";
 import type { PaymentGateway } from "@/lib/payments/gateway";
-import type { RestrictedPaymentProvider } from "@/lib/payments/restricted/types";
 import { returnToStock } from "./create-from-payment";
 import { eraseIfRequested } from "./erasure";
 import { moveOrder, type OrderStatus } from "./status";
 
 export type OrderCheckKind = OrderCheck["kind"];
 
-/** What staff read for each kind and outcome. */
-export const CHECK_LABELS: Record<OrderCheckKind, string> = {
-  age: "Age check",
-  pharmacist_review: "Pharmacist review",
-};
+/** What staff read for a check kind (each module names its own). */
+export function checkLabel(kind: OrderCheckKind): string {
+  for (const m of shopModules()) {
+    const label = m.orders?.checkLabels?.[kind];
+    if (label) return label;
+  }
+  const words = kind.replaceAll("_", " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
 export const CHECK_STATUS_LABELS: Record<OrderCheck["status"], string> = {
   pending: "Waiting",
   passed: "Passed",
   failed: "Failed",
 };
 
-/**
- * The checks a new order starts with. Age-restricted items: pending with the age-verification provider when
- * one is configured; otherwise passed on the customer's declaration (recorded, so staff can see what the
- * order went ahead on).
- */
-export function initialChecks(snap: Pick<CheckoutSnapshot, "age" | "medicine">, now: Date): OrderCheck[] {
-  // Medicines (src/lib/medicines): a pharmacist decides from the Pharmacy queue when anything asked for it.
-  const review = snap.medicine?.review ?? [];
-  const pharmacist: OrderCheck[] =
-    review.length > 0
-      ? [
-          {
-            kind: "pharmacist_review",
-            status: "pending",
-            provider: "pharmacist",
-            reference: null,
-            startedAt: null,
-            decidedAt: null,
-            decidedBy: null,
-            note: null,
-            reasons: review.slice(0, 20).map((r) => r.slice(0, 300)),
-          },
-        ]
-      : [];
-  if (!snap.age) return pharmacist;
-  const provider = getAgeVerificationProvider();
-  return [
-    ...pharmacist,
-    provider
-      ? {
-          kind: "age",
-          status: "pending",
-          provider: provider.name,
-          reference: null,
-          startedAt: null,
-          decidedAt: null,
-          decidedBy: null,
-          note: null,
-        }
-      : {
-          kind: "age",
-          status: "passed",
-          provider: "declaration",
-          reference: null,
-          startedAt: null,
-          decidedAt: now.toISOString(),
-          decidedBy: "declaration",
-          note: `Date of birth and declaration given at checkout (${snap.age.minimumAge}+)`,
-        },
-  ];
+/** Check kinds staff may decide by hand from the order page (each module says which of its own). */
+export function staffDecidableKinds(): string[] {
+  return shopModules().flatMap((m) => [...(m.orders?.staffDecides ?? [])]);
 }
 
 export const hasPendingCheck = (checks: readonly OrderCheck[]) => checks.some((c) => c.status === "pending");
@@ -106,7 +62,7 @@ export async function holdForChecks(tx: StoreTx, orderId: string, actor: AuditAc
     "paid",
     "awaiting_checks",
     actor,
-    `Waiting for: ${pending.map((c) => CHECK_LABELS[c.kind]).join(", ")}`,
+    `Waiting for: ${pending.map((c) => checkLabel(c.kind)).join(", ")}`,
   );
   return true;
 }
@@ -203,9 +159,9 @@ async function decide(tx: StoreTx, d: CheckDecision & { audit?: boolean }): Prom
 
   // Failed: nothing will be sent. Cancel, put the stock back and refund what was paid.
   if (o.status !== "awaiting_checks") return { status: "unchanged", refunds: [] };
-  await moveOrder(tx, d.orderId, "awaiting_checks", "cancelled", d.actor, `${CHECK_LABELS[d.kind]} failed`);
+  await moveOrder(tx, d.orderId, "awaiting_checks", "cancelled", d.actor, `${checkLabel(d.kind)} failed`);
   await returnToStock(tx, d.orderId, d.actor);
-  const intents = await recordFullRefunds(tx, d.orderId, `${CHECK_LABELS[d.kind]} failed`);
+  const intents = await recordFullRefunds(tx, d.orderId, `${checkLabel(d.kind)} failed`);
   return { status: "cancelled", refunds: intents };
 }
 
@@ -229,7 +185,7 @@ export async function reevaluateChecks(
   if (o.status !== "awaiting_checks") return { status: "unchanged", refunds: [] };
   const failed = (o.checks ?? []).find((c) => c.status === "failed");
   if (failed) {
-    const why = `${CHECK_LABELS[failed.kind]} failed`;
+    const why = `${checkLabel(failed.kind)} failed`;
     await moveOrder(tx, orderId, "awaiting_checks", "cancelled", actor, why);
     await returnToStock(tx, orderId, actor);
     return { status: "cancelled", refunds: await recordFullRefunds(tx, orderId, why) };
@@ -298,8 +254,7 @@ export async function settleCheckDecision(
   deps: {
     db: StoreDb;
     gateway: PaymentGateway | null;
-    restricted?: RestrictedPaymentProvider | null;
-  },
+  } & ModuleDeps,
   decided: CheckDecided,
 ): Promise<void> {
   if (decided.status === "not_found") return;
@@ -334,7 +289,8 @@ export const decideCheckSpec = {
   permission: "orders:update",
   input: z.object({
     orderId: zUuid,
-    kind: z.enum(["age"]),
+    /** A kind its module lets staff decide (staffDecidableKinds). */
+    kind: z.string().trim().max(40),
     outcome: z.enum(["passed", "failed"]),
     /** Why: what was seen (an ID at the door, a provider's answer by email). */
     note: zText(500),
@@ -355,6 +311,7 @@ export async function decideCheckMutation({
   admin: AdminIdentity;
   input: z.output<typeof decideCheckSpec.input>;
 }): Promise<MutationOutcome<CheckDecided>> {
+  if (!staffDecidableKinds().includes(input.kind)) throw new UserError("That check can't be decided here");
   const r = await decideCheckIn(tx, {
     orderId: input.orderId,
     kind: input.kind,

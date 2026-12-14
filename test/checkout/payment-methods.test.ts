@@ -325,7 +325,7 @@ describe("express checkout on the server", () => {
     expect(oddPhone.ok).toBe(true);
   });
 
-  it("is never offered for subscriptions, age-restricted items or medicines", async () => {
+  it("is never offered for subscriptions (nor what a module keeps off it: test/modules)", async () => {
     const cart = await cartWithItem();
     const priced = await priceCart(db, cart);
     if (!priced.ok) throw new Error("not priced");
@@ -334,7 +334,6 @@ describe("express checkout on the server", () => {
     const line = q.lines[0]!;
     const sub = { unit: "month" as const, count: 1, discountBp: 0, renewalUnitPriceMinor: null };
     expect(expressBlockedReason({ ...q, lines: [{ ...line, subscription: sub }] })).toMatch(/Subscriptions/);
-    expect(expressBlockedReason({ ...q, lines: [{ ...line, restricted: "alcohol" }] })).toMatch(/Age/);
     expect(expressLineItems(q).at(-1)).toMatchObject({ name: "Delivery" });
   });
 });

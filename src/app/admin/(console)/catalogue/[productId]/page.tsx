@@ -1,5 +1,6 @@
 import { inArray } from "drizzle-orm";
 import { notFound } from "next/navigation";
+import { ModuleAdminProductPanels } from "@/components/modules/slots";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -19,10 +20,7 @@ import {
 import { MARKET_CURRENCY, PRICE_MARKETS, saleIsOn } from "@/lib/catalog/pricing";
 import { productWaitlistCounts } from "@/lib/checkout/waitlist";
 import { getDb } from "@/lib/db";
-import { DEFAULT_MARKET, MARKET_CODES, MARKETS } from "@/lib/markets";
-import { listIngredients, productMedicineAdmin } from "@/lib/medicines/admin";
-import { medicineSoldIn } from "@/lib/medicines/rules";
-import { restrictedSaleCheck } from "@/lib/restricted/rules";
+import { DEFAULT_MARKET } from "@/lib/markets";
 import { env } from "@/lib/security/env";
 import { getSubscriptionSettings } from "@/lib/subscriptions/settings";
 import { ActionForm } from "../../_components/action-form";
@@ -38,10 +36,8 @@ import {
   FoodSection,
   ReturnsSection,
 } from "./knowledge-section";
-import { MedicineSection } from "./medicine-section";
 import { OptionsEditor } from "./options-editor";
 import { PhotosEditor } from "./photos-editor";
-import { RestrictionSection } from "./restriction-section";
 import { SaleSection } from "./sale-section";
 import { ProductLimitsSection } from "./selling-section";
 import { SubscriptionSection } from "./subscription-section";
@@ -219,39 +215,8 @@ export default async function ProductPage({ params }: PageProps<"/admin/catalogu
       canWrite={canWrite}
     />
   );
-  const restrictionCard = (
-    <RestrictionSection
-      productId={product.id}
-      restricted={product.restricted}
-      minAge={product.minAge}
-      variants={variants.map((v) => ({ id: v.id, sku: v.sku, volumeMl: v.volumeMl, abvBp: v.abvBp }))}
-      sellsIn={MARKET_CODES.map((code) => MARKETS[code]).flatMap((m) => {
-        const c = restrictedSaleCheck(m, product);
-        return c.ok ? [`${m.name} (${c.minimumAge ?? "any age"})`] : [];
-      })}
-      canWrite={canWrite}
-    />
-  );
-  // Medicine details (docs/medicines.md): wide (the questions builder), so in the main column.
-  const [medicine, ingredientList] = await Promise.all([
-    productMedicineAdmin(getDb(), product.id),
-    listIngredients(getDb()),
-  ]);
-  const medicineCard = medicine ? (
-    <MedicineSection
-      productId={product.id}
-      medicine={medicine}
-      ingredientChoices={ingredientList.map((i) => ({ id: i.id, name: i.name }))}
-      sellsIn={
-        medicine.category
-          ? MARKET_CODES.filter((code) => medicineSoldIn(code, medicine.category!)).map(
-              (code) => MARKETS[code].name,
-            )
-          : []
-      }
-      canWrite={can(admin.role, "medicines:manage")}
-    />
-  ) : null;
+  // The modules' cards: age restriction (side column), medicine details (main column, it is wide).
+  const moduleProps = { product, variants, role: admin.role, canWrite };
   const aside = (
     <div className="flex flex-col gap-4">
       {waitlistCard}
@@ -280,7 +245,7 @@ export default async function ProductPage({ params }: PageProps<"/admin/catalogu
         hasFields={product.fields.length > 0}
         canWrite={canWrite}
       />
-      {restrictionCard}
+      <ModuleAdminProductPanels placement="aside" {...moduleProps} />
     </div>
   );
   const suggestedAttributes = await getCategoryTemplate(getDb(), product.category);
@@ -494,7 +459,7 @@ export default async function ProductPage({ params }: PageProps<"/admin/catalogu
       <PageColumns aside={aside}>
         {optionsCard}
         {variantsCard}
-        {medicineCard}
+        <ModuleAdminProductPanels placement="main" {...moduleProps} />
         <AttributesSection
           productId={product.id}
           attributes={product.attributes}

@@ -33,6 +33,7 @@ import {
   setHeldBackSpec,
 } from "@/lib/inventory/admin";
 import { SHOP_MARKET_KEYS } from "@/lib/markets";
+import { shopModules } from "@/lib/modules/registry";
 import {
   setProductLimitsAction,
   setProductLimitsSpec,
@@ -85,7 +86,8 @@ const upsertProduct = defineTool({
   }),
   readOnly: false,
   run: async ({ db, principal }, input) => {
-    // Stock and medicine details need their own scopes (the role is checked step by step in importProduct).
+    // Stock, and a module's keys (a medicine), need their own scopes (the role is checked step by step in
+    // importProduct).
     const variants = Array.isArray(input.product.variants) ? input.product.variants : [];
     const setsStock = variants.some(
       (v) => typeof v === "object" && v !== null && ("stock" in v || "heldBack" in v),
@@ -95,10 +97,14 @@ const upsertProduct = defineTool({
         'Setting stock or held-back units needs a token with the "inventory:write" scope. Leave out "stock" and "heldBack" to keep the figures.',
       );
     }
-    if ("medicine" in input.product && !principal.token.scopes.includes("medicines:write")) {
-      throw new UserError(
-        'Changing a medicine needs a token with the "medicines:write" scope. Leave out "medicine" to keep it.',
-      );
+    for (const m of shopModules()) {
+      for (const [key, scope] of Object.entries(m.productFile?.scopes ?? {})) {
+        if (key in input.product && !(principal.token.scopes as string[]).includes(scope)) {
+          throw new UserError(
+            `Changing "${key}" needs a token with the "${scope}" scope. Leave out "${key}" to keep it.`,
+          );
+        }
+      }
     }
     try {
       const report = await importProduct(db, input.product, {

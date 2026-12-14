@@ -9,7 +9,6 @@ export * from "./tables/fulfilment";
 export * from "./tables/gifts";
 export * from "./tables/inventory";
 export * from "./tables/media";
-export * from "./tables/medicines";
 export * from "./tables/newsletter";
 export * from "./tables/ops";
 export * from "./tables/orders";

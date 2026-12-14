@@ -15,6 +15,8 @@ import { UserError, zList, zOptInt, zText, zUuid } from "@/lib/admin-data/form";
 import { ForbiddenError, type MutationOutcome, type MutationSpec } from "@/lib/auth/admin/mutations";
 import { can } from "@/lib/auth/admin/roles";
 import type { AdminIdentity, RequestMeta } from "@/lib/auth/admin/service";
+import type { ModuleApiScopeKeys } from "@/lib/modules/extensions";
+import { shopModules } from "@/lib/modules/registry";
 import { randomToken, sha256Hex } from "@/lib/security/tokens";
 
 /** Every token starts with this, so it is easy to recognise (and for secret scanners to find). */
@@ -24,19 +26,18 @@ export const MAX_TOKEN_DAYS = 365;
 /** Live (not revoked, not expired) tokens one admin may hold at once. */
 export const MAX_LIVE_TOKENS_PER_ADMIN = 20;
 
-export const API_TOKEN_SCOPES = [
+const CORE_SCOPES = [
   "read",
   "catalogue:write",
   "inventory:write",
   "discounts:write",
   "orders:write",
-  "medicines:write",
 ] as const;
-export type ApiTokenScope = (typeof API_TOKEN_SCOPES)[number];
-export const WRITE_SCOPES = API_TOKEN_SCOPES.filter((s) => s !== "read") as Exclude<ApiTokenScope, "read">[];
+/** Core's scopes, and each installed module's own (`"medicines:write"` with the pharmacy module). */
+export type ApiTokenScope = (typeof CORE_SCOPES)[number] | keyof ModuleApiScopeKeys;
 
-/** What each scope lets a token do, for the admin screen and docs/mcp.md. */
-export const SCOPE_INFO: Record<ApiTokenScope, { label: string; description: string }> = {
+/** What each of core's scopes lets a token do, for the admin screen and docs/mcp.md. */
+const CORE_SCOPE_INFO: Record<(typeof CORE_SCOPES)[number], { label: string; description: string }> = {
   read: {
     label: "Read",
     description: "Orders, sales, products, stock, customers (minimal), subscriptions, exceptions, discounts.",
@@ -54,12 +55,22 @@ export const SCOPE_INFO: Record<ApiTokenScope, { label: string; description: str
     label: "Fulfilment and notes",
     description: "Mark an order shipped (with tracking) or delivered, and add internal order notes.",
   },
-  "medicines:write": {
-    label: "Medicines",
-    description:
-      "Make a product a medicine or change its medicine details, in a product file (upsert_product).",
-  },
 };
+
+/** Every scope with what it lets a token do: core's, then the installed modules'. */
+export function scopeInfo(): Record<ApiTokenScope, { label: string; description: string }> {
+  return Object.assign({}, CORE_SCOPE_INFO, ...shopModules().map((m) => m.admin?.apiScopes ?? {}));
+}
+
+/** Every scope a token can have, "read" first. */
+export function apiTokenScopes(): ApiTokenScope[] {
+  return Object.keys(scopeInfo()) as ApiTokenScope[];
+}
+
+/** The scopes that let a token change something. */
+export function writeScopes(): Exclude<ApiTokenScope, "read">[] {
+  return apiTokenScopes().filter((s): s is Exclude<ApiTokenScope, "read"> => s !== "read");
+}
 
 /** A token as the MCP server sees it once verified. */
 export type ApiTokenPrincipal = {
@@ -91,7 +102,7 @@ export function bearerToken(header: string | null | undefined): string | null {
 }
 
 const normaliseScopes = (scopes: readonly string[]): ApiTokenScope[] =>
-  API_TOKEN_SCOPES.filter((s) => scopes.includes(s));
+  apiTokenScopes().filter((s) => scopes.includes(s));
 
 // ---------- Create and revoke (admin screen, MutationSpecs) ----------
 
@@ -107,7 +118,11 @@ export const createApiTokenSpec = {
       expiresInDays: zOptInt(1, MAX_TOKEN_DAYS),
       /** "read": read-only whatever is ticked. "write": read plus the scopes ticked. Empty: write when any is ticked. */
       access: z.enum(["read", "write"]).optional(),
-      scopes: zList.pipe(z.array(z.enum(WRITE_SCOPES))),
+      scopes: zList.pipe(
+        z
+          .array(z.string())
+          .refine((l) => l.every((s) => (writeScopes() as string[]).includes(s)), "Unknown scope"),
+      ),
     })
     .superRefine((v, ctx) => {
       if (v.access === "write" && v.scopes.length === 0) {

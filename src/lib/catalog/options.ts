@@ -13,7 +13,7 @@ import {
 } from "@/db";
 import { UserError } from "@/lib/admin-data/form";
 import { shop } from "@/shop.config";
-import { DEFAULT_OPTION_NAME, type OptionPair, variantTitle } from "./variant-label";
+import { type OptionPair, variantTitle } from "./variant-label";
 
 /** Most options a product can have. The database enforces it too (drizzle/0011). */
 export const MAX_OPTIONS = 3;

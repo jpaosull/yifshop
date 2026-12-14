@@ -11,6 +11,8 @@ import type { CheckoutSnapshot } from "@/lib/checkout/start-payment";
 import { ukVatNumber } from "@/lib/checkout/uk";
 import { orderConfirmationEmail, orderLink } from "@/lib/email/order-confirmation";
 import { sendOrderEmail } from "@/lib/email/send";
+import { productExcluded } from "@/lib/modules/exclusions";
+import { moduleProductColumns } from "@/lib/modules/registry";
 import { issueGuestAccessToken } from "@/lib/orders/access";
 import { insertOrderFromSnapshot, startFulfilment } from "@/lib/orders/create-from-payment";
 import { raiseNexusAlerts } from "@/lib/tax/us-nexus";
@@ -29,7 +31,7 @@ const ACTOR = { type: "webhook", id: "stripe" } as const;
 
 export type RenewalOutcome =
   | { outcome: "created"; orderId: string; number: string }
-  /** The product has become a medicine: no order, the subscription is stopped and staff refund by hand. */
+  /** A module refuses the product now (it became a medicine): no order, stopped, staff refund by hand. */
   | { outcome: "refused" }
   | { outcome: "exists"; orderId: string }
   | { outcome: "not_found" };
@@ -65,22 +67,23 @@ export async function createRenewalOrder(
       .where(eq(subscriptionOrders.stripeInvoiceId, inv.id));
     if (dup) return { outcome: "exists", orderId: dup.orderId } as const;
 
-    // Medicines are never sent on a subscription (they skip the pharmacy's checks and limits). The admin
-    // refuses making a subscribed product a medicine; this catches one that became one anyway.
+    // A module may refuse a renewal (a medicine is never sent on a subscription: it would skip the pharmacy's
+    // checks and limits). The admin refuses making a subscribed product one; this catches one anyway.
     const [prod] = await tx
-      .select({ medicine: products.medicine, title: products.title })
+      .select({ id: products.id, title: products.title, ...moduleProductColumns() })
       .from(products)
       .where(eq(products.id, s.productId));
-    if (prod?.medicine) {
+    const refused = prod ? productExcluded(prod, "subscription_renewal") : null;
+    if (prod && refused) {
       await tx
         .update(subscriptions)
         .set({ status: "canceled", canceledAt: now, nextRenewalAt: null, updatedAt: now })
         .where(eq(subscriptions.id, s.id));
       await raiseSubscriptionException(tx, {
         orderId: null,
-        kind: "renewal_refused_medicine",
-        dedupeKey: `renewal_refused_medicine:${inv.id}`,
-        message: `A renewal of ${s.quantity} × ${prod.title} was paid in Stripe (invoice ${inv.id}), but the product is now a medicine, which can't be sent on a subscription. No order was made and the subscription was cancelled in the shop: refund the invoice and cancel the subscription in the Stripe dashboard.`,
+        kind: refused.code,
+        dedupeKey: `${refused.code}:${inv.id}`,
+        message: `A renewal of ${s.quantity} × ${prod.title} was paid in Stripe (invoice ${inv.id}), but ${refused.message ?? "the product can't be sent on a subscription now"}. No order was made and the subscription was cancelled in the shop: refund the invoice and cancel the subscription in the Stripe dashboard.`,
         details: { subscriptionId: s.id, invoiceId: inv.id, stripeSubscriptionId: s.stripeSubscriptionId },
       });
       return { outcome: "refused" } as const;

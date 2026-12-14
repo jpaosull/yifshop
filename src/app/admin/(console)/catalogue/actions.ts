@@ -35,12 +35,6 @@ import {
 } from "@/lib/catalog/knowledge-admin";
 import { notifyProductWaitlist } from "@/lib/checkout/waitlist";
 import { getDb } from "@/lib/db";
-import {
-  setProductRestriction,
-  setProductRestrictionSpec,
-  setVariantAlcohol,
-  setVariantAlcoholSpec,
-} from "@/lib/restricted/admin";
 // Catalogue server actions. Each one re-checks the session and role, validates with zod and writes its audit
 // row in the same transaction (see lib/admin-data/action.ts). Pages are not the security boundary.
 import {
@@ -91,7 +85,6 @@ const endSaleRun = adminAction(endProductSaleSpec, endProductSale, async ({ coun
   count === 1 ? "Sale ended on 1 variant." : `Sale ended on ${count} variants.`,
 );
 
-const setRestrictionRun = adminAction(setProductRestrictionSpec, setProductRestriction);
 const setVariantSellingRun = adminAction(setVariantSellingSpec, setVariantSellingFn, async () => "Saved.");
 const setProductLimitsRun = adminAction(setProductLimitsSpec, setProductLimitsFn, async () => "Saved.");
 
@@ -111,14 +104,7 @@ export async function setProductSchedulingAction(prev: S, form: FormData): Promi
 export async function setProductLimitsAction(prev: S, form: FormData): Promise<S> {
   return setProductLimitsRun(prev, form);
 }
-const setAlcoholRun = adminAction(setVariantAlcoholSpec, setVariantAlcohol);
 
-export async function setProductRestrictionAction(prev: S, form: FormData): Promise<S> {
-  return setRestrictionRun(prev, form);
-}
-export async function setVariantAlcoholAction(prev: S, form: FormData): Promise<S> {
-  return setAlcoholRun(prev, form);
-}
 export async function createProductAction(prev: S, form: FormData): Promise<S> {
   return createProductRun(prev, form);
 }

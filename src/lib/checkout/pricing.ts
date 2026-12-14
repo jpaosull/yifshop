@@ -8,13 +8,14 @@ import { type CartRow, listLines } from "@/lib/cart/cart";
 import { personalisationStillValid } from "@/lib/cart/personalisation";
 import { getEffectivePrices, lineTitle } from "@/lib/catalog";
 import { type CollectionPoint, freeAt, getCollectionPoint } from "@/lib/collection/points";
-import { giftBlockedReason } from "@/lib/gifts/rules";
+import { giftBlockedReason } from "@/lib/gifts/blocked";
 import { getGiftSettings } from "@/lib/gifts/settings";
 import { type MarketKey, marketForKey } from "@/lib/markets";
-import { evaluateMedicines, loadMedicines } from "@/lib/medicines/data";
-import { medicineSaleCheck } from "@/lib/medicines/rules";
+import { productExcluded } from "@/lib/modules/exclusions";
+import type { PricedCartExtensions } from "@/lib/modules/extensions";
+import { moduleMessage, shopModules } from "@/lib/modules/registry";
+import type { ModuleLineProblem, PricingSession } from "@/lib/modules/types";
 import { isCurrency } from "@/lib/money";
-import { alcoholDetailsMissing, alcoholMinimumPriceMinor, restrictedSaleCheck } from "@/lib/restricted/rules";
 import { evaluatePurchaseLimits, sellLimits } from "@/lib/selling/data";
 import { backorderedUnits, onlyLeftMessage } from "@/lib/selling/rules";
 import { offers, subscribePriceMinor } from "@/lib/subscriptions/plan";
@@ -25,47 +26,41 @@ import { buildQuote, type PricedLineInput, type Quote, type ShippingOption } fro
 
 export type LineProblem = {
   lineId: string;
-  reason:
-    | "unavailable"
-    | "not_on_sale_yet"
-    | "not_sold_here"
-    | "out_of_stock"
-    | "personalisation_invalid"
-    | "subscription_unavailable"
-    | "restricted_here"
-    | "restricted_subscription"
-    | "below_minimum_price"
-    | "medicine_here"
-    | "medicine_subscription"
-    | "medicine_rules"
-    | "sold_out"
-    | "purchase_limit"
-    | "not_at_point"
-    | "not_for_collection";
-  /** A message for this line in particular (the medicine rules name the ingredient or limit). */
+  /** Core's reasons, or a module's own (which always comes with its message). */
+  reason: CoreLineProblemReason | (string & {});
+  /** A message for this line in particular (a module's rules name the ingredient or limit). */
   message?: string;
 };
 
+type CoreLineProblemReason =
+  | "unavailable"
+  | "not_on_sale_yet"
+  | "not_sold_here"
+  | "out_of_stock"
+  | "personalisation_invalid"
+  | "subscription_unavailable"
+  | "sold_out"
+  | "purchase_limit"
+  | "not_at_point"
+  | "not_for_collection";
+
 /** What to tell the customer about a line problem. */
 export function lineProblemMessage(p: LineProblem): string {
-  return p.message ?? LINE_PROBLEM_MESSAGES[p.reason];
+  return (
+    p.message ??
+    LINE_PROBLEM_MESSAGES[p.reason as CoreLineProblemReason] ??
+    moduleMessage("lineProblem", p.reason) ??
+    "This can't be ordered. Please remove it"
+  );
 }
 
-export const LINE_PROBLEM_MESSAGES: Record<LineProblem["reason"], string> = {
+export const LINE_PROBLEM_MESSAGES: Record<CoreLineProblemReason, string> = {
   unavailable: "No longer available. Please remove it",
   not_on_sale_yet: "Not on sale yet. Please remove it",
   not_sold_here: "Not sold in this country. Please remove it",
   out_of_stock: "We don't have that many in stock. Please lower the quantity or remove it",
   personalisation_invalid: "The details need changing. Please remove it and add it again",
   subscription_unavailable: "This subscription is no longer offered. Please remove it and choose again",
-  restricted_here: "We can't sell this in this country. Please remove it",
-  restricted_subscription:
-    "Age-restricted items can't be bought with a subscription. Please remove one of them",
-  below_minimum_price: "This can't be sold at this price here. Please remove it",
-  medicine_here: "We can't sell this medicine in this country. Please remove it",
-  medicine_subscription:
-    "Medicines can't be bought with a subscription. Please remove the subscription or order them separately",
-  medicine_rules: "This medicine can't be ordered like this. Please remove it",
   sold_out: "Sold out. Please remove it",
   purchase_limit: "You've reached the limit for this item. Please lower the quantity",
   not_at_point: "Not enough of this at the collection point. Choose delivery or another point",
@@ -96,16 +91,14 @@ export type PriceCartOptions = {
 export const COLLECTION_METHOD = "collection";
 
 export type PriceCartResult =
-  | {
+  | ({
       ok: true;
       quote: Quote;
       shippingOptions: ShippingOption[];
       discountError: DiscountRejection | "unknown" | null;
-      /** Why a pharmacist must review this order (src/lib/medicines). Empty for most orders. */
-      medicineReview: string[];
       /** The collection point the cart was priced for, or null for delivery. */
       collection: CollectionPoint | null;
-    }
+    } & PricedCartExtensions)
   | { ok: false; reason: "empty" }
   | { ok: false; reason: "collection_point" }
   | { ok: false; reason: "gift_wrap"; message: string }
@@ -185,14 +178,26 @@ export async function priceCart(
   const wantedByVariant = new Map<string, number>();
   for (const r of rows)
     wantedByVariant.set(r.variantId, (wantedByVariant.get(r.variantId) ?? 0) + r.quantity);
-  // Restricted goods are paid through another provider, and subscriptions renew on Stripe Billing: never both.
-  const mixesRestricted = rows.some((r) => r.restricted) && rows.some((r) => r.subscription);
-  // Medicines: never with a subscription (a pharmacist may turn the order down after it is paid).
-  const mixesMedicine = rows.some((r) => r.medicine) && rows.some((r) => r.subscription);
-  const medicines = await loadMedicines(
-    db,
-    rows.filter((r) => r.medicine).map((r) => r.productId),
-  );
+  // The modules' rules (src/modules), each with what it loaded for this cart.
+  const sessions = (
+    await Promise.all(
+      shopModules().map((m) =>
+        m.pricing?.(db, {
+          rows: rows.map((r) => ({ ...r, id: r.productId })),
+          market: marketInfo,
+          marketKey: market,
+          now,
+        }),
+      ),
+    )
+  ).filter((x): x is PricingSession => x !== undefined);
+  const firstProblem = (ask: (s: PricingSession) => ModuleLineProblem | null | undefined) => {
+    for (const s of sessions) {
+      const p = ask(s);
+      if (p) return p;
+    }
+    return null;
+  };
   // Limited runs: what is left of each (src/lib/selling).
   const runs = await sellLimits(
     db,
@@ -211,23 +216,11 @@ export async function priceCart(
       problems.push({ lineId: r.id, reason: "not_on_sale_yet" });
       continue;
     }
-    // Age-restricted: re-checked here on every pricing, whatever the cart page showed.
-    const sale = restrictedSaleCheck(marketInfo, r);
-    if (!sale.ok) {
-      problems.push({ lineId: r.id, reason: "restricted_here" });
-      continue;
-    }
-    if (r.restricted && mixesRestricted) {
-      problems.push({ lineId: r.id, reason: "restricted_subscription" });
-      continue;
-    }
-    // Medicines: re-checked here too, whatever the product page showed.
-    if (!medicineSaleCheck(marketInfo, r)) {
-      problems.push({ lineId: r.id, reason: "medicine_here" });
-      continue;
-    }
-    if (r.medicine && mixesMedicine) {
-      problems.push({ lineId: r.id, reason: "medicine_subscription" });
+    // The modules' rules: re-checked here on every pricing, whatever the cart page showed.
+    const row = { ...r, id: r.productId };
+    const before = firstProblem((s) => s.beforePrice?.(row));
+    if (before) {
+      problems.push({ ...before, lineId: r.id });
       continue;
     }
     const price = priceOf.get(r.variantId);
@@ -235,20 +228,14 @@ export async function priceCart(
       problems.push({ lineId: r.id, reason: "not_sold_here" });
       continue;
     }
-    // Minimum unit pricing (Ireland): without a volume and strength there is no floor to check against, so
-    // the variant isn't sold there. The admin refuses such prices, and this catches any that got through.
-    if (alcoholDetailsMissing(market, r)) {
-      problems.push({ lineId: r.id, reason: "restricted_here" });
+    const after = firstProblem((s) => s.afterPrice?.(row, price));
+    if (after) {
+      problems.push({ ...after, lineId: r.id });
       continue;
     }
-    const floor = alcoholMinimumPriceMinor(market, r);
-    if (floor !== null && price.amountMinor < floor) {
-      problems.push({ lineId: r.id, reason: "below_minimum_price" });
-      continue;
-    }
-    // Collection: not for age-restricted items, medicines or subscriptions (their checks and renewals
-    // assume a delivery address).
-    if (point && (r.restricted || r.medicine || r.subscription)) {
+    // Collection: not for subscriptions (renewals assume a delivery address), nor anything a module keeps
+    // from it (its checks need one too).
+    if (point && (r.subscription || productExcluded(row, "collection"))) {
       problems.push({ lineId: r.id, reason: "not_for_collection" });
       continue;
     }
@@ -297,8 +284,7 @@ export async function priceCart(
       variantTitle: r.variantTitle,
       variantOptions: r.variantOptions,
       productCategory: r.productCategory,
-      restricted: r.restricted,
-      minimumAge: sale.minimumAge,
+      ...Object.assign({}, ...sessions.map((s) => s.lineFields?.(row) ?? {})),
       quantity: r.quantity,
       // A subscriber's first delivery is the effective price (sale included) less the subscribe & save %;
       // renewals are the regular price less that % (a sale applies to the first delivery only).
@@ -322,7 +308,6 @@ export async function priceCart(
       backorderExpected: backordered > 0 ? r.backorderExpected : null,
       returnRule: r.returnRule,
       returnNote: r.returnRule === "custom" ? r.returnNote : null,
-      medicine: medicineOf(medicines.get(r.productId)),
     });
   }
   const who = buyerIdentity({
@@ -347,15 +332,9 @@ export async function priceCart(
       now,
     })),
   );
-  // Medicines: the same active ingredient twice, the shop's clash rules and the quantity limits (per order,
-  // and over time once the buyer is known: account, email or delivery address).
-  const med = await evaluateMedicines(db, {
-    lines: lines.map((l) => ({ lineId: l.id, productId: l.productId, title: l.title, quantity: l.quantity })),
-    who,
-    now,
-    medicines,
-  });
-  problems.push(...med.problems);
+  // The modules' rules over the whole cart (medicines: the same active ingredient twice, clash rules and
+  // quantity limits, per order and over time once the buyer is known).
+  for (const s of sessions) if (s.checkCart) problems.push(...(await s.checkCart(lines, who)));
   if (problems.length > 0) return { ok: false, reason: "lines", problems };
 
   const shippingOptions = await listShippingOptions(db, market, currency);
@@ -377,11 +356,11 @@ export async function priceCart(
     if (!shipping && opts.shippingMethod) return { ok: false, reason: "unknown_shipping_method" };
   }
 
-  // Gift wrap: only where the market offers it, for a cart whose every product can be wrapped, and never with
-  // age-restricted items or medicines (src/lib/gifts/rules.ts).
+  // Gift wrap: only where the market offers it, for a cart whose every product can be wrapped, and never
+  // with a line a module keeps from gifts (src/lib/gifts/rules.ts).
   let giftWrap: { amountMinor: number } | null = null;
   if (opts.giftWrap) {
-    const blocked = giftBlockedReason(rows);
+    const blocked = giftBlockedReason(lines, market);
     if (blocked) return { ok: false, reason: "gift_wrap", message: blocked };
     const settings = await getGiftSettings(db, market);
     if (!settings.enabled || settings.wrapMinor === null) {
@@ -432,21 +411,7 @@ export async function priceCart(
     quote,
     shippingOptions,
     discountError: discountError ?? discountRejected,
-    medicineReview: med.review,
     collection: point,
-  };
-}
-
-/** A medicine's details as a quote line keeps them, or null for anything else. */
-function medicineOf(
-  m: Awaited<ReturnType<typeof loadMedicines>> extends Map<string, infer V> ? V | undefined : never,
-) {
-  if (!m) return null;
-  return {
-    category: m.category,
-    unitsPerPack: m.unitsPerPack,
-    doseForm: m.doseForm,
-    ingredients: m.ingredients,
-    questions: m.questions,
+    ...(Object.assign({}, ...sessions.map((s) => s.result?.() ?? {})) as PricedCartExtensions),
   };
 }

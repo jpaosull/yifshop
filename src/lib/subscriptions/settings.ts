@@ -4,6 +4,8 @@ import { z } from "zod";
 import { productSubscriptionSettings, products, type StoreExecutor, type StoreTx } from "@/db";
 import { UserError } from "@/lib/admin-data/form";
 import type { MutationOutcome, MutationSpec } from "@/lib/auth/admin/mutations";
+import { productExcluded } from "@/lib/modules/exclusions";
+import { moduleProductColumns } from "@/lib/modules/registry";
 import { zCheckbox } from "@/lib/security/validation";
 import {
   intervalKey,
@@ -117,16 +119,16 @@ export async function saveSubscriptionSettings({
   input: z.output<typeof saveSubscriptionSettingsSpec.input>;
 }): Promise<MutationOutcome<void>> {
   const [p] = await tx
-    .select({ id: products.id, restricted: products.restricted, medicine: products.medicine })
+    .select({ id: products.id, ...moduleProductColumns() })
     .from(products)
     .where(eq(products.id, input.productId));
   if (!p) throw new UserError("Product not found");
-  // Renewals run on Stripe Billing, which doesn't take alcohol, tobacco or nicotine (src/lib/restricted).
-  if (input.enabled && p.restricted) {
-    throw new UserError("Age-restricted products can't be sold by subscription");
+  // A module may keep its products off subscriptions (age-restricted goods: renewals run on Stripe Billing,
+  // which doesn't take them; medicines: each order is checked on its own).
+  if (input.enabled) {
+    const refused = productExcluded(p, "subscription");
+    if (refused) throw new UserError(refused.message ?? "This product can't be sold by subscription");
   }
-  // Medicines are bought one order at a time: each order is checked (limits, a pharmacist) on its own.
-  if (input.enabled && p.medicine) throw new UserError("Medicines can't be sold by subscription");
   const before = await getSubscriptionSettings(tx, input.productId);
   const intervals = INTERVAL_CHOICES.filter((o) => input.interval.includes(intervalKey(o)));
   const after = settingsSchema.parse({

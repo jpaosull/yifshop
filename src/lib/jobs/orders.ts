@@ -3,25 +3,18 @@
 // moveOrder). The admin order screens do the same when staff open them; this makes it happen without anyone
 // looking, so a supplier hand-off added to that step runs on time.
 //
-// It also asks the age-verification provider (src/lib/age-verification), when there is one, about orders
-// waiting in `awaiting_checks`: starts checks that haven't started and records the answers that have come.
-import { getAgeVerificationProvider } from "@/lib/age-verification/registry";
-import { runAgeChecks } from "@/lib/age-verification/run";
+// Modules add their own follow-ups (src/modules): the age-restricted module asks its age-verification
+// provider about orders waiting in `awaiting_checks`.
+import { shopModules } from "@/lib/modules/registry";
 import { releaseDueOrders } from "@/lib/orders/release";
 import type { JobDefinition, JobOutcome } from "./types";
 
 export const ordersJob: JobDefinition = {
   name: "orders",
-  summary: "Moves held orders whose change window is over to processing, and follows up age checks.",
+  summary: "Moves held orders whose change window is over to processing, and follows up order checks.",
   async run(ctx) {
     const out: JobOutcome = {
-      counts: {
-        released: 0,
-        age_checks_started: 0,
-        age_checks_passed: 0,
-        age_checks_failed: 0,
-        age_checks_flagged: 0,
-      },
+      counts: { released: 0 },
       errors: 0,
       more: false,
     };
@@ -37,18 +30,7 @@ export const ordersJob: JobDefinition = {
       out.counts.released += released;
       if (released < ctx.batchSize) break;
     }
-    const provider = getAgeVerificationProvider();
-    if (provider && !ctx.deadline.expired()) {
-      const r = await runAgeChecks(
-        { db: ctx.db, provider, gateway: ctx.gateway, now: ctx.now },
-        { limit: ctx.batchSize },
-      );
-      out.counts.age_checks_started += r.started;
-      out.counts.age_checks_passed += r.passed;
-      out.counts.age_checks_failed += r.failed;
-      out.counts.age_checks_flagged += r.flagged;
-      out.errors += r.errors;
-    }
+    for (const m of shopModules()) await m.jobs?.orders?.(ctx, out);
     return out;
   },
 };

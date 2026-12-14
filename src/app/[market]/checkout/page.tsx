@@ -6,6 +6,7 @@ import { OpeningSoon } from "@/components/cart/OpeningSoon";
 import { SubscriptionNote } from "@/components/cart/SubscriptionNote";
 import { LineSaving } from "@/components/catalog/Price";
 import { CheckoutForm } from "@/components/checkout/CheckoutForm";
+import { ModuleCheckoutFields } from "@/components/modules/slots";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,15 +22,15 @@ import { HOLD_MINUTES } from "@/lib/checkout/config";
 import { DISCOUNT_MESSAGES } from "@/lib/checkout/discounts";
 import { checkoutFulfilmentOptions } from "@/lib/checkout/fulfilment-options";
 import { priceCart } from "@/lib/checkout/pricing";
-import { hasPreorder, hasRestricted, hasSubscription, orderMinimumAge } from "@/lib/checkout/quote";
+import { hasPreorder, hasSubscription } from "@/lib/checkout/quote";
 import { UK_OVER_LIMIT_MESSAGE, ukConsignmentAllowed, ukVatNumber } from "@/lib/checkout/uk";
 import { getDb } from "@/lib/db";
-import { giftBlockedReason } from "@/lib/gifts/rules";
+import { giftBlockedReason } from "@/lib/gifts/blocked";
 import { getGiftSettings, unwrappableTitle } from "@/lib/gifts/settings";
 import { EU_COUNTRY_NAMES, type EuCountry, getMarket, marketPath } from "@/lib/markets";
+import { shopModules } from "@/lib/modules/registry";
 import { formatMoney, money } from "@/lib/money";
 import { paymentsConfigured } from "@/lib/payments";
-import { getRestrictedPaymentProvider } from "@/lib/payments/restricted/registry";
 import { returnRuleText } from "@/lib/returns/rules";
 import { env } from "@/lib/security/env";
 import { renewalPhrase } from "@/lib/subscriptions/plan";
@@ -110,20 +111,17 @@ export default async function CheckoutPage({ params, searchParams }: PageProps<"
     .map((c): [string, string] => [c, COUNTRY_NAMES[c as EuCountry] ?? c])
     .sort((a, b) => a[1].localeCompare(b[1]));
   const ukBlocked = q.market === "GB" && !ukConsignmentAllowed(q);
-  // Age-restricted items: the date of birth step, and never Stripe (src/lib/payments/restricted).
-  const minimumAge = orderMinimumAge(q);
-  const restricted = hasRestricted(q);
-  // Medicines with health questions: one set per product, asked with the age step (src/lib/medicines).
-  const healthQuestions = [
-    ...new Map(
-      q.lines
-        .filter((l) => l.medicine && l.medicine.questions.length > 0)
-        .map((l) => [
-          l.productId,
-          { productId: l.productId, title: l.title, questions: l.medicine!.questions },
-        ]),
-    ).values(),
-  ];
+  // A module may keep the order off the card (age-restricted items: never Stripe), and offer its own
+  // provider instead; its fields (date of birth, health questions) go inside the form.
+  const offCard = shopModules().find((x) => x.payment && x.checkout?.cardRefusal?.(q));
+  const modulePayment = offCard?.payment
+    ? {
+        module: offCard.id,
+        label: offCard.payment.label,
+        note: offCard.payment.note,
+        available: offCard.payment.available(),
+      }
+    : null;
 
   // Delivery dates and click and collect: what this cart may choose (docs/delivery-dates.md).
   const fulfilment = await checkoutFulfilmentOptions(db, {
@@ -310,9 +308,8 @@ export default async function CheckoutPage({ params, searchParams }: PageProps<"
             holdMinutes={HOLD_MINUTES}
             turnstileSiteKey={env.turnstileSiteKey()}
             dateOrder={m.dateOrder}
-            ageCheck={minimumAge === null ? null : { minimumAge }}
-            healthQuestions={healthQuestions}
-            restrictedPayment={restricted ? { provider: getRestrictedPaymentProvider() !== null } : null}
+            moduleFields={<ModuleCheckoutFields quote={q} market={m} />}
+            modulePayment={modulePayment}
             fulfilment={fulfilment}
             gift={gift}
             addressLookup={getAddressLookupProvider() !== null}

@@ -1,6 +1,7 @@
-// What "sellable" means for a variant, defined once: it is switched on and none of its option values is
-// archived. Adding to the cart, listing and pricing the cart, the storefront, back-in-stock sign-ups and
-// renewals all use it, and staff can't switch on a variant that isn't (see archivedValuesOf).
+// What "sellable" means for a variant, defined once: it is switched on, none of its option values is
+// archived, and its product isn't marked for a module the shop has removed (src/lib/modules/claims.ts).
+// Adding to the cart, listing and pricing the cart, the storefront, back-in-stock sign-ups and renewals all
+// use it, and staff can't switch on a variant that isn't (see archivedValuesOf).
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import {
   productOptions,
@@ -9,6 +10,7 @@ import {
   type StoreExecutor,
   variantOptionValues,
 } from "@/db";
+import { moduleClaimsMet } from "@/lib/modules/claims";
 
 /**
  * SQL, true when the product_variants row of the query is sellable: active, and no archived option value.
@@ -18,7 +20,7 @@ export const variantSellable = sql<boolean>`(${productVariants.active} AND NOT E
   SELECT 1 FROM ${variantOptionValues}
   JOIN ${productOptionValues} ON ${productOptionValues.id} = ${variantOptionValues.valueId}
   WHERE ${variantOptionValues.variantId} = ${productVariants.id} AND ${productOptionValues.archived}
-))`;
+) AND ${moduleClaimsMet})`;
 
 /**
  * The archived option values of each of these variants, as "Size: L", in option order. Variants without

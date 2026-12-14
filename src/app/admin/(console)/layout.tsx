@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { LogoMark } from "@/app/_brand/logo";
-import { ADMIN_SECTIONS, can, type Permission } from "@/lib/auth/admin/roles";
+import { adminSections, can, type Permission } from "@/lib/auth/admin/roles";
 import { requireAdmin } from "@/lib/auth/admin/session";
 import { shop } from "@/shop.config";
 import { AdminShell } from "./_components/admin-shell";
 
 export const instant = false;
 
-// Screens that have no entry in ADMIN_SECTIONS (lib/auth/admin/roles.ts) but still belong in the nav.
+// Screens that have no entry in adminSections() (lib/auth/admin/roles.ts) but still belong in the nav.
 const EXTRA_SECTIONS: { slug: string; title: string; permission: Permission }[] = [
   { slug: "audit", title: "Audit log", permission: "audit:read" },
   { slug: "admins", title: "Admin users", permission: "admins:manage" },
@@ -22,7 +22,7 @@ export default async function AdminConsoleLayout({ children }: { children: React
   const { admin } = await requireAdmin();
   // Set by src/proxy.ts. Base UI stamps it on the few inline <style>/<script> tags it renders.
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const sections = [...ADMIN_SECTIONS, ...EXTRA_SECTIONS]
+  const sections = [...adminSections(), ...EXTRA_SECTIONS]
     .filter((s) => can(admin.role, s.permission))
     .map(({ slug, title }) => ({ slug, title }));
   return (

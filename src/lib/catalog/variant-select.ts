@@ -13,8 +13,7 @@ import type {
   ProductPhoto,
   ReturnRule,
 } from "@/db/tables/catalog";
-import type { MedicineCategory } from "@/lib/medicines/categories";
-import type { RestrictedCategory } from "@/lib/restricted/categories";
+import type { ProductExtensions } from "@/lib/modules/extensions";
 import type { EffectivePrice } from "./pricing";
 import type { OptionPair } from "./variant-label";
 
@@ -90,7 +89,8 @@ export type ShopVariant = {
  */
 export type VariantMatrix = Record<string, { variantId: string; available: boolean }>;
 
-export type ShopProduct = {
+/** A product as the shop shows it, with each installed module's own columns (ProductExtensions). */
+export type ShopProduct = ProductExtensions & {
   id: string;
   slug: string;
   title: string;
@@ -99,12 +99,6 @@ export type ShopProduct = {
   photos: ProductPhoto[];
   fields: ProductField[];
   category: string;
-  /** Alcohol, tobacco or nicotine (src/lib/restricted); null for an ordinary product. */
-  restricted: RestrictedCategory | null;
-  /** The product's own minimum age, if any (src/lib/restricted/rules.ts productMinimumAge). */
-  minAge: number | null;
-  /** A non-prescription medicine's category (src/lib/medicines); null for anything else. */
-  medicine: MedicineCategory | null;
   /** On sale, on pre-order, or shown as coming soon (not for sale yet). */
   availability: ProductAvailability;
   /** When a pre-order or coming-soon product is expected, in the shop's words. Null: no date promised. */
