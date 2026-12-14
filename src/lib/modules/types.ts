@@ -159,8 +159,16 @@ export type ModuleUi = {
   MarketOverlay?: ComponentType<{ market: Market }>;
   /** In the footer of a market section (a regulator's logo). */
   FooterSlot?: ComponentType<{ market: Market }>;
-  /** A card on the admin product page, in the main column or the side one. */
-  AdminProductPanel?: { placement: "main" | "aside"; Component: ComponentType<AdminProductPanelProps> };
+  /**
+   * A row among the optional extras on the admin product page (the component draws an `OptionalRow`).
+   * `show` says whether it appears at all: leave it out to always show it, or return false when the shop has
+   * the feature switched off and this product has nothing to see or clear.
+   */
+  AdminProductPanel?: {
+    placement: "main" | "aside";
+    Component: ComponentType<AdminProductPanelProps>;
+    show?: (props: AdminProductPanelProps) => boolean;
+  };
   /** A card under the markets on the admin Markets page. */
   AdminMarketsCard?: ComponentType;
   /** A card on the admin order page, after the customer. */

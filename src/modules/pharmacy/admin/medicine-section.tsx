@@ -3,7 +3,7 @@
 // in shop.config.ts `medicines`. Edited by staff with medicines:manage (owners, staff, pharmacists).
 
 import { ActionForm } from "@/app/admin/(console)/_components/action-form";
-import { Section } from "@/app/admin/(console)/_components/ui";
+import { OptionalRow } from "@/app/admin/(console)/_components/optional-row";
 import { OptionSelect } from "@/app/admin/(console)/catalogue/option-select";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -38,30 +38,30 @@ export function MedicineSection({
       ? `Sold in ${sellsIn.join(", ")}.`
       : "Not sold in any market yet: shown as unavailable."
     : null;
+  const summary = `${medicine.category ? MEDICINE_LABELS[medicine.category] : "Not a medicine"}${
+    medicine.ingredients.length
+      ? `: ${medicine.ingredients.map((i) => `${i.name} ${formatStrength(i.strength, i.unit)}`).join(", ")}`
+      : ""
+  }${where ? ` · ${where}` : ""}`;
   if (!canWrite) {
-    return (
-      <Section title="Medicine" description={description}>
-        <p className="text-sm text-muted-foreground">
-          {medicine.category ? MEDICINE_LABELS[medicine.category] : "Not a medicine"}
-          {medicine.ingredients.length
-            ? `: ${medicine.ingredients.map((i) => `${i.name} ${formatStrength(i.strength, i.unit)}`).join(", ")}`
-            : ""}
-          {where ? ` ${where}` : ""}
-        </p>
-      </Section>
-    );
+    return <OptionalRow title="Medicine" summary={summary} action={null} />;
   }
   if (medicine.restricted) {
     return (
-      <Section title="Medicine" description={description}>
-        <p className="text-sm text-muted-foreground">
-          An age-restricted product (alcohol, tobacco, nicotine) can&apos;t also be a medicine.
-        </p>
-      </Section>
+      <OptionalRow
+        title="Medicine"
+        summary="An age-restricted product (alcohol, tobacco, nicotine) can't also be a medicine."
+        action={null}
+      />
     );
   }
   return (
-    <Section title="Medicine" description={description}>
+    <OptionalRow
+      title="Medicine"
+      summary={summary}
+      description={description}
+      action={medicine.category ? "Edit" : "Set up"}
+    >
       <ActionForm action={saveProductMedicineAction} submit="Save medicine">
         <input type="hidden" name="productId" value={productId} />
         <FieldGroup>
@@ -125,6 +125,6 @@ export function MedicineSection({
           <LimitsEditor name="limits" idPrefix="product-limits" initial={medicine.limits} allowMg={false} />
         </FieldGroup>
       </ActionForm>
-    </Section>
+    </OptionalRow>
   );
 }

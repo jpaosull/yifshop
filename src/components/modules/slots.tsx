@@ -48,13 +48,13 @@ export async function ModuleFooterSlots({ market }: { market: Market }) {
   );
 }
 
-/** The modules' cards on the admin product page, for one column. */
+/** The modules' rows among the optional extras on the admin product page (those whose `show` says so). */
 export async function ModuleAdminProductPanels({
   placement,
   ...props
 }: AdminProductPanelProps & { placement: "main" | "aside" }) {
   return (await uis()).map(({ id, ui: { AdminProductPanel } }) =>
-    AdminProductPanel?.placement === placement ? (
+    AdminProductPanel?.placement === placement && (AdminProductPanel.show?.(props) ?? true) ? (
       <Fragment key={id}>
         <AdminProductPanel.Component {...props} />
       </Fragment>

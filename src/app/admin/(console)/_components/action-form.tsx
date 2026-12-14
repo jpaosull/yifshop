@@ -1,7 +1,7 @@
 "use client";
 // The one client island the admin screens share: a plain <form> wired to a server action with pending and
 // error state. Inputs are server-rendered children; the form posts FormData, so it works without any state.
-import { useActionState, useRef, useState } from "react";
+import { createContext, useActionState, useContext, useRef, useState } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -16,6 +16,10 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import type { ActionState } from "@/lib/security/validation";
 import { cn } from "@/lib/utils";
+
+/** The last result of the enclosing ActionForm, so a collapsed section inside it can open on an error. */
+const FormStateContext = createContext<ActionState | null>(null);
+export const useActionFormState = () => useContext(FormStateContext);
 
 type Props = {
   action: (prev: ActionState, form: FormData) => Promise<ActionState>;
@@ -52,7 +56,7 @@ export function ActionForm({ action, submit, children, className, confirm, dange
         setAsking(true);
       }}
     >
-      {children}
+      <FormStateContext.Provider value={state}>{children}</FormStateContext.Provider>
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" variant={danger ? "destructive" : "default"} disabled={pending}>
           {pending ? <Spinner data-icon="inline-start" /> : null}

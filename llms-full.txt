@@ -1784,7 +1784,7 @@ A module's `ui` can fill these slots:
 | `CheckoutFields` | Inside the checkout form. Fields read the form's state with `useCheckoutFields()` (`src/components/checkout/module-fields.tsx`) |
 | `MarketOverlay` | Once on every page of a market section, in its own Suspense (the entry age gate) |
 | `FooterSlot` | The foot of the footer (the EU common logo) |
-| `AdminProductPanel` | A card on the admin product page, in the main or side column |
+| `AdminProductPanel` | A row among the optional extras on the admin product page; its `show(props)` hides it when the shop has the feature off and the product has nothing set |
 | `AdminOrderCard` | A card on the admin order page |
 | `AdminMarketsCard` | A card on the admin Markets page |
 | `pages` | Storefront pages at `/m/<module id>/<path>` (the age-restricted module's `/m/age-restricted`) |
