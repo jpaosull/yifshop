@@ -23,7 +23,7 @@
   <a href="https://github.com/jpaosull/yifshop/actions/workflows/ci.yml"><img src="https://github.com/jpaosull/yifshop/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="docs/mcp.md"><img src="https://img.shields.io/badge/MCP-server%20built%20in-black.svg" alt="MCP server built in"></a>
   <a href="docs/ai-tools.md#3-the-claude-code-plugin"><img src="https://img.shields.io/badge/Claude%20Code-plugin-D97757.svg" alt="Claude Code plugin"></a>
-  <a href="public/llms.txt"><img src="https://img.shields.io/badge/llms.txt-available-green.svg" alt="llms.txt"></a>
+  <a href="llms.txt"><img src="https://img.shields.io/badge/llms.txt-available-green.svg" alt="llms.txt"></a>
 </p>
 
 <p align="center">
@@ -53,7 +53,8 @@ It checks your computer, gets the code, starts the database, asks what you sell 
 - **Run your live shop by chatting.** Every shop has its own MCP server. Connect Claude (or Claude Code, Cursor, VS Code) from **Connect Claude** in the admin and ask "which orders haven't shipped?" or "put the mug on sale at 20% until Sunday". It previews every change, asks first, and logs it.
 - **A Claude Code plugin.** `/plugin marketplace add jpaosull/yifshop`, then `/plugin install yifshop@yifshop`, to start a shop, search the docs or connect to a shop from any folder.
 - **One command for everything.** `pnpm yifshop` lists every command the shop has, with help.
-- **Docs AI tools can read.** [`llms.txt`](public/llms.txt) points any AI tool at the real docs.
+- **Docs AI tools can read.** [`llms.txt`](llms.txt) points any AI tool at the real docs.
+- **Easy to find for search engines and AI assistants.** Every shop serves its own `llms.txt`, `agents.md`, a sitemap with every market, product structured data, a Google Merchant Center feed and a read-only public API, from live data. Choose which AI crawlers may read it. [More](docs/discoverability.md).
 
 Setup for each tool is in [the AI toolkit guide](docs/ai-tools.md); the MCP server in detail in [docs/mcp.md](docs/mcp.md).
 
@@ -179,10 +180,11 @@ Yifshop gives you a working shop, not legal or tax advice. The tax code assumes 
 - [Delivery dates, click and collect, and capacity](docs/delivery-dates.md): collection points, delivery or collection days and time slots, daily limits and the orders due list, off by default.
 - [Age-restricted products](docs/restricted-products.md): alcohol, tobacco and vapes, off by default; the switches, age checks and payment providers.
 - [Medicines](docs/medicines.md): non-prescription medicines, off by default; ingredient and clash checks, health questions, limits, the pharmacist's review queue and the EU common logo.
+- [Search engines and AI assistants](docs/discoverability.md): the shop's llms.txt and agents.md, structured data, sitemap, Google feed, public API, crawler settings and IndexNow.
 - [Deploy guide](docs/deploy.md) and [deploying with an agent](docs/deploy-with-an-agent.md).
 - [Taking new versions](docs/updating.md).
 - [Start a shop with an AI agent](docs/start.md): the steps an agent follows from the one-prompt start.
-- [The Yifshop AI toolkit](docs/ai-tools.md): the shop skills, the MCP server, the Claude Code plugin, `pnpm yifshop`, `npx create-yifshop` and [`llms.txt`](public/llms.txt).
+- [The Yifshop AI toolkit](docs/ai-tools.md): the shop skills, the MCP server, the Claude Code plugin, `pnpm yifshop`, `npx create-yifshop` and [`llms.txt`](llms.txt).
 - [Contributing](CONTRIBUTING.md) and [reporting a vulnerability](SECURITY.md).
 
 ## Licence
@@ -202,7 +204,7 @@ A reusable template for small online shops. A single Next.js 16 app (App Router,
 ## Commands
 
 - `pnpm check` runs types, lint and tests. Run it before saying work is done.
-- `pnpm yifshop` lists every command below in one place (`pnpm yifshop <command> --help`); the old script names still work. Commands are in `scripts/yifshop-commands.ts`. `docs/ai-tools.md` covers it, `create-yifshop/` (not part of the app) and the plugin in `plugins/yifshop/`. After adding or changing a doc or skill, run `pnpm yifshop docs` to refresh `public/llms.txt`.
+- `pnpm yifshop` lists every command below in one place (`pnpm yifshop <command> --help`); the old script names still work. Commands are in `scripts/yifshop-commands.ts`. `docs/ai-tools.md` covers it, `create-yifshop/` (not part of the app) and the plugin in `plugins/yifshop/`. After adding or changing a doc or skill, run `pnpm yifshop docs` to refresh `llms.txt` (repository root; a running shop serves its own `/llms.txt` about what it sells, `docs/discoverability.md`).
 - `pnpm quickstart` sets up a fresh copy (database, test database, first admin). `pnpm db:setup` creates, migrates and seeds the local database and prepares the test one; tests need it. `pnpm db:start` runs Postgres in Docker.
 - After changing `src/db/tables/*`, run `pnpm db:generate` and commit the new file in `drizzle/`. Never edit an applied migration.
 - `pnpm admin dev-login --email ...` gets into `/admin` locally (local database only). On a deployed shop with no admin yet, `/admin/setup` creates the owner (guarded by `SETUP_TOKEN`).
@@ -370,7 +372,8 @@ The agent checks your computer, gets the code, starts the database, asks what yo
 | [Claude Code plugin](#3-the-claude-code-plugin) | Start a shop, look things up in the docs and connect to a shop, from any folder | `plugins/yifshop/` |
 | [`pnpm yifshop`](#4-pnpm-yifshop-one-command) | Every command the shop has, with help | `scripts/yifshop.ts` |
 | [`create-yifshop`](#5-npx-create-yifshop) | Download and set up a new shop with one command | `create-yifshop/` |
-| [Docs for AI tools](#6-docs-for-ai-tools-llmstxt) | Let any AI tool answer questions about Yifshop from its own docs | `/llms.txt` |
+| [Docs for AI tools](#6-docs-for-ai-tools-llmstxt) | Let any AI tool answer questions about Yifshop from its own docs | `llms.txt` in the repository |
+| [The shop for AI assistants](#7-the-shop-for-ai-assistants) | Let AI assistants and search engines read what a live shop sells | `/llms.txt`, `/agents.md`, `/api/public` on every deployed shop |
 
 ## 1. Shop skills
 
@@ -470,7 +473,7 @@ Everything the shop can do from a terminal is behind one command. `pnpm yifshop`
 | Admin | `admin create-owner`, `create`, `reset-totp`, `sign-in-link`, `dev-login` |
 | Jobs | `jobs list`, `jobs run <job\|all>` |
 | Launch | `launch:check`, `stripe:setup` |
-| Docs | `docs` (regenerates `public/llms.txt`) |
+| Docs | `docs` (regenerates `llms.txt` and `llms-full.txt`) |
 
 Each command runs the `package.json` script of the same name with your arguments unchanged, so `pnpm yifshop jobs run all` is `pnpm jobs run all`. The old script names keep working. The table is in `scripts/yifshop-commands.ts`; to add a command, add a script and a row there (a test checks that every row maps to a script that exists).
 
@@ -490,7 +493,7 @@ It has no dependencies and isn't part of the shop's install; its tests run with 
 
 ## 6. Docs for AI tools (`llms.txt`)
 
-`/llms.txt` follows the [llms.txt](https://llmstxt.org) convention: a short summary of Yifshop and a link to every document, so any AI tool can answer questions from the real docs instead of guessing. It is in the repository at [`public/llms.txt`](../public/llms.txt) and served at `/llms.txt` on every deployed shop. `/llms-full.txt` has every document in one file.
+`llms.txt` follows the [llms.txt](https://llmstxt.org) convention: a short summary of Yifshop and a link to every document, so any AI tool can answer questions from the real docs instead of guessing. It is at the root of the repository, [`llms.txt`](../llms.txt), with [`llms-full.txt`](../llms-full.txt) holding every document in one file. They are not served by a running shop: a shop's own `/llms.txt`, `/llms-full.txt` and `/agents.md` describe what it sells, from live data ([discoverability](discoverability.md)).
 
 Regenerate both after you add or change a doc:
 
@@ -500,6 +503,10 @@ pnpm yifshop docs --check  # exit 1 if they are out of date
 ```
 
 A test fails when `llms.txt` doesn't list a file in `docs/` or the skills. Descriptions for new files are the first sentence of the file (or a skill's `description`); set a better one in `scripts/llms-lib.ts`.
+
+## 7. The shop for AI assistants
+
+Separate from the template's docs, every running shop describes itself to AI assistants and search engines from live data: `/llms.txt` and `/llms-full.txt` (what it sells, where, at what price, its delivery and policies), `/agents.md` (what an agent may do: read, never buy; a person completes every purchase at checkout), product feeds, a read-only public API at `/api/public` (version 1, 60 requests a minute per IP) and structured data on every product page. `discoverability` in `src/shop.config.ts` chooses which AI crawlers may read it. Everything is in [discoverability](discoverability.md); the admin's **Search and AI** page and the MCP tool `discoverability_report` show what is missing.
 
 ---
 
@@ -622,6 +629,7 @@ Each tool needs a scope on the token **and** the permission in your role that th
 | `subscriptions_summary` | Subscriptions per status and the next renewals | `subscriptions:read` |
 | `exceptions_queue` | Problems waiting for a person | `exceptions:resolve` |
 | `list_discounts` | Discount codes, their limits and use | `discounts:write` |
+| `discoverability_report` | The Search and AI checklist: how many live products have a description, photos with alt text, the details their category suggests, barcodes and food information; policy pages; each market's Google feed; crawler and IndexNow settings ([discoverability](discoverability.md)) | `catalogue:read` |
 
 ### Change (only with the scope ticked)
 
@@ -863,13 +871,13 @@ Answer from the documentation, not from memory: Yifshop's behaviour is specific 
 
 ## 1. Find the docs
 
-**Inside a Yifshop repository** (a `package.json` named `yifshop`, or `src/shop.config.ts` next to a `docs/` folder): read the local files. They are the version the user is running. Start with `CLAUDE.md` (layout and rules) and `public/llms.txt` (the list of every doc with a line each).
+**Inside a Yifshop repository** (a `package.json` named `yifshop`, or `src/shop.config.ts` next to a `docs/` folder): read the local files. They are the version the user is running. Start with `CLAUDE.md` (layout and rules) and `llms.txt` at the repository root (the list of every doc with a line each).
 
 **Anywhere else**: fetch the index, then only the pages you need.
 
-- `https://raw.githubusercontent.com/jpaosull/yifshop/main/public/llms.txt`
-- A deployed Yifshop shop also serves it at `https://<shop>/llms.txt`.
-- Everything in one file, if the question is broad: `https://raw.githubusercontent.com/jpaosull/yifshop/main/public/llms-full.txt` (large; prefer single pages).
+- `https://raw.githubusercontent.com/jpaosull/yifshop/main/llms.txt`
+- Not `https://<shop>/llms.txt`: a deployed shop serves its own llms.txt about what it sells, not the template's docs.
+- Everything in one file, if the question is broad: `https://raw.githubusercontent.com/jpaosull/yifshop/main/llms-full.txt` (large; prefer single pages).
 
 The index lists raw Markdown URLs. Fetch with WebFetch (or `curl -sL` in a shell) and read the relevant ones.
 
@@ -1260,6 +1268,91 @@ Locally, `ADDRESS_LOOKUP_PROVIDER=fake` in `.env.local` offers a handful of made
 Leave `cleanup` daily. A run that overlaps another of the same job is skipped, so a short interval is safe.
 
 Not on Vercel, or want it more often on Hobby? Run `pnpm jobs run all` from the host's own cron (it reads `DATABASE_URL` and `STRIPE_SECRET_KEY` from the environment or `.env.local`), or call the route with `curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" https://myshop.example/api/internal/cron/all`. `pnpm jobs run orders` and the others work locally too.
+
+---
+
+<!-- source: https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/discoverability.md -->
+
+# Search engines and AI assistants
+
+Every Yifshop shop explains itself to search engines and AI assistants, from live data and per market. It is on by default where it is safe: crawlers are welcome, nothing private is ever exposed, and IndexNow stays off until you switch it on. The settings are `discoverability` in `src/shop.config.ts`; the code is in `src/lib/discoverability/`. The admin's **Search and AI** page (`/admin/discoverability`) shows what is still missing.
+
+## What the shop publishes
+
+| Address | What it is |
+| --- | --- |
+| `/llms.txt` | The shop in brief for AI tools ([llms.txt](https://llmstxt.org)): name and description, markets and currencies, delivery and collection, policy pages, every product by category with its link and price per market and its availability, and links to the feeds, the API and `agents.md`. |
+| `/llms-full.txt` | The same with each product in full (description, details, food information and allergens, questions and answers, returns rule, SKU and GTIN) and the policy pages' text. Policies from other markets are added only where they differ (delivery, returns). |
+| `/agents.md` | What an AI agent may do here: read the feeds and the public API, the limits, that a person completes every purchase at checkout, what is never available (orders, accounts, stock counts, costs) and where to report a problem. |
+| `/sitemap.xml` | Every market's home page, products, policy pages and your own footer pages, with `hreflang` alternates and `lastmod` from real update times (a product's own, its variants' and its prices'). Never carts, checkout, orders, accounts or the admin. |
+| `/robots.txt` | Built from the crawler settings below. |
+| `/feeds/google/<market>.xml` | The Google Merchant Center feed for one market (`ie`, `uk`, `eu`, `us`). |
+| `/feeds/products.json` | An open catalogue: every market's products in full (`?market=uk` for one). |
+| `/api/public/...` | The read-only public API, below. |
+| `/indexnow-key.txt` | The IndexNow key, only while IndexNow is on (404 otherwise). |
+
+These read the database on each request, like the rest of the catalogue (nothing is cached in the app, so an admin change shows at once). The feeds and text files send `Cache-Control: public, max-age=300, s-maxage=300` and `Last-Modified`, so a CDN or crawler may keep a copy for up to five minutes. `llms.txt` and `llms-full.txt` stop at 500 products and say so; the feeds list every product.
+
+The shop's own `/llms.txt` is about what it sells. The template's developer docs are `llms.txt` and `llms-full.txt` at the root of the repository ([AI toolkit](ai-tools.md)).
+
+## Structured data on the pages
+
+- **Product pages**: a `Product` (or a `ProductGroup` with `hasVariant` when it has options) with an `Offer` per variant: price, sale price and its end, availability (`InStock`, `OutOfStock`, `PreOrder`, `BackOrder`), `gtin` from the variant's barcode, `sku`, `brand` (a "Brand" detail, or the shop's name), `additionalProperty` from the product's details, `hasMerchantReturnPolicy` (from `returnWindowDays`, at least the 14 legal days in Ireland, the UK and the EU, and "not returnable" for items marked so) and `shippingDetails` from the market's delivery rates (free over the threshold).
+- **Home page**: `Organization` (name, logo, address, VAT number, support email) and `WebSite`.
+- **Product and policy pages**: a `BreadcrumbList` matching the visible breadcrumb.
+
+JSON-LD is written with `<`, `>`, `&` and line separators escaped (`serializeJsonLd`), so product text can never close the script element. Data blocks are never run by the browser, so they need no CSP nonce.
+
+Every public page has a canonical address and `hreflang` alternates for the markets it exists in, with `x-default` the default market. A product only lists the markets it is priced in.
+
+## Crawler settings
+
+In `src/shop.config.ts`:
+
+```ts
+discoverability: {
+  searchEngines: "allow",   // or "block": hides the whole shop and drops the sitemap line
+  aiCrawlers: "allow",      // "search-only" or "block"
+  googleFeed: { restricted: false, medicines: false },
+  indexNow: false,
+},
+```
+
+- `aiCrawlers: "search-only"` keeps out crawlers that collect pages to train models (GPTBot, ClaudeBot, CCBot, Google-Extended, Applebot-Extended, Bytespider, meta-externalagent, Amazonbot, cohere-training-data-crawler) and lets in the ones that fetch pages to answer a question with a link back (OAI-SearchBot, ChatGPT-User, Claude-SearchBot, Claude-User, PerplexityBot, Perplexity-User). `"block"` keeps out both lists. The lists are in `src/lib/discoverability/config.ts`.
+- Every crawler let in gets the same rules: the shop, feeds, `llms.txt`, `agents.md` and `/api/public/`, never `/admin`, `/account`, `/api/` (other than the public API), carts, checkout or order pages.
+- Turnstile only guards forms (POST), and no rate limit applies to page, feed or text-file GETs, so crawlers are never blocked. Only the public API has a per-IP limit.
+
+## The Google feed
+
+One `<item>` per variant, with `g:id` (the SKU), title, description, link (opening that variant), `image_link` and `additional_image_link`, availability (`in_stock`, `out_of_stock`, `preorder` with `availability_date` when the expected date reads as one, `backorder`), `price` and, during a sale, `sale_price` with `sale_price_effective_date`, `brand`, `gtin` (only a valid one) or `mpn` (an "MPN" detail), else `identifier_exists` no, `item_group_id` for products with options, colour and size from the options, `product_type`, `shipping` per country and method, and `product_detail` from the details.
+
+Left out: drafts, hidden and switched-off variants, coming-soon products, variants not sold in that market, products with no photo, and, unless `googleFeed` allows them, age-restricted products and medicines (Google's rules for these differ by country; check them before switching on). The Search and AI page builds every market's feed and lists missing required fields.
+
+To use it: in Merchant Center, add a product source by scheduled fetch from `https://<your shop>/feeds/google/ie.xml` (one per market and country).
+
+## Public API, version 1
+
+Read-only, no sign-in, CORS open (`GET` and `OPTIONS` only, no credentials), 60 requests a minute per IP (`publicApiPerIp` in `src/lib/security/rate-limit.ts`; a 429 carries `Retry-After`). Every answer has `"version": "1"`; a breaking change will get a new version and a new path.
+
+| Request | Answer |
+| --- | --- |
+| `GET /api/public/products?market=ie&category=&availability=&q=&page=1&per_page=24` | Products shown in the market, in the home page's order. `availability`: `available`, `preorder`, `coming_soon`. `per_page` up to 100. `next` is the next page's address, or null. |
+| `GET /api/public/products/<slug>?market=ie` | One product in full, with questions, food information and downloads. 404 if it isn't shown in that market. |
+| `GET /api/public/policies?market=ie` | The seller, whether checkout is open, the countries delivered to, the returns window, delivery and collection options, and each policy page as Markdown. |
+
+A bad query gets a 400 with `error: "bad_request"` and the reason. Only what a product page already shows anyone is included: never cost, stock counts, purchase limits, suppliers, internal ids or anything about customers.
+
+## IndexNow
+
+Off by default. With `indexNow: true`, the `indexnow` job (daily on Vercel Cron, or `pnpm jobs run indexnow`) tells Bing, Yandex, Seznam, Naver and others about product pages published, changed (including a price) or taken down since the last run. What was sent is kept in `indexnow_products`, so a product is sent again only when it changes; a draft that was never live is never sent; a refused call is sent again next run, and admin saves never wait for it. The key is made from `BETTER_AUTH_SECRET`, or set your own with `INDEXNOW_KEY` (8 to 128 letters, digits or dashes). It does nothing while the shop's address is local or a `.test` name.
+
+## The Search and AI page
+
+`/admin/discoverability` (anyone with `catalogue:read`) counts, with percentages, how many live products have a description of a sentence or two, a photo, alt text on every photo, photos at least 800 pixels (for uploads, whose size is known), the details their category's template suggests, a barcode, a brand, and food information for food products. It checks the policy pages and seller details, builds each market's Google feed and checks its required fields, and shows the crawler and IndexNow settings, with links to fix each. The MCP tool `discoverability_report` returns the same.
+
+## Tests
+
+`test/discoverability/`: robots per setting, JSON-LD shape and escaping, canonical and hreflang, the sitemap, `llms.txt`, `llms-full.txt` and `agents.md` from test products, the feeds (well-formed XML, required fields, exclusions), the public API (nothing private, the limit, CORS), IndexNow with a fake endpoint, and the Search and AI report.
 
 ---
 
@@ -1977,7 +2070,7 @@ sends its own.
 ## Scheduled jobs
 
 Some work can't wait for someone to open a page: retrying what failed halfway, and trimming tables that
-grow without limit. Six jobs do it, in `src/lib/jobs`. Each calls the functions the rest of the app already
+grow without limit. Seven jobs do it, in `src/lib/jobs`. Each calls the functions the rest of the app already
 uses (it adds no rule of its own) and is safe to run twice or at the same time as itself.
 
 | Job | What it does | Reuses |
@@ -1988,6 +2081,7 @@ uses (it adds no rule of its own) and is safe to run twice or at the same time a
 | `subscriptions` | Subscriptions `pending` for 10 minutes are started again, and `subscription_not_started` is raised for any that still are. Open `subscription_cancel_needed` exceptions retry the Stripe cancel. Open `subscription_still_running` exceptions cancel again in Stripe and resolve on success. An exception is left alone for 5 minutes after its last change and after 10 failed tries is left for staff. | `startOrderSubscriptions`, `flagStalledSubscriptions`, `cancelStoppedSubscriptions`, `recancelInStripe` |
 | `notifications` | Back-in-stock emails: sign-ups for a variant whose stock came back (marked by the inventory core) are emailed once, while the variant can be bought. A sign-up whose variant sold out again waits for the next restock. | `sendBackInStockEmails` |
 | `cleanup` | Deletes expired rate-limit rows (ours and Better Auth's), customer sessions and sign-in tokens, admin sign-in links (a day after expiry) and sessions (a week after), carts past their expiry (30 days untouched), Stripe events processed more than 90 days ago, newsletter sign-ups whose link expired more than 30 days ago, and uploaded photos (`media_assets`) that no product, variant or option value uses, a week after upload, from storage first and then the table. Removes the saved priced cart (email, address) from payments that never became an order 60 days after they started. Retention periods: `RETENTION` in `cleanup.ts`. | `purgeExpiredRateLimits`, `purgeExpiredPending`, `purgeUnusedMedia` |
+| `indexnow` | Off unless `discoverability.indexNow` is on in `src/shop.config.ts` and the shop has a public address. Tells IndexNow about product pages published, changed or taken down since the last run; a refused call is sent again next run ([discoverability](discoverability.md)). | `notifyIndexNow` |
 
 Never touched by a job: orders and their lines, payments (apart from the abandoned cart copy), refunds, the audit
 log, the status log, stock movements and the newsletter consent log.
@@ -2713,6 +2807,7 @@ After any code change, run `pnpm check`. For anything visible, also run `pnpm de
 | Stock locations | `/admin/locations` | Add a warehouse or shop; set the default and which ones fulfil orders. | admin | `/admin/locations` |
 | Address lookup at checkout ("Find your address") | `GOOGLE_PLACES_API_KEY` in the environment; `ADDRESS_LOOKUP_PROVIDER`, `ADDRESS_LOOKUP_DAILY_LIMIT` | A server key for Google's Places API (New), restricted to that API (not by website). Setting it turns the lookup on; `ADDRESS_LOOKUP_PROVIDER=none` turns it off. Daily cap for the shop, default 2000. Typed addresses go to Google: the privacy page template says so. Locally, `ADDRESS_LOOKUP_PROVIDER=fake` tries it without a key. `docs/deploy.md`, "Address lookup". | environment | Checkout shows "Find your address"; type "main" with the fake |
 | Open or close checkout | `CHECKOUT_ENABLED` in the environment | `true` opens it. Unset means closed in production and open locally. Closed: visitors see an "opening soon" sign-up. | environment | Cart and checkout |
+| Search engines and AI crawlers, the Google feed, IndexNow | `src/shop.config.ts`: `discoverability` | `searchEngines`: `"allow"` or `"block"`. `aiCrawlers`: `"allow"`, `"search-only"` (AI search, not training) or `"block"`. `googleFeed.restricted` / `.medicines` put age-restricted products or medicines in the Google feed (check Google's rules first). `indexNow: true` tells search engines about product changes (`INDEXNOW_KEY` optional). `docs/discoverability.md`. | code | `/robots.txt`, `/llms.txt`, `/feeds/google/ie.xml`; `/admin/discoverability` lists what's missing |
 | Turn a market on or off | `/admin/markets` | The switch per market. The UK also stays closed until `UK_VAT_REGISTERED` and `UK_VAT_NUMBER` are set (`src/lib/checkout/uk.ts`). | admin | Checkout in that market |
 | Sell alcohol, tobacco or vapes | `src/shop.config.ts`: `restricted` (`markets`, `ageGate`, `warnings`, `noDiscounts`); legal ages and minimum unit prices in `src/lib/markets.ts`; `RESTRICTED_PAYMENT_PROVIDER` and `AGE_VERIFICATION_PROVIDER` in the environment | Off everywhere by default. Switch a category on per market only once the owner confirms they are licensed there; Stripe won't take these orders, so they also need a restricted-goods provider or `offlinePayment`. Read `docs/restricted-products.md` with them first (it is not legal advice). Mark products with the `add-product` skill. | code and environment | `/admin/markets` (Age-restricted products); the age gate and a product page in that market; `pnpm launch:check` |
 | Sell non-prescription medicines | `src/shop.config.ts`: `medicines` (`markets`, `pharmacyOnlyReview`, `noDiscounts`, `commonLogo`); regulators per market in `src/lib/markets.ts`; `MEDICINE_INTERACTIONS_PROVIDER` in the environment | Off everywhere by default. Switch a category on per market only once the owner confirms they are registered with the medicines regulator there; pharmacy-only needs a pharmacist (an admin with the pharmacist role). In EU and Irish markets set `commonLogo.registerUrl` and the official logo image the regulator issued (never draw one). Read `docs/medicines.md` with them first (it is not medical or legal advice). Mark products with the `add-product` skill. | code and environment | a medicine's product page and the footer logo in that market; `/admin/pharmacy`; `pnpm launch:check` |
@@ -2914,13 +3009,14 @@ We appreciate responsible disclosure. If you report a valid vulnerability, we ar
 
 ## Unreleased
 
+- Easy to find for search engines and AI assistants (`docs/discoverability.md`), from live data and per market. The shop serves its own `/llms.txt`, `/llms-full.txt` (products in full with details, allergens, questions and returns rules, and the policy text) and `/agents.md` (what agents may do; purchases are completed by a person). Product pages get a ProductGroup with an offer per variant (pre-order and backorder, GTIN, brand, details, return policy and delivery per market), the home page Organization and WebSite, product and policy pages a BreadcrumbList with a visible breadcrumb; all JSON-LD is escaped. Canonical and `hreflang` (with `x-default`) only for the markets a product is sold in; the sitemap covers every market with alternates and real `lastmod`. Google Merchant Center feeds per market (`/feeds/google/<market>.xml`, one item per variant, sale dates, shipping, product details; age-restricted products and medicines left out unless allowed) and `/feeds/products.json`. A read-only public API, version 1 (`/api/public/products`, `/products/<slug>`, `/policies`; CORS for GET, 60 a minute per IP). Crawler settings (`discoverability` in `src/shop.config.ts`: search engines, and AI crawlers allow, search-only or block) shape `robots.txt`. Optional IndexNow through a new `indexnow` job, off by default. An admin Search and AI page (`/admin/discoverability`) and the MCP tool `discoverability_report`. The template's developer docs index moved from `public/llms.txt` to `llms.txt` at the repository root, since `/llms.txt` now describes the shop. Migration `0023_discoverability`.
 - Address lookup at checkout with Google (`docs/deploy.md`, "Address lookup"), off unless `GOOGLE_PLACES_API_KEY` is set: "Find your address" above the address fields, an accessible combobox that fills the street, town, county or state, postcode and country (still editable, "enter it yourself" always there), mapped per country (Eircode and county for Ireland, post town for the UK, state code and ZIP for the US, local street order in the EU). Lookups go through the shop's own `/api/address/*` routes to Google's Places API (New) on the server, with session tokens, so no Google script loads and the CSP is unchanged. Only for a visitor with a cart, in the market's countries, rate-limited per cart and per IP, with a daily cap for the shop (`ADDRESS_LOOKUP_DAILY_LIMIT`, default 2000) and a 2.5 second timeout that falls back to typing. Typed addresses are never logged; the privacy page template mentions Google when it is on. `ADDRESS_LOOKUP_PROVIDER=fake` for local trials; `pnpm launch:check` warns when it's set to google with no key. No migration.
 - More ways to pay through Stripe (`docs/deploy.md`, "Payment methods"): checkout now offers every method turned on in the Stripe Dashboard (Apple Pay, Google Pay, Link, Klarna, iDEAL, Bancontact, EPS, SEPA Direct Debit...), not only cards. Redirect methods return to the order confirmation page, which handles paid, still confirming (safe to reload), not paid and cancelled, and links back to checkout with the cart kept. Asynchronous payments make the order once when they succeed; a cart can't be paid twice while one is confirming; the `payments` job records processing and late failures a missed webhook left behind. Subscription carts only get methods Stripe can save for renewals. `pnpm stripe:setup` also registers the shop's domain for Apple Pay, Google Pay and Link (no Apple file to host). Optional express buttons (`expressCheckout` in `src/shop.config.ts`, off by default) on the cart and product pages: delivery and tax priced on the server for the wallet's address, the same checks as Pay, refused if the total changed. The CSP adds Link's origins on checkout, cart (and product pages with express buttons) only. No migration.
 - Returns rules, gift options and product details (`docs/returns-gifts-details.md`), all off or empty by default. A product can be marked as not returnable (perishable, personalised, sealed for hygiene or a custom reason): shown on the product page, cart, checkout, order pages and email, copied onto the order line, left out of customer return requests (staff can accept one with a note, audited), and mentioned on the returns policy page. Gift options per market (`/admin/gifts`): "This is a gift" with a message (length-limited, abuse-checked, escaped), a gift receipt (the packing slip shows the message), and gift wrap at a price per market taxed at the standard rate; a product can be left out of gift wrap; never with age-restricted items or medicines. Product details: attributes with per-variant values and category templates (Products > Detail templates), questions and answers, food information with the 14 allergens (shown above the buy button and on the cart line), and PDF downloads (checked by content, cleaned up like photos). Attributes go into the product JSON-LD as `additionalProperty`. New `pnpm product add` keys, and in MCP `get_product`, `upsert_product` and `get_order`. Migration `0022_returns_gifts_details`.
 - Delivery and collection dates, click and collect, and capacity (`docs/delivery-dates.md`), all off by default. A stock location can be a collection point (opening hours, instructions, preparation time, a fee per market): checkout offers Delivery or Collect, a collection order needs no address, takes its stock from the point, is taxed in the point's country, and goes through fulfilment as "Ready for collection" (with its own email) then "Collected". Per market and method, customers can choose a day and time slot (open days, closed dates, cut-off time, notice with a per-product override, how far ahead), with optional capacity per day, per slot and per product ("20 cakes a day"), checked again under a lock when the order is made (an `over_capacity` exception if a day filled while paying). Dates aren't offered for subscriptions, pre-orders or backorders. New admin screens Delivery dates and Orders due (with a printable production list); the MCP tool `orders_due`, the due day in `get_order`, and `noticeDays` / `dailyLimit` in `pnpm product add`. Migration `0021_dates_and_collection`.
 - Choose how much of your stock is offered for sale (`docs/features.md`, "How much is offered for sale"): hold back units per location, a "Sells online" switch per location, limited runs ("only sell 50", with "38 of 50 sold" in the admin), purchase limits per order and per customer over a period, keep selling when out of stock (backorder, marked on the order line), and the "Only N left" figure (`lowStockShown` in `src/shop.config.ts`, or per variant). Checked at add to cart, cart, checkout and again inside order creation under a lock. Admin variant, product, stock, bulk editor and location screens, `pnpm product add` and the MCP tools (`set_held_back`, `set_selling_limits`) set them. Migration `0020_inventory_controls`. The buyer-matching code moved from `src/lib/medicines/identity.ts` to `src/lib/buyers/identity.ts`.
 
-- Tools for developers and AI agents (`docs/ai-tools.md`): `pnpm yifshop` as one front door to the scripts, `npx create-yifshop` (in `create-yifshop/`, not yet published), a Claude Code plugin and marketplace (`.claude-plugin/`, `plugins/yifshop/`), and `public/llms.txt` with `llms-full.txt`.
+- Tools for developers and AI agents (`docs/ai-tools.md`): `pnpm yifshop` as one front door to the scripts, `npx create-yifshop` (in `create-yifshop/`, not yet published), a Claude Code plugin and marketplace (`.claude-plugin/`, `plugins/yifshop/`), and `llms.txt` with `llms-full.txt`.
 - First-run setup page (`/admin/setup`): a new deployment makes its first owner in the browser, locked down by an optional `SETUP_TOKEN`; template version and "Check for updates" on the admin home; an `Update shop` GitHub workflow that brings template releases into a shop as a pull request (`docs/updating.md`).
 
 ## 0.1.0

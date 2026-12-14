@@ -2,6 +2,7 @@
 // sees no more than its admin can in the admin. Personal data is kept to the minimum (./privacy.ts).
 import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
+import { siteUrl } from "@/app/_brand/site";
 import { customers, orders, subscriptions } from "@/db";
 import { listDiscounts } from "@/lib/admin-data/discounts";
 import { listExceptions } from "@/lib/admin-data/exceptions";
@@ -16,6 +17,7 @@ import { getEffectivePrices } from "@/lib/catalog/pricing";
 import { shopLocalToUtc, utcToShopLocal } from "@/lib/catalog/sale-time";
 import { checkoutAvailability, checkoutEnabled } from "@/lib/checkout/config";
 import { collectionPointDetails } from "@/lib/collection/points";
+import { readinessReport } from "@/lib/discoverability/readiness";
 import { orderFulfilment } from "@/lib/fulfilment/queries";
 import { lowStock, variantLevels } from "@/lib/inventory";
 import { listLocations } from "@/lib/inventory/locations";
@@ -781,6 +783,31 @@ const ordersDueTool = defineTool({
   },
 });
 
+const discoverabilityReport = defineTool({
+  name: "discoverability_report",
+  title: "Search and AI checklist",
+  description:
+    "The admin's Search and AI checklist: how many live products have a description, photos with alt text, photos big enough, the details their category suggests, barcodes and food information; whether the policy pages are filled in; whether each market's Google feed has every field Google requires; and the crawler and IndexNow settings. Each check gives done and total (a percentage, not a score) and some products to fix.",
+  scope: "read",
+  permission: "catalogue:read",
+  input: z.object({}),
+  readOnly: true,
+  run: async ({ db }) => {
+    const r = await readinessReport(db, { origin: siteUrl() });
+    return {
+      liveProducts: r.liveProducts,
+      checks: r.checks.map((c) => ({
+        check: c.title,
+        status: c.status,
+        done: c.done ?? null,
+        total: c.total ?? null,
+        detail: c.detail,
+        toFix: (c.items ?? []).map((i) => i.label),
+      })),
+    };
+  },
+});
+
 export const READ_TOOLS = [
   shopOverview,
   salesSummaryTool,
@@ -794,4 +821,5 @@ export const READ_TOOLS = [
   subscriptionsSummary,
   exceptionsQueue,
   listDiscountsTool,
+  discoverabilityReport,
 ];

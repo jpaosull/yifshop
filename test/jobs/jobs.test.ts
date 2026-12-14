@@ -155,7 +155,7 @@ describe("one run at a time", () => {
   it("runs every job in a call to runJobs, in order, sharing the budget", async () => {
     const results = await runJobs(["payments", "orders"], { ...options(null), budgetMs: 30_000 });
     expect(results.map((r) => r.job)).toEqual(["payments", "orders"]);
-    expect(JOB_NAMES).toHaveLength(6);
+    expect(JOB_NAMES).toHaveLength(7);
   });
 });
 

@@ -162,6 +162,13 @@
       "when": 1797205746711,
       "tag": "0022_returns_gifts_details",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797209679786,
+      "tag": "0023_discoverability",
+      "breakpoints": true
     }
   ]
 }

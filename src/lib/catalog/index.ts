@@ -1,7 +1,7 @@
 // Catalogue reads for the storefront, cart and checkout. Admin catalogue changes are in ./admin.ts.
 // Prices come from getEffectivePrices (./pricing.ts): the sale price while a sale is on.
-import { and, asc, eq, inArray } from "drizzle-orm";
-import { products, productVariants, type StoreExecutor } from "@/db";
+import { and, asc, eq, exists, ilike, inArray, or, sql } from "drizzle-orm";
+import { prices, products, productVariants, type StoreExecutor } from "@/db";
 import type { Market } from "@/lib/markets";
 import { medicineSaleCheck } from "@/lib/medicines/rules";
 import { restrictedSaleCheck } from "@/lib/restricted/rules";
@@ -72,8 +72,24 @@ function shopOptions(
   }));
 }
 
-/** Which live products to load: by slug (one or several), and at most `limit` of them, in shop order. */
-type ProductScope = { slugs?: readonly string[]; limit?: number };
+/**
+ * Which live products to load: by slug (one or several), and at most `limit` of them after skipping `offset`,
+ * in shop order. `category`, `availability` and `search` (words in the title, summary or search text) narrow
+ * it; `listedOnly` keeps only products shown in this market (coming soon, or priced here), so a page of
+ * `limit` holds that many products when there are (the public API's paging).
+ */
+export type ProductScope = {
+  slugs?: readonly string[];
+  limit?: number;
+  offset?: number;
+  category?: string;
+  availability?: "available" | "preorder" | "coming_soon";
+  search?: string;
+  listedOnly?: boolean;
+};
+
+/** "50%_off" matches itself, not anything: LIKE's wildcards escaped. */
+const likeEscape = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 /**
  * Build the storefront shape of the live products in scope. A fixed number of queries whatever the size of
@@ -118,10 +134,39 @@ async function loadProducts(
       and(
         eq(products.status, "live"),
         scope.slugs ? inArray(products.slug, [...new Set(scope.slugs)]) : undefined,
+        scope.category ? eq(sql`lower(${products.category})`, scope.category.toLowerCase()) : undefined,
+        scope.availability ? eq(products.availability, scope.availability) : undefined,
+        scope.search
+          ? or(
+              ...[products.title, products.summary, products.searchText].map((c) =>
+                ilike(c, `%${likeEscape(scope.search!)}%`),
+              ),
+            )
+          : undefined,
+        scope.listedOnly
+          ? or(
+              eq(products.availability, "coming_soon"),
+              exists(
+                db
+                  .select({ one: sql`1` })
+                  .from(productVariants)
+                  .innerJoin(prices, eq(prices.variantId, productVariants.id))
+                  .where(
+                    and(
+                      eq(productVariants.productId, products.id),
+                      variantSellable,
+                      eq(prices.country, market.key),
+                      eq(prices.currency, market.currency),
+                    ),
+                  ),
+              ),
+            )
+          : undefined,
       ),
     )
     .orderBy(asc(products.sortOrder), asc(products.title), asc(products.id))
-    .limit(scope.limit ?? Number.MAX_SAFE_INTEGER);
+    .limit(scope.limit ?? Number.MAX_SAFE_INTEGER)
+    .offset(scope.offset ?? 0);
   if (rows.length === 0) return [];
   const productIds = rows.map((r) => r.id);
 

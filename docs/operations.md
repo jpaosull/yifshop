@@ -456,7 +456,7 @@ sends its own.
 ## Scheduled jobs
 
 Some work can't wait for someone to open a page: retrying what failed halfway, and trimming tables that
-grow without limit. Six jobs do it, in `src/lib/jobs`. Each calls the functions the rest of the app already
+grow without limit. Seven jobs do it, in `src/lib/jobs`. Each calls the functions the rest of the app already
 uses (it adds no rule of its own) and is safe to run twice or at the same time as itself.
 
 | Job | What it does | Reuses |
@@ -467,6 +467,7 @@ uses (it adds no rule of its own) and is safe to run twice or at the same time a
 | `subscriptions` | Subscriptions `pending` for 10 minutes are started again, and `subscription_not_started` is raised for any that still are. Open `subscription_cancel_needed` exceptions retry the Stripe cancel. Open `subscription_still_running` exceptions cancel again in Stripe and resolve on success. An exception is left alone for 5 minutes after its last change and after 10 failed tries is left for staff. | `startOrderSubscriptions`, `flagStalledSubscriptions`, `cancelStoppedSubscriptions`, `recancelInStripe` |
 | `notifications` | Back-in-stock emails: sign-ups for a variant whose stock came back (marked by the inventory core) are emailed once, while the variant can be bought. A sign-up whose variant sold out again waits for the next restock. | `sendBackInStockEmails` |
 | `cleanup` | Deletes expired rate-limit rows (ours and Better Auth's), customer sessions and sign-in tokens, admin sign-in links (a day after expiry) and sessions (a week after), carts past their expiry (30 days untouched), Stripe events processed more than 90 days ago, newsletter sign-ups whose link expired more than 30 days ago, and uploaded photos (`media_assets`) that no product, variant or option value uses, a week after upload, from storage first and then the table. Removes the saved priced cart (email, address) from payments that never became an order 60 days after they started. Retention periods: `RETENTION` in `cleanup.ts`. | `purgeExpiredRateLimits`, `purgeExpiredPending`, `purgeUnusedMedia` |
+| `indexnow` | Off unless `discoverability.indexNow` is on in `src/shop.config.ts` and the shop has a public address. Tells IndexNow about product pages published, changed or taken down since the last run; a refused call is sent again next run ([discoverability](discoverability.md)). | `notifyIndexNow` |
 
 Never touched by a job: orders and their lines, payments (apart from the abandoned cart copy), refunds, the audit
 log, the status log, stock movements and the newsletter consent log.

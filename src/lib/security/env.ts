@@ -197,6 +197,19 @@ export const env = {
       .join(" "),
   /** Origins fetch/XHR may reach (CSP connect-src), from CSP_CONNECT_ORIGINS. */
   cspConnectOrigins: () => optional("CSP_CONNECT_ORIGINS") ?? "",
+  /**
+   * The IndexNow key (src/lib/discoverability/indexnow.ts), served at /indexnow-key.txt for search engines to
+   * check. Public by design. INDEXNOW_KEY (8 to 128 letters, digits or dashes) sets your own; unset, one is
+   * derived from BETTER_AUTH_SECRET (one-way), so it stays the same between deploys without any setup.
+   */
+  indexNowKey: () => {
+    const own = optional("INDEXNOW_KEY")?.trim();
+    if (own && /^[A-Za-z0-9-]{8,128}$/.test(own)) return own;
+    return createHash("sha256")
+      .update(`indexnow:${secret("BETTER_AUTH_SECRET", "better-auth")}`)
+      .digest("hex")
+      .slice(0, 32);
+  },
   /** Passkey relying party id: the bare host, e.g. example.com. */
   passkeyRpId: () => new URL(requiredInProd("BETTER_AUTH_URL", "http://localhost:3000")).hostname,
 };

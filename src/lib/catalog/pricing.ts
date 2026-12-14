@@ -167,6 +167,8 @@ export type EffectivePrice = {
   onSale: boolean;
   /** When the sale ends, when it is on and has an end. */
   saleEndsAt: Date | null;
+  /** When the sale started, when it is on and was given a start (feeds give the sale's dates). */
+  saleStartsAt?: Date | null;
   /**
    * Omnibus markets, while a sale price is charged: the lowest price of the 30 days before it started. Null
    * when no price was charged before the sale (no reference price: not shown as a sale).
@@ -303,6 +305,7 @@ export function resolveEffectivePrice(
     compareAtMinor: shown ? wasMinor : null,
     onSale: shown,
     saleEndsAt: row.saleEndsAt,
+    saleStartsAt: row.saleStartsAt,
     lowestPrior30dMinor: lowest,
   };
 }

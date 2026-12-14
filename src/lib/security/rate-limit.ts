@@ -43,6 +43,11 @@ export const RATE_LIMITS = {
   apiTokenRequestsPerToken: { limit: 120, windowSeconds: 60 },
   /** Orders read in full (MCP get_order) per API token: customers' addresses, so not in bulk. */
   mcpOrderReadsPerToken: { limit: 300, windowSeconds: 60 * 60 },
+  /**
+   * Read-only public API calls (/api/public, docs/discoverability.md) per IP. Pages, feeds, llms.txt and the
+   * sitemap are never limited: crawlers read those like anyone else.
+   */
+  publicApiPerIp: { limit: 60, windowSeconds: 60 },
   /** Calls to /api/mcp with a missing, unknown, expired or revoked token, per IP. */
   apiTokenFailuresPerIp: { limit: 20, windowSeconds: 10 * 60 },
 } as const;

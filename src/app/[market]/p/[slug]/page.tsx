@@ -2,12 +2,18 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { cache } from "react";
+import { siteUrl } from "@/app/_brand/site";
 import { ProductView } from "@/components/catalog/ProductView";
+import { Breadcrumbs } from "@/components/seo/Breadcrumbs";
+import { JsonLd } from "@/components/seo/JsonLd";
 import { getShopProduct } from "@/lib/catalog";
 import { resolveVariant } from "@/lib/catalog/variant-select";
 import { checkoutAvailabilityForRequest } from "@/lib/checkout/availability";
 import { productExpressRates } from "@/lib/checkout/express";
+import { listShippingOptions } from "@/lib/checkout/pricing";
 import { getDb } from "@/lib/db";
+import { productMarkets } from "@/lib/discoverability/catalogue";
+import { breadcrumbJsonLd } from "@/lib/discoverability/jsonld";
 import { alternatesFor, getMarket, type Market, marketPath } from "@/lib/markets";
 import { loadMedicines } from "@/lib/medicines/data";
 import { paymentsConfigured } from "@/lib/payments";
@@ -35,7 +41,8 @@ export async function generateMetadata({ params }: PageProps<"/[market]/p/[slug]
   return {
     title: product.title,
     description,
-    alternates: alternatesFor(m.code, `/p/${slug}`),
+    // hreflang only between the markets this product is shown in: the others answer 404.
+    alternates: alternatesFor(m.code, `/p/${slug}`, await productMarkets(getDb(), product.id)),
     openGraph: {
       title: product.title,
       description,
@@ -59,10 +66,11 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
     checkoutAvailabilityForRequest(getDb(), m.code),
   ]);
   if (!product) notFound();
-  const [subscribe, query, medicines] = await Promise.all([
+  const [subscribe, query, medicines, shipping] = await Promise.all([
     getSubscribeOffer(getDb(), product.id),
     searchParams,
     product.medicine ? loadMedicines(getDb(), [product.id]) : null,
+    listShippingOptions(getDb(), m.key, m.currency),
   ]);
   // ?variant=<id> or ?size=m&colour=navy opens on that variant, so a shared link or a reload keeps the
   // choice. The canonical URL (generateMetadata) stays without parameters.
@@ -81,8 +89,14 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
     product.availability !== "coming_soon"
       ? await productExpressRates(getDb(), m)
       : null;
+  const crumbs = [
+    { name: shop.name, path: "" },
+    { name: product.title, path: `/p/${product.slug}` },
+  ];
   return (
     <main id="main" className="mx-auto w-full max-w-[1200px] px-4 py-8 sm:px-6 sm:py-12">
+      <Breadcrumbs items={crumbs.map((c) => ({ name: c.name, href: marketPath(m.code, c.path) }))} />
+      <JsonLd data={breadcrumbJsonLd(siteUrl(), m, crumbs)} />
       <ProductView
         product={product}
         market={m}
@@ -91,6 +105,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
         variantId={variant?.id ?? null}
         medicine={medicines?.get(product.id) ?? null}
         express={expressRates && publishableKey ? { publishableKey, rates: expressRates } : null}
+        shipping={shipping}
       />
     </main>
   );

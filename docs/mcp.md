@@ -115,6 +115,7 @@ Each tool needs a scope on the token **and** the permission in your role that th
 | `subscriptions_summary` | Subscriptions per status and the next renewals | `subscriptions:read` |
 | `exceptions_queue` | Problems waiting for a person | `exceptions:resolve` |
 | `list_discounts` | Discount codes, their limits and use | `discounts:write` |
+| `discoverability_report` | The Search and AI checklist: how many live products have a description, photos with alt text, the details their category suggests, barcodes and food information; policy pages; each market's Google feed; crawler and IndexNow settings ([discoverability](discoverability.md)) | `catalogue:read` |
 
 ### Change (only with the scope ticked)
 

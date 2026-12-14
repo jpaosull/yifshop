@@ -159,6 +159,30 @@ export interface ShopConfig {
      */
     commonLogo: { registerUrl: string | null; image: string | null; alt: string };
   };
+  /**
+   * How search engines and AI assistants find and read the shop (docs/discoverability.md). Left out: everyone
+   * may crawl, the Google feed leaves out age-restricted products and medicines, and IndexNow is off.
+   */
+  discoverability?: {
+    /** Search engines (Googlebot, Bingbot and every other crawler not named below). "block" hides the shop. */
+    searchEngines: "allow" | "block";
+    /**
+     * AI crawlers (GPTBot, ClaudeBot, Claude-SearchBot, PerplexityBot, Google-Extended, Applebot-Extended,
+     * CCBot, ...). "allow": all of them. "search-only": the ones that fetch pages to answer a question or
+     * cite the shop in AI search, not the ones that collect pages to train models. "block": none of them.
+     */
+    aiCrawlers: "allow" | "search-only" | "block";
+    /**
+     * The Google Merchant Center feed (/feeds/google/<market>.xml) leaves out age-restricted products and
+     * medicines unless switched on here: Google has its own policies for them, by country.
+     */
+    googleFeed: { restricted: boolean; medicines: boolean };
+    /**
+     * IndexNow: tell Bing, Yandex, Seznam, Naver and others when a product is published, changed or taken
+     * down, through the `indexnow` job. Off by default; the key is made for you (INDEXNOW_KEY sets your own).
+     */
+    indexNow: boolean;
+  };
 }
 
 export const shop: ShopConfig = {
@@ -214,5 +238,11 @@ export const shop: ShopConfig = {
     pharmacyOnlyReview: "always",
     noDiscounts: [],
     commonLogo: { registerUrl: null, image: null, alt: "EU common logo: check that we are registered" },
+  },
+  discoverability: {
+    searchEngines: "allow",
+    aiCrawlers: "allow",
+    googleFeed: { restricted: false, medicines: false },
+    indexNow: false,
   },
 };

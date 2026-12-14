@@ -39,6 +39,10 @@ export type JobContext = {
   media?: MediaStorage | null;
   /** The restricted-goods payment provider (the payments job looks up its payments). Left out: the configured one. */
   restricted?: RestrictedPaymentProvider | null;
+  /** Outbound HTTP for the indexnow job. Left out: fetch. Tests pass a fake. */
+  http?: (url: string, init: RequestInit) => Promise<{ ok: boolean; status: number }>;
+  /** Overrides shop.config.ts discoverability.indexNow (tests). */
+  indexNow?: boolean;
 };
 
 export type JobOutcome = {
@@ -65,6 +69,7 @@ export const JOB_NAMES = [
   "subscriptions",
   "notifications",
   "cleanup",
+  "indexnow",
 ] as const;
 export type JobName = (typeof JOB_NAMES)[number];
 

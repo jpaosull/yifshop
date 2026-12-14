@@ -67,6 +67,8 @@ export function can(role: AdminRole, permission: Permission): boolean {
 /** Admin sections shown in the nav, with the permission needed to open each. */
 export const ADMIN_SECTIONS = [
   { slug: "catalogue", title: "Catalogue", permission: "catalogue:read" },
+  // How search engines and AI assistants see the shop: a checklist and the public files (src/lib/discoverability).
+  { slug: "discoverability", title: "Search and AI", permission: "catalogue:read" },
   { slug: "orders", title: "Orders", permission: "orders:read" },
   { slug: "customers", title: "Customers", permission: "customers:read" },
   { slug: "newsletter", title: "Newsletter", permission: "newsletter:read" },

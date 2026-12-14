@@ -1,6 +1,7 @@
 import { siteUrl } from "@/app/_brand/site";
 import { AddToCartForm, type ProductExpress } from "@/components/cart/AddToCartForm";
 import { WaitlistForm } from "@/components/cart/WaitlistForm";
+import { JsonLd } from "@/components/seo/JsonLd";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Separator } from "@/components/ui/separator";
 import type { ShopProduct } from "@/lib/catalog";
@@ -8,6 +9,7 @@ import { comingSoonLabel, preorderLabel } from "@/lib/catalog/availability";
 import { productStructuredData } from "@/lib/catalog/seo";
 import { defaultVariant, photoIndexFor, selectionOf, variantById } from "@/lib/catalog/variant-select";
 import { HOLD_MINUTES } from "@/lib/checkout/config";
+import type { ShippingOption } from "@/lib/checkout/quote";
 import type { Market } from "@/lib/markets";
 import type { MedicineDetails } from "@/lib/medicines/data";
 import { returnRuleText } from "@/lib/returns/rules";
@@ -45,6 +47,7 @@ export function ProductView({
   variantId = null,
   medicine = null,
   express = null,
+  shipping,
 }: {
   product: ShopProduct;
   market: Market;
@@ -58,6 +61,8 @@ export function ProductView({
   medicine?: MedicineDetails | null;
   /** Express checkout buttons for this item (the product page decides; src/lib/checkout/express.ts). */
   express?: ProductExpress | null;
+  /** The market's delivery rates, for the structured data's shippingDetails. Left out: not given. */
+  shipping?: readonly ShippingOption[];
 }) {
   const paragraphs = product.description
     .split(/\n\s*\n/)
@@ -173,7 +178,7 @@ export function ProductView({
           ) : null}
           <ProductDetails product={product} />
         </div>
-        <ProductJsonLd product={product} market={market} open={open} />
+        <ProductJsonLd product={product} market={market} open={open} shipping={shipping} />
       </article>
     </VariantProvider>
   );
@@ -181,22 +186,26 @@ export function ProductView({
 
 /**
  * Product structured data (schema.org) for search engines: a ProductGroup with its variants when the product
- * has options, else a Product (src/lib/catalog/seo.ts).
+ * has options, else a Product (src/lib/catalog/seo.ts), with the return policy and delivery rates.
  */
-function ProductJsonLd({ product, market, open }: { product: ShopProduct; market: Market; open: boolean }) {
+function ProductJsonLd({
+  product,
+  market,
+  open,
+  shipping,
+}: {
+  product: ShopProduct;
+  market: Market;
+  open: boolean;
+  shipping?: readonly ShippingOption[];
+}) {
   const data = productStructuredData(product, market, {
     baseUrl: siteUrl(),
     brand: shop.name,
     fallbackDescription: shop.description,
     open,
+    shipping,
+    returnWindowDays: shop.returnWindowDays,
   });
-  // "<" escaped so no value can close the script element.
-  const json = JSON.stringify(data).replace(/</g, "\\u003c");
-  return (
-    <script
-      type="application/ld+json"
-      // biome-ignore lint/security/noDangerouslySetInnerHtml: JSON-LD data block, "<" escaped above.
-      dangerouslySetInnerHTML={{ __html: json }}
-    />
-  );
+  return <JsonLd data={data} />;
 }

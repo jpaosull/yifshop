@@ -15,7 +15,7 @@
   <a href="https://github.com/jpaosull/yifshop/actions/workflows/ci.yml"><img src="https://github.com/jpaosull/yifshop/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="docs/mcp.md"><img src="https://img.shields.io/badge/MCP-server%20built%20in-black.svg" alt="MCP server built in"></a>
   <a href="docs/ai-tools.md#3-the-claude-code-plugin"><img src="https://img.shields.io/badge/Claude%20Code-plugin-D97757.svg" alt="Claude Code plugin"></a>
-  <a href="public/llms.txt"><img src="https://img.shields.io/badge/llms.txt-available-green.svg" alt="llms.txt"></a>
+  <a href="llms.txt"><img src="https://img.shields.io/badge/llms.txt-available-green.svg" alt="llms.txt"></a>
 </p>
 
 <p align="center">
@@ -45,7 +45,8 @@ It checks your computer, gets the code, starts the database, asks what you sell 
 - **Run your live shop by chatting.** Every shop has its own MCP server. Connect Claude (or Claude Code, Cursor, VS Code) from **Connect Claude** in the admin and ask "which orders haven't shipped?" or "put the mug on sale at 20% until Sunday". It previews every change, asks first, and logs it.
 - **A Claude Code plugin.** `/plugin marketplace add jpaosull/yifshop`, then `/plugin install yifshop@yifshop`, to start a shop, search the docs or connect to a shop from any folder.
 - **One command for everything.** `pnpm yifshop` lists every command the shop has, with help.
-- **Docs AI tools can read.** [`llms.txt`](public/llms.txt) points any AI tool at the real docs.
+- **Docs AI tools can read.** [`llms.txt`](llms.txt) points any AI tool at the real docs.
+- **Easy to find for search engines and AI assistants.** Every shop serves its own `llms.txt`, `agents.md`, a sitemap with every market, product structured data, a Google Merchant Center feed and a read-only public API, from live data. Choose which AI crawlers may read it. [More](docs/discoverability.md).
 
 Setup for each tool is in [the AI toolkit guide](docs/ai-tools.md); the MCP server in detail in [docs/mcp.md](docs/mcp.md).
 
@@ -171,10 +172,11 @@ Yifshop gives you a working shop, not legal or tax advice. The tax code assumes 
 - [Delivery dates, click and collect, and capacity](docs/delivery-dates.md): collection points, delivery or collection days and time slots, daily limits and the orders due list, off by default.
 - [Age-restricted products](docs/restricted-products.md): alcohol, tobacco and vapes, off by default; the switches, age checks and payment providers.
 - [Medicines](docs/medicines.md): non-prescription medicines, off by default; ingredient and clash checks, health questions, limits, the pharmacist's review queue and the EU common logo.
+- [Search engines and AI assistants](docs/discoverability.md): the shop's llms.txt and agents.md, structured data, sitemap, Google feed, public API, crawler settings and IndexNow.
 - [Deploy guide](docs/deploy.md) and [deploying with an agent](docs/deploy-with-an-agent.md).
 - [Taking new versions](docs/updating.md).
 - [Start a shop with an AI agent](docs/start.md): the steps an agent follows from the one-prompt start.
-- [The Yifshop AI toolkit](docs/ai-tools.md): the shop skills, the MCP server, the Claude Code plugin, `pnpm yifshop`, `npx create-yifshop` and [`llms.txt`](public/llms.txt).
+- [The Yifshop AI toolkit](docs/ai-tools.md): the shop skills, the MCP server, the Claude Code plugin, `pnpm yifshop`, `npx create-yifshop` and [`llms.txt`](llms.txt).
 - [Contributing](CONTRIBUTING.md) and [reporting a vulnerability](SECURITY.md).
 
 ## Licence

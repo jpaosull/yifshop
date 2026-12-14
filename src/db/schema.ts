@@ -4,6 +4,7 @@ export * from "./tables/admin";
 export * from "./tables/api-tokens";
 export * from "./tables/auth";
 export * from "./tables/catalog";
+export * from "./tables/discoverability";
 export * from "./tables/fulfilment";
 export * from "./tables/gifts";
 export * from "./tables/inventory";
