@@ -26,7 +26,6 @@ import type { AuditActor } from "@/lib/audit";
 import { writeAudit } from "@/lib/audit";
 import type { EmailSender } from "@/lib/auth/email";
 import { lineTitle } from "@/lib/catalog";
-import { HOLD_MINUTES } from "@/lib/checkout/config";
 import { eurBooks } from "@/lib/checkout/fx";
 import { type CheckoutSnapshot, parseSnapshot } from "@/lib/checkout/start-payment";
 import { ukVatNumber } from "@/lib/checkout/uk";
@@ -46,6 +45,7 @@ import { planCapacity, raiseDueDatePassed, raiseOverCapacity } from "@/lib/sched
 import { planSellingOrder, raiseOverLimit } from "@/lib/selling/order";
 import { recordSubscriptionsForOrder, type SubscribedLine } from "@/lib/subscriptions/core";
 import { issueGuestAccessToken } from "./access";
+import { getChangeWindowMinutes, minutesText } from "./change-window";
 import { holdForChecks } from "./checks";
 import { moveOrder, nextOrderNumber } from "./status";
 
@@ -187,8 +187,11 @@ async function raiseDuplicatePayment(
 }
 
 /**
- * A paid order's next step: the hold (the customer's window to fix details or cancel), or straight to
- * processing when the shop has no hold. The caller holds the order's lock.
+ * A paid order's next step: the hold (the customer's change window, when the owner has switched it on in
+ * Settings, Orders), or straight to processing. The caller holds the order's lock.
+ *
+ * `hold: false` skips the window whatever the setting: subscription renewals (nobody placed them just now)
+ * and orders staff mark as paid from a draft (staff took the order and its details themselves).
  */
 export async function startFulfilment(
   tx: StoreTx,
@@ -199,10 +202,10 @@ export async function startFulfilment(
 ) {
   // Checks still to pass (an age verification): the order waits for them in awaiting_checks.
   if (await holdForChecks(tx, orderId, actor)) return;
-  // Subscription renewals skip the hold: nobody placed them just now, so there is nothing to fix in a hurry.
-  if (HOLD_MINUTES > 0 && opts.hold !== false) {
-    await moveOrder(tx, orderId, "paid", "held", actor, `Hold for ${HOLD_MINUTES} minutes for changes`, {
-      holdUntil: new Date(now.getTime() + HOLD_MINUTES * 60_000),
+  const minutes = opts.hold === false ? 0 : await getChangeWindowMinutes(tx);
+  if (minutes > 0) {
+    await moveOrder(tx, orderId, "paid", "held", actor, `Hold for ${minutesText(minutes)} for changes`, {
+      holdUntil: new Date(now.getTime() + minutes * 60_000),
     });
   } else {
     await moveOrder(tx, orderId, "paid", "processing", actor, opts.reason ?? "Ready to prepare");
