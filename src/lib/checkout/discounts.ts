@@ -19,6 +19,8 @@ export type DiscountDef = {
   perCustomerLimit: number | null;
   redemptionCount: number;
   active: boolean;
+  /** A staff discount on an admin draft: only this cart may use it (pricing.ts). Absent or null: any cart. */
+  cartId?: string | null;
 };
 
 export type DiscountContext = {
@@ -123,6 +125,7 @@ export async function findDiscountByCode(db: StoreExecutor, code: string): Promi
       perCustomerLimit: discounts.perCustomerLimit,
       redemptionCount: discounts.redemptionCount,
       active: discounts.active,
+      cartId: discounts.cartId,
     })
     .from(discounts)
     .where(eq(discounts.code, normal))

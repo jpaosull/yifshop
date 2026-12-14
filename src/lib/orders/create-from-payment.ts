@@ -8,8 +8,10 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import {
   carts,
+  customers,
   discountRedemptions,
   discounts,
+  draftOrders,
   exceptions,
   locations,
   orderLines,
@@ -259,12 +261,16 @@ export async function insertOrderFromSnapshot(
     : null;
   const number = await nextOrderNumber(tx);
   const books = eurBooks(q.totalMinor, q.currency);
+  // An admin draft made for an account and paid with that account's own email (a payment link the customer
+  // paid as a guest, or staff marking it paid): the order is the account's, as if they had been signed in.
+  const customerId =
+    snap.customerId ?? (snap.cartId ? await draftCustomerFor(tx, snap.cartId, snap.email) : null);
 
   const [order] = await tx
     .insert(orders)
     .values({
       number,
-      customerId: snap.customerId,
+      customerId,
       email: snap.email,
       market: q.market,
       currency: q.currency,
@@ -424,7 +430,7 @@ export async function insertOrderFromSnapshot(
     await tx.insert(discountRedemptions).values({
       discountId: q.discount.id,
       orderId,
-      customerId: snap.customerId,
+      customerId,
       email: snap.email,
       amountMinor: q.discountMinor,
       currency: q.currency,
@@ -469,6 +475,17 @@ export async function insertOrderFromSnapshot(
     newsletterConfirmation = consent.confirmation;
   }
   return { orderId, number, newsletterConfirmation, otherOrderId: cartOrderId };
+}
+
+/** The account an admin draft's cart was made for, when the order's email is that account's own. */
+async function draftCustomerFor(tx: StoreTx, cartId: string, email: string): Promise<string | null> {
+  const [row] = await tx
+    .select({ id: customers.id })
+    .from(draftOrders)
+    .innerJoin(customers, eq(customers.id, draftOrders.customerId))
+    .where(and(eq(draftOrders.cartId, cartId), sql`lower(${customers.email}) = lower(${email})`))
+    .limit(1);
+  return row?.id ?? null;
 }
 
 /**

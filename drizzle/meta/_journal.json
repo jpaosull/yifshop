@@ -183,6 +183,13 @@
       "when": 1797213607313,
       "tag": "0025_review_fixes",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797244605168,
+      "tag": "0026_customers_and_draft_orders",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,5 @@
-// Checkout links for carts a shopper's AI assistant made (the shopping MCP server, src/lib/mcp/shopping).
+// Checkout links for carts a shopper's AI assistant made (the shopping MCP server, src/lib/mcp/shopping),
+// and for admin draft orders staff send to a customer to pay (src/lib/admin-data/drafts.ts).
 //
 // The assistant never holds the cart itself: it gets a link with a random token (only its hash is stored)
 // that works for CART_LINK_HOURS. Opening it gives the browser a fresh cart cookie for that cart and goes to
@@ -8,8 +9,8 @@
 // trigger clears link_expires_at, drizzle/0025_review_fixes.sql), a payment started or a customer signed in
 // to it stops the link, so whoever else has the link (the chat, the assistant) never sees or changes what
 // the customer did with it.
-import { and, eq, gt, isNull, sql } from "drizzle-orm";
-import { carts, payments, type StoreExecutor } from "@/db";
+import { and, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { carts, draftOrders, payments, type StoreExecutor } from "@/db";
 import { CART_TTL_DAYS } from "@/lib/checkout/config";
 import type { MarketKey } from "@/lib/markets";
 import { randomToken, sha256Hex } from "@/lib/security/tokens";
@@ -30,12 +31,26 @@ export async function createCartLink(
   db: StoreExecutor,
   cartId: string,
   now: Date = new Date(),
+  opts: {
+    /** How long the link works (default CART_LINK_HOURS). */
+    hours?: number;
+    /**
+     * Keep the cart at least this long (an admin draft's cart outlives an unused link, so staff can send
+     * another). Default: the cart lasts exactly as long as the link.
+     */
+    keepCartDays?: number;
+  } = {},
 ): Promise<{ token: string; expiresAt: Date }> {
   const token = randomToken();
-  const expiresAt = new Date(now.getTime() + CART_LINK_HOURS * 3_600_000);
+  const expiresAt = new Date(now.getTime() + (opts.hours ?? CART_LINK_HOURS) * 3_600_000);
+  const keep = opts.keepCartDays ? new Date(now.getTime() + opts.keepCartDays * 86_400_000) : expiresAt;
   await db
     .update(carts)
-    .set({ linkTokenHash: hashCartLinkToken(token), linkExpiresAt: expiresAt, expiresAt })
+    .set({
+      linkTokenHash: hashCartLinkToken(token),
+      linkExpiresAt: expiresAt,
+      expiresAt: keep > expiresAt ? keep : expiresAt,
+    })
     .where(eq(carts.id, cartId));
   return { token, expiresAt };
 }
@@ -44,8 +59,8 @@ export type CartLinkClaim =
   { ok: true; cartId: string; cartToken: string } | { ok: false; reason: "invalid" | "expired" | "used" };
 
 export const CART_LINK_MESSAGES: Record<Exclude<CartLinkClaim, { ok: true }>["reason"], string> = {
-  invalid: "That cart link doesn't work. Ask your assistant for a new one, or shop here directly.",
-  expired: `That cart link has expired (they last ${CART_LINK_HOURS} hours). Ask your assistant for a new one, or shop here directly.`,
+  invalid: "That cart link doesn't work. Ask whoever sent it for a new one, or shop here directly.",
+  expired: "That cart link has expired. Ask whoever sent it for a new one, or shop here directly.",
   used: "That cart has already been opened and changed in another browser, so the link no longer works.",
 };
 
@@ -85,8 +100,12 @@ export async function claimCartLink(
         gt(carts.linkExpiresAt, now),
         isNull(carts.convertedOrderId),
         isNull(carts.customerId),
-        isNull(carts.email),
-        isNull(carts.shippingAddress),
+        // No checkout details typed in yet, unless staff put them there: an admin draft's link opens at a
+        // checkout already filled in with what the customer told them (src/lib/admin-data/drafts.ts).
+        or(
+          and(isNull(carts.email), isNull(carts.shippingAddress)),
+          sql`exists (select 1 from ${draftOrders} where ${draftOrders.cartId} = ${carts.id})`,
+        ),
         sql`not exists (select 1 from ${payments} where ${payments.cartId} = ${carts.id})`,
       ),
     )

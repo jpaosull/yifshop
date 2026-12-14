@@ -454,6 +454,29 @@ Webhook events to enable, besides the checkout ones: `invoice.paid`, `invoice.pa
 (the shop then shows it cancelled and emails the customer); Stripe's own customer emails can stay off, the shop
 sends its own.
 
+## Customers and orders staff create
+
+For a customer who orders by phone, email or in person. Code: `src/lib/admin-data/customer-accounts.ts` and `src/lib/admin-data/drafts.ts`; screens under `/admin/customers` and `/admin/orders/drafts`. Tests: `test/admin/customers.test.ts`, `test/checkout/draft-orders.test.ts`.
+
+### Adding and editing a customer
+
+**Add customer** on the Customers list makes an ordinary customer account (the same `customers` row a sign-up makes, unverified until they first sign in) plus a `customer_profiles` row with what staff hold: phone, a default delivery address checked like a checkout address for its market, and a private staff note. One account per email, whatever its case. Ticking "The customer asked to be subscribed" starts the newsletter's double opt-in with the source `staff_recorded` (they still confirm from the email; staff never subscribe anyone). "Email them an invitation" (off by default) sends a short email pointing to the sign-in page. Staff can edit the same fields on the customer page; the email only until the customer has signed in with it. The audit log records which fields changed, never their values. The customer's data export includes the profile and any unfinished drafts, and erasure deletes both.
+
+Permissions: `customers:create`, `customers:update` (owner, staff, support).
+
+### Draft orders
+
+**Create order** (Orders list, or a customer's page) starts a draft: a market, then an existing customer or a guest email and name. A draft owns an ordinary server-side cart, so everything is the shop's own checkout code: items are added through `addLine` (personalised fields, stock, purchase limits, module checks), prices come from `getEffectivePrices`, and the totals, tax, delivery, collection, dates and capacity, gift options and discount codes from `priceCart` and `prepareCheckout`. Staff never type a unit price. Drafts are listed on the **Drafts** tab until finished or deleted; one untouched for 30 days is cleared with its cart.
+
+A **staff discount** (percent or amount off, with a reason; needs `discounts:write`) is a single-use discount code that only works on that draft's cart (`discounts.cart_id`), so it is priced, shown on the order and redeemed like any code, and stays out of the Discounts list. An order takes one discount: a code the customer gave, or a staff discount.
+
+Finishing a draft:
+
+- **Send a payment link** (`orders:create`): the draft's email, address, delivery option and discount are put on the cart and a cart link (`src/lib/cart/link.ts`) is made for 7 days, emailed unless unticked and shown to copy. The customer opens it at checkout and pays through the normal path with every check; their order is linked to the draft's account when they pay with its email. Any change to the draft stops the link (the same database trigger as other cart links). Collection, a chosen day and gift choices are picked again by the customer at checkout.
+- **Mark as paid** (`orders:mark_paid`: owner, staff): for money taken outside the shop (cash, card terminal, bank transfer, other) with a reference. The order is made by `insertOrderFromSnapshot` with an `offline` payment, as a bank-transfer order is: stock committed, the status log written by `moveOrder` with the method and reference, fulfilment started, and the normal confirmation email unless "Don't email the customer" is ticked. A draft with anything a module needs the customer's own answers for (a date of birth for an age-restricted item, health questions for a medicine) or with a subscription can't be marked paid: send a payment link instead.
+
+Every step is a `MutationSpec` (`draft_order.*` in the audit log). The owner MCP server has no draft or customer-creation tools yet.
+
 ## Scheduled jobs
 
 Some work can't wait for someone to open a page: retrying what failed halfway, and trimming tables that

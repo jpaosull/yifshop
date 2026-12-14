@@ -56,3 +56,16 @@ export function signInLinkEmail(opts: {
   const html = `<p>Use this link to sign in to ${escapeHtml(who)}. It works once and expires in ${opts.minutes} minutes.</p><p><a href="${escapeHtml(opts.url)}">Sign in</a></p><p>If you didn't ask for this, you can ignore this email.</p>`;
   return { to: opts.to, subject, text, html };
 }
+
+/**
+ * Staff added an account for this customer in the admin and ticked "Email them an invitation". No link that
+ * signs them in: it points at the shop's ordinary sign-in page, where they ask for their own one-time link
+ * with this address (the customer sign-in flow), which also confirms the address.
+ */
+export function accountInvitationEmail(opts: { to: string; name: string; signInUrl: string }): OutboundEmail {
+  const hello = opts.name ? `Hello ${opts.name},` : "Hello,";
+  const subject = `Your ${shop.name} account`;
+  const text = `${hello}\n\nWe've set up an account for you at ${shop.name} with this email address, so you can see your orders and where they are.\n\nTo sign in, go to ${opts.signInUrl} and enter this email address. We'll email you a one-time sign-in link. No password needed.\n\nIf you didn't expect this, you can ignore this email.`;
+  const html = `<p>${escapeHtml(hello)}</p><p>We've set up an account for you at ${escapeHtml(shop.name)} with this email address, so you can see your orders and where they are.</p><p><a href="${escapeHtml(opts.signInUrl)}">Sign in</a> with this email address and we'll email you a one-time sign-in link. No password needed.</p><p>If you didn't expect this, you can ignore this email.</p>`;
+  return { to: opts.to, subject, text, html };
+}

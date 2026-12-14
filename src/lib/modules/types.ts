@@ -59,7 +59,12 @@ export type ProductFeature =
   /** Bought with the express wallet buttons on its own page (no checkout form). */
   | "express"
   /** Put in a cart by a shopper's AI assistant (the shopping MCP server's create_cart). */
-  | "assistant_cart";
+  | "assistant_cart"
+  /**
+   * In an admin draft order that staff mark as paid (src/lib/admin-data/drafts.ts): nobody is at a checkout
+   * to give the module's answers (a date of birth, health questions), so staff must send a payment link.
+   */
+  | "staff_paid";
 
 /**
  * Why a product can't be sold or can't use a feature. `code` names the case (an error code, an exception

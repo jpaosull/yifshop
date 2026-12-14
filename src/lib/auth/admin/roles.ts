@@ -17,7 +17,22 @@ const CORE_PERMISSIONS = {
   "orders:read": ["owner", "staff", "support", "pharmacist"],
   "orders:update": ["owner", "staff", "support"],
   "orders:refund": ["owner", "staff"],
+  /**
+   * Build draft orders in the admin (phone, email or in-person orders) and email the customer a link to pay
+   * for one at the normal checkout. Nothing is charged or reserved until the customer pays.
+   */
+  "orders:create": ["owner", "staff", "support"],
+  /**
+   * Finish a draft as paid: staff record a payment taken outside the shop (cash, card terminal, bank
+   * transfer), and the order is made and its stock reserved at once. No payment provider vouches for the
+   * money, so like refunds it is owner and staff only.
+   */
+  "orders:mark_paid": ["owner", "staff"],
   "customers:read": ["owner", "staff", "support"],
+  /** Add a customer account in the admin (and invite them to sign in). */
+  "customers:create": ["owner", "staff", "support"],
+  /** Change an account's name, phone, default address and staff note (and its email until it is verified). */
+  "customers:update": ["owner", "staff", "support"],
   "customers:delete": ["owner"],
   /** See the newsletter list and counts, and unsubscribe someone who asks. */
   "newsletter:read": ["owner", "staff"],
