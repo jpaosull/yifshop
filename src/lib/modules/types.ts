@@ -189,6 +189,14 @@ export type ModuleAdminSection = {
   slug: string;
   title: string;
   permission: string;
+  /** Under which section in the sidebar (a core or module slug); default none, a top-level item. */
+  parent?: string;
+  /** "main" (default), "channels" (Sales channels) or "settings" (a card on the Settings page). */
+  area?: "main" | "channels" | "settings";
+  /** A lucide icon name in kebab-case ("pill"), shown in the sidebar; unknown names fall back to a tag. */
+  icon?: string;
+  /** One line shown on the Settings page (settings sections). */
+  description?: string;
   /**
    * Its pages: "" is /admin/<slug>, "ingredients" is /admin/<slug>/ingredients, and ":id" matches any one
    * segment (passed as `param`). Loaded only when asked for.

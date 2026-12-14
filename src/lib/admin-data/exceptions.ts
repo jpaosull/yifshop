@@ -55,6 +55,15 @@ export async function listExceptions(
   return { rows: rows.slice(0, PAGE_SIZE), hasMore: rows.length > PAGE_SIZE, page };
 }
 
+/** How many exceptions are open or in progress (the badge in the admin sidebar). */
+export async function countActiveExceptions(db: StoreExecutor): Promise<number> {
+  const [row] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(exceptions)
+    .where(or(eq(exceptions.status, "open"), eq(exceptions.status, "in_progress")));
+  return row?.n ?? 0;
+}
+
 export async function listActiveAdmins(db: StoreExecutor) {
   return db
     .select({ id: adminUsers.id, name: adminUsers.name, role: adminUsers.role })
