@@ -64,6 +64,11 @@ export type LockedOrder = {
   market: string;
   shippingAddress: PostalAddress | null;
   shippedAt: Date | null;
+  /**
+   * Click and collect: the order is "shipped" by being made ready at its collection point (one shipment
+   * from there, no carrier) and "delivered" when it is collected. Null for a delivery.
+   */
+  collectionLocationId: string | null;
 };
 
 /** Lock the order row for the rest of the transaction. Every change here starts with this. */
@@ -77,6 +82,7 @@ export async function lockOrder(tx: StoreTx, orderId: string): Promise<LockedOrd
       market: orders.market,
       shippingAddress: orders.shippingAddress,
       shippedAt: orders.shippedAt,
+      collectionLocationId: orders.collectionLocationId,
     })
     .from(orders)
     .where(eq(orders.id, orderId))
@@ -467,7 +473,10 @@ export async function createShipment(
     tx,
     items.map((i) => i.orderLineId),
   );
-  const locationId = args.locationId ?? (await pickLocation(tx, items));
+  const locationId = o.collectionLocationId ?? args.locationId ?? (await pickLocation(tx, items));
+  if (o.collectionLocationId && args.locationId && args.locationId !== o.collectionLocationId) {
+    throw new FulfilmentError("This order is collected: its items are made ready at its collection point");
+  }
   await checkItems(tx, o.id, locationId, items, lines);
   const fulfilmentId = await insertShipment(tx, {
     orderId: o.id,
@@ -502,8 +511,10 @@ export async function shipShipment(
   if (f.status !== "pending") throw new FulfilmentError(`This shipment is already ${f.status}`);
   requireShippable(o);
   await checkLocation(tx, f.locationId);
-  await sendLocked(tx, f.id, f.locationId, args.tracking, args.actor, now);
-  await stampOrder(tx, o, args.tracking, now);
+  // Collected, not posted: no carrier or tracking.
+  const tracking = o.collectionLocationId ? NO_TRACKING : args.tracking;
+  await sendLocked(tx, f.id, f.locationId, tracking, args.actor, now);
+  await stampOrder(tx, o, tracking, now);
   const status = await settleOrderStatus(tx, o, args.actor, "Shipment sent", now);
   return { order: o, status };
 }
@@ -729,7 +740,14 @@ export async function sendRemainingUnits(
   actor: AuditActor,
   now: Date,
 ): Promise<string[]> {
-  const groups = await planRemaining(tx, orderId);
+  let groups = await planRemaining(tx, orderId);
+  // A collection order is made ready in one go at its point (units committed elsewhere move there, if it
+  // has them free: fulfilLine).
+  const [o] = await tx
+    .select({ point: orders.collectionLocationId })
+    .from(orders)
+    .where(eq(orders.id, orderId));
+  if (o?.point && groups.size > 0) groups = new Map([[o.point, [...groups.values()].flat()]]);
   // Every variant these shipments take, before the first fulfilment_lines insert locks an order line.
   await lockLineVariants(
     tx,
@@ -786,13 +804,21 @@ export async function shipEverything(
   const now = args.now ?? new Date();
   const o = await lockOrder(tx, args.orderId);
   requireShippable(o);
+  // Collected, not posted: no carrier or tracking.
+  const tracking = o.collectionLocationId ? NO_TRACKING : args.tracking;
   // Units that were short at checkout may be in stock by now.
   await allocateOrder(tx, o.id, args.actor);
-  const ids = await sendPendingShipments(tx, o.id, args.tracking, args.actor, now);
-  ids.push(...(await sendRemainingUnits(tx, o.id, args.tracking, args.actor, now)));
+  const ids = await sendPendingShipments(tx, o.id, tracking, args.actor, now);
+  ids.push(...(await sendRemainingUnits(tx, o.id, tracking, args.actor, now)));
   if (ids.length === 0) throw new FulfilmentError("Nothing is left to send on this order");
-  await stampOrder(tx, o, args.tracking, now);
-  const status = await settleOrderStatus(tx, o, args.actor, "Marked as shipped", now);
+  await stampOrder(tx, o, tracking, now);
+  const status = await settleOrderStatus(
+    tx,
+    o,
+    args.actor,
+    o.collectionLocationId ? "Ready for collection" : "Marked as shipped",
+    now,
+  );
   return { order: o, fulfilmentIds: ids, status };
 }
 
@@ -809,7 +835,8 @@ export async function deliverEverything(
     .update(fulfilments)
     .set({ status: "delivered", deliveredAt: now, updatedAt: now })
     .where(and(eq(fulfilments.orderId, o.id), eq(fulfilments.status, "shipped")));
-  let status = await settleOrderStatus(tx, o, args.actor, "Marked as delivered", now);
+  const reason = o.collectionLocationId ? "Collected" : "Marked as delivered";
+  let status = await settleOrderStatus(tx, o, args.actor, reason, now);
   if (status !== "delivered") {
     const [p] = await tx
       .select({ n: sql<number>`count(*)::int` })
@@ -817,7 +844,7 @@ export async function deliverEverything(
       .where(and(eq(fulfilments.orderId, o.id), eq(fulfilments.status, "pending")));
     if (Number(p?.n ?? 0) > 0) throw new FulfilmentError("Some shipments haven't left yet");
     // A shipped order with no shipment rows (marked by hand before fulfilments existed).
-    await moveOrder(tx, o.id, o.status, "delivered", args.actor, "Marked as delivered", { deliveredAt: now });
+    await moveOrder(tx, o.id, o.status, "delivered", args.actor, reason, { deliveredAt: now });
     o.status = status = "delivered";
   }
   return { order: o, status };

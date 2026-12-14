@@ -10,10 +10,11 @@
  * JavaScript the form posts the variant the server chose from the URL.
  */
 import Link from "next/link";
-import { useActionState, useEffect, useId, useState } from "react";
+import { useActionState, useEffect, useId, useMemo, useState } from "react";
 import { Price } from "@/components/catalog/Price";
 import { useVariant } from "@/components/catalog/VariantContext";
 import { VariantPicker } from "@/components/catalog/VariantPicker";
+import { ExpressCheckout } from "@/components/checkout/ExpressCheckout";
 import { Button } from "@/components/ui/button";
 import {
   Field,
@@ -30,7 +31,9 @@ import { Textarea } from "@/components/ui/textarea";
 import type { ProductField } from "@/db";
 import { type AddToCartState, addToCartAction } from "@/lib/cart/actions";
 import { fieldMaxLength, fieldName, MAX_QUANTITY } from "@/lib/cart/limits";
+import { backorderLabel } from "@/lib/catalog/availability";
 import type { Selection, ShopOption, ShopVariant } from "@/lib/catalog/variant-select";
+import type { ExpressRate } from "@/lib/checkout/express";
 import { formatMoney, MARKETS, type Market, type MarketCode, marketPath } from "@/lib/markets";
 import {
   intervalKey,
@@ -42,6 +45,7 @@ import {
   subscribePriceMinor,
 } from "@/lib/subscriptions/plan";
 import { cn } from "@/lib/utils";
+import { shop } from "@/shop.config";
 import { BackInStockForm } from "./BackInStockForm";
 import { announceCartCount } from "./cart-count-event";
 
@@ -53,6 +57,9 @@ const selectClass =
 
 const initial: AddToCartState = { ok: false };
 
+/** Express checkout buttons for this item, from the product page (null: not offered here). */
+export type ProductExpress = { publishableKey: string; rates: ExpressRate[] };
+
 export function AddToCartForm({
   market,
   fields,
@@ -60,6 +67,7 @@ export function AddToCartForm({
   preorder = false,
   subscribe = null,
   turnstileSiteKey,
+  express = null,
 }: {
   market: MarketCode;
   fields: ProductField[];
@@ -71,6 +79,8 @@ export function AddToCartForm({
   subscribe?: SubscribeOffer | null;
   /** For the back-in-stock sign-up (null: no bot check, local development). */
   turnstileSiteKey: string | null;
+  /** Express buttons buying this item alone (Apple Pay, Google Pay, Link). Only for a one-off purchase. */
+  express?: ProductExpress | null;
 }) {
   const ctx = useVariant();
   const [state, formAction, pending] = useActionState(addToCartAction, initial);
@@ -99,9 +109,14 @@ export function AddToCartForm({
   const chosenInterval = parseIntervalKey(interval) ?? subscribe?.intervals[0] ?? null;
   const stock = !selected.inStock
     ? "Sold out"
-    : selected.stockToShow !== null
-      ? `Only ${selected.stockToShow} left`
-      : null;
+    : selected.backorder
+      ? backorderLabel(selected.backorderExpected)
+      : selected.stockToShow !== null
+        ? `Only ${selected.stockToShow} left`
+        : null;
+  // Purchase limits (src/lib/selling): the quantity picker never offers more than one order may take.
+  const limits = [selected.limitPerOrder, selected.limitPerCustomer].filter(Boolean).join(" · ");
+  const maxQuantity = Math.min(MAX_QUANTITY, selected.maxPerOrder ?? MAX_QUANTITY);
 
   return (
     <div className="flex flex-col gap-6">
@@ -132,6 +147,7 @@ export function AddToCartForm({
             ) : null}
           </p>
         ) : null}
+        {limits ? <p className="text-sm text-muted-foreground">{limits}</p> : null}
       </div>
 
       <VariantPicker />
@@ -310,11 +326,11 @@ export function AddToCartForm({
               <select
                 id={`${id}-qty`}
                 name="quantity"
-                value={quantity}
+                value={Math.min(quantity, maxQuantity)}
                 onChange={(e) => setQuantity(Number(e.target.value))}
                 className={cn(selectClass, "w-20")}
               >
-                {Array.from({ length: MAX_QUANTITY }, (_, i) => i + 1).map((n) => (
+                {Array.from({ length: maxQuantity }, (_, i) => i + 1).map((n) => (
                   <option key={n} value={n}>
                     {n}
                   </option>
@@ -361,9 +377,66 @@ export function AddToCartForm({
               <p className="font-semibold text-destructive">{state.message}</p>
             ) : null}
           </div>
+          {express && open && !soldOut && purchase === "once" ? (
+            <ProductExpressButtons
+              market={market}
+              express={express}
+              slug={product.slug}
+              variantId={selected.id}
+              quantity={Math.min(quantity, maxQuantity)}
+              unitMinor={selected.price.amountMinor}
+            />
+          ) : null}
         </form>
       )}
     </div>
+  );
+}
+
+/** The express buttons for the chosen variant and quantity, with an estimate until the wallet gives an address. */
+function ProductExpressButtons({
+  market,
+  express,
+  slug,
+  variantId,
+  quantity,
+  unitMinor,
+}: {
+  market: MarketCode;
+  express: ProductExpress;
+  slug: string;
+  variantId: string;
+  quantity: number;
+  unitMinor: number;
+}) {
+  const m = MARKETS[market];
+  const itemsMinor = unitMinor * quantity;
+  const delivery = express.rates[0]?.amount ?? 0;
+  const source = useMemo(
+    () => ({ source: "product" as const, item: { slug, variantId, quantity } }),
+    [slug, variantId, quantity],
+  );
+  const estimate = useMemo(
+    () => ({
+      amountMinor: itemsMinor + delivery,
+      rates: express.rates,
+      lineItems: [
+        { name: "Items", amount: itemsMinor },
+        { name: "Delivery", amount: delivery },
+      ],
+    }),
+    [itemsMinor, delivery, express.rates],
+  );
+  return (
+    <ExpressCheckout
+      market={market}
+      currency={m.currency}
+      publishableKey={express.publishableKey}
+      shopName={shop.name}
+      countries={[...m.shipTo]}
+      source={source}
+      initial={estimate}
+    />
   );
 }
 

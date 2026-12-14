@@ -9,7 +9,7 @@ import { getTaxCalculator, ossUsesDestinationRate } from "@/lib/tax";
 import { euCrossBorderSales } from "@/lib/tax/eu-oss";
 import { EU_STANDARD_VAT_BP, OSS_THRESHOLD_EUR_MINOR } from "@/lib/tax/rates";
 import { testDb } from "../support/db";
-import { isolatedYear, makeCart, makeDiscount, makePaidOrder, makeProduct, midYear } from "./helpers";
+import { makeCart, makeDiscount, makePaidOrder, makeProduct, midYear, unusedYear } from "./helpers";
 
 const db = testDb();
 
@@ -75,7 +75,7 @@ describe("totals and tax per market", () => {
   });
 
   it("EU under the OSS threshold: Irish 23% on a German delivery, same euro price", async () => {
-    const now = midYear(isolatedYear());
+    const now = midYear(await unusedYear(db));
     const { quote: q } = await pricedCart("EU", { destinationCountry: "DE", now });
     expect(q.subtotalMinor).toBe(3900);
     expect(q.totalMinor).toBe(3900 + 795);
@@ -86,7 +86,7 @@ describe("totals and tax per market", () => {
   });
 
   it("EU before an address is known: estimated at the Irish rate, marked provisional", async () => {
-    const { quote: q } = await pricedCart("EU", { now: midYear(isolatedYear()) });
+    const { quote: q } = await pricedCart("EU", { now: midYear(await unusedYear(db)) });
     expect(q.destinationCountry).toBe("EU");
     expect(q.provisionalTax).toBe(true);
     expect(q.lines[0]!.taxRateBp).toBe(2300);
@@ -147,7 +147,8 @@ describe("EU One Stop Shop threshold", () => {
   });
 
   it("counts paid EU orders for the year (not cancelled or refunded) and switches checkout over", async () => {
-    const year = isolatedYear();
+    // A year of its own, so rows from earlier runs never add to the total.
+    const year = await unusedYear(db);
     const now = midYear(year);
     await makePaidOrder(db, {
       market: "EU",

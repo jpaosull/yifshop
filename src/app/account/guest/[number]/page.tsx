@@ -6,7 +6,7 @@ import { DEFAULT_MARKET, MARKETS, marketForKey } from "@/lib/markets";
 import { getOrderByGuestToken } from "@/lib/orders/access";
 import { customerReturnsView } from "@/lib/returns/customer";
 import { RATE_LIMITS, rateLimit } from "@/lib/security/rate-limit";
-import { clientIp } from "@/lib/security/request";
+import { clientIpKey } from "@/lib/security/request";
 import { OrderReturns } from "../../_returns/order-returns";
 import { OrderView } from "../../order-view";
 
@@ -20,7 +20,7 @@ export default async function GuestOrderPage({ params, searchParams }: PageProps
   const sp = await searchParams;
   const token = typeof sp.t === "string" ? sp.t : "";
   const db = getDb();
-  const ip = clientIp(await headers()) ?? "unknown";
+  const ip = clientIpKey(await headers());
   const limited = await rateLimit(db, { key: `guest-order:ip:${ip}`, ...RATE_LIMITS.guestOrderLookupPerIp });
   const order = limited.ok ? await getOrderByGuestToken(db, decodeURIComponent(number), token) : null;
 

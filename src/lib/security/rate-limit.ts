@@ -33,12 +33,40 @@ export const RATE_LIMITS = {
   newsletterLinkPerIp: { limit: 30, windowSeconds: 10 * 60 },
   /** Waitlist unsubscribe page submissions. */
   waitlistLinkPerIp: { limit: 30, windowSeconds: 10 * 60 },
+  /** Address lookups at checkout per cart (src/lib/address-lookup): typing a few addresses is fine. */
+  addressLookupPerVisitor: { limit: 60, windowSeconds: 10 * 60 },
+  /** Address lookups per IP, across carts (an office or a phone network shares one address). */
+  addressLookupPerIp: { limit: 200, windowSeconds: 10 * 60 },
   /** Product photo uploads per admin (a big batch is fine; a runaway script is not). */
   adminMediaUploadPerAdmin: { limit: 120, windowSeconds: 10 * 60 },
   /** MCP calls per admin API token (/api/mcp): a busy chat is fine, a runaway loop is not. */
   apiTokenRequestsPerToken: { limit: 120, windowSeconds: 60 },
   /** Orders read in full (MCP get_order) per API token: customers' addresses, so not in bulk. */
   mcpOrderReadsPerToken: { limit: 300, windowSeconds: 60 * 60 },
+  /**
+   * Read-only public API calls (/api/public, docs/discoverability.md) per IP. Pages, llms.txt and the sitemap
+   * are never limited: crawlers read those like anyone else.
+   */
+  publicApiPerIp: { limit: 60, windowSeconds: 60 },
+  /**
+   * The heavy public files built from the whole catalogue (/feeds/products.json, /feeds/google/*.xml,
+   * /llms-full.txt) per IP, when the cache doesn't answer. Crawlers fetch them a few times a day.
+   */
+  publicFilePerIp: { limit: 20, windowSeconds: 60 },
+  /**
+   * The shopping MCP server (/api/mcp/shop, src/lib/mcp/shopping) per IP. Generous: a hosted assistant
+   * (Claude, ChatGPT) calls from a few addresses shared by all its users.
+   */
+  shoppingMcpPerIp: { limit: 300, windowSeconds: 60 },
+  /** Carts made through the shopping MCP server per IP. */
+  shoppingMcpCartsPerIp: { limit: 60, windowSeconds: 60 * 60 },
+  /**
+   * Carts made through the shopping MCP server by everyone together: a ceiling on rows strangers can add.
+   * Counted only for carts actually made, and best effort (a few may get through at the same moment).
+   */
+  shoppingMcpCartsTotal: { limit: 1000, windowSeconds: 60 * 60 },
+  /** Opening an assistant's checkout link (/<market>/cart/open/<token>), per IP. */
+  cartLinkOpensPerIp: { limit: 30, windowSeconds: 10 * 60 },
   /** Calls to /api/mcp with a missing, unknown, expired or revoked token, per IP. */
   apiTokenFailuresPerIp: { limit: 20, windowSeconds: 10 * 60 },
 } as const;

@@ -2,10 +2,11 @@
 // Every object is validated with zod before use. Handlers are idempotent on their own as well (they key on
 // the PaymentIntent and lock rows), so a replayed or reordered event can't double anything.
 
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { orders, payments, type StoreDb } from "@/db";
 import type { OutboundEmail } from "@/lib/auth/email";
+import { detachCart } from "@/lib/cart/cart";
 import { stopFulfilment } from "@/lib/fulfilment/core";
 import { fulfilPayment } from "@/lib/orders/fulfil";
 import { moveOrder, type OrderStatus } from "@/lib/orders/status";
@@ -90,17 +91,31 @@ export async function handleStripeEvent(
           : event.type === "payment_intent.processing"
             ? "processing"
             : "cancelled";
-      // Never move a payment backwards from succeeded/refunded.
+      // Asynchronous methods (bank debits, redirect methods) send processing, then succeeded or failed, maybe
+      // out of order: a late "processing" must not mark a failed payment as still confirming (that would
+      // stop the cart being paid again). Stripe's current state decides when it can be asked.
+      if (status === "processing" && deps.gateway) {
+        try {
+          const current = await deps.gateway.retrieveIntent(pi.id);
+          if (current.status !== "processing") return "ignored";
+        } catch {
+          // Stripe didn't answer: take the event as it is (the payments job corrects it later).
+        }
+      }
+      // Never move a payment backwards from succeeded/refunded, nor touch one that already has its order.
       const updated = await deps.db
         .update(payments)
         .set({ status, updatedAt: new Date() })
         .where(
           and(
             eq(payments.stripePaymentIntentId, pi.id),
+            isNull(payments.orderId),
             inArray(payments.status, ["requires_payment", "processing", "failed"]),
           ),
         )
-        .returning({ id: payments.id });
+        .returning({ id: payments.id, cartId: payments.cartId });
+      // Confirming can take days: the visitor gets a fresh cart meanwhile (the order comes from the snapshot).
+      if (status === "processing") for (const u of updated) if (u.cartId) await detachCart(deps.db, u.cartId);
       return updated.length ? "processed" : "ignored";
     }
     case "charge.refunded": {

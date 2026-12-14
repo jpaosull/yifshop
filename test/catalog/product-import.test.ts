@@ -186,6 +186,34 @@ describe("importProduct", () => {
     expect(await productBySlug(file.slug)).toBeUndefined();
   });
 
+  it("sets what is offered for sale, keeping what a later file leaves out", async () => {
+    const file = productFile({ maxPerCustomer: 2, maxPerCustomerDays: 30 });
+    const v0 = file.variants![0]!;
+    file.variants![0] = {
+      ...v0,
+      sellLimit: 50,
+      sellLimitName: "First batch",
+      maxPerOrder: 2,
+      backorder: true,
+      backorderExpected: "early March",
+      heldBack: 3,
+    };
+    const report = await importProduct(db, file);
+    const p = await productBySlug(report.slug);
+    expect(p).toMatchObject({ maxPerCustomer: 2, maxPerCustomerDays: 30 });
+    const [v] = await variantsOf(report.productId);
+    expect(v).toMatchObject({ sellLimit: 50, sellLimitName: "First batch", maxPerOrder: 2, backorder: true });
+    expect(v?.sellLimitFrom).toBeInstanceOf(Date);
+    // 12 counted, 3 held back.
+    expect(v?.stock).toBe(9);
+
+    file.variants![0] = { ...v0, stock: undefined, maxPerOrder: null };
+    await importProduct(db, { ...file, maxPerCustomer: undefined, maxPerCustomerDays: undefined });
+    const [again] = await variantsOf(report.productId);
+    expect(again).toMatchObject({ sellLimit: 50, maxPerOrder: null, backorder: true });
+    expect((await productBySlug(report.slug))?.maxPerCustomer).toBe(2);
+  });
+
   it("refuses bad files and saves nothing", async () => {
     const bad: [string, ProductFile][] = [
       ["unknown key", { ...productFile(), colour: "red" } as ProductFile],

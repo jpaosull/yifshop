@@ -20,10 +20,19 @@ export function TemplateNotice() {
   );
 }
 
-/** Shell for a legal page: title, the template note, the last-updated line, then the text. */
-export function LegalPage({ title, children }: { title: string; children: ReactNode }) {
+/** Shell for a legal page: the trail, title, the template note, the last-updated line, then the text. */
+export function LegalPage({
+  title,
+  breadcrumbs,
+  children,
+}: {
+  title: string;
+  breadcrumbs?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <main id="main" className="mx-auto flex w-full max-w-[760px] flex-col gap-6 px-4 py-10 sm:px-6 sm:py-14">
+      {breadcrumbs ? <div className="-mb-6">{breadcrumbs}</div> : null}
       <TemplateNotice />
       <header className="flex flex-col gap-2">
         <h1 className="text-[clamp(32px,5vw,48px)] leading-none">{title}</h1>

@@ -9,13 +9,13 @@ Answer from the documentation, not from memory: Yifshop's behaviour is specific 
 
 ## 1. Find the docs
 
-**Inside a Yifshop repository** (a `package.json` named `yifshop`, or `src/shop.config.ts` next to a `docs/` folder): read the local files. They are the version the user is running. Start with `CLAUDE.md` (layout and rules) and `public/llms.txt` (the list of every doc with a line each).
+**Inside a Yifshop repository** (a `package.json` named `yifshop`, or `src/shop.config.ts` next to a `docs/` folder): read the local files. They are the version the user is running. Start with `CLAUDE.md` (layout and rules) and `llms.txt` at the repository root (the list of every doc with a line each).
 
 **Anywhere else**: fetch the index, then only the pages you need.
 
-- `https://raw.githubusercontent.com/jpaosull/yifshop/main/public/llms.txt`
-- A deployed Yifshop shop also serves it at `https://<shop>/llms.txt`.
-- Everything in one file, if the question is broad: `https://raw.githubusercontent.com/jpaosull/yifshop/main/public/llms-full.txt` (large; prefer single pages).
+- `https://raw.githubusercontent.com/jpaosull/yifshop/main/llms.txt`
+- Not `https://<shop>/llms.txt`: a deployed shop serves its own llms.txt about what it sells, not the template's docs.
+- Everything in one file, if the question is broad: `https://raw.githubusercontent.com/jpaosull/yifshop/main/llms-full.txt` (large; prefer single pages).
 
 The index lists raw Markdown URLs. Fetch with WebFetch (or `curl -sL` in a shell) and read the relevant ones.
 

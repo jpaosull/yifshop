@@ -46,6 +46,11 @@ export default async function CataloguePage({ searchParams }: PageProps<"/admin/
       title="Products"
       width="wide"
       subtitle="Products, their variants, prices per market and stock. A product shows in the shop once it is live and has a priced, active variant. A coming-soon product shows as soon as it is live."
+      secondaryActions={
+        <Button variant="outline" nativeButton={false} render={<Link href="/admin/catalogue/attributes" />}>
+          Detail templates
+        </Button>
+      }
       primaryAction={
         canWrite ? (
           <Button nativeButton={false} render={<Link href="/admin/catalogue/new" />}>

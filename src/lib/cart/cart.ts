@@ -6,6 +6,7 @@ import { and, asc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import {
   cartLines,
   carts,
+  type FoodInfo,
   type Personalisation,
   type PostalAddress,
   type ProductAvailability,
@@ -15,10 +16,12 @@ import {
   productOptionValues,
   products,
   productVariants,
+  type ReturnRule,
   type StoreExecutor,
   variantOptionValues,
 } from "@/db";
-import { getEffectivePrice, type OptionPair } from "@/lib/catalog";
+import { buyerIdentity } from "@/lib/buyers/identity";
+import { getEffectivePrice, lineTitle, type OptionPair } from "@/lib/catalog";
 import { variantOptionPairs } from "@/lib/catalog/options";
 import { variantSellable } from "@/lib/catalog/sellable";
 import { CART_TTL_DAYS, MAX_CART_LINES } from "@/lib/checkout/config";
@@ -28,6 +31,8 @@ import { medicineSaleCheck } from "@/lib/medicines/rules";
 import type { RestrictedCategory } from "@/lib/restricted/categories";
 import { restrictedSaleCheck } from "@/lib/restricted/rules";
 import { randomToken, sha256Hex } from "@/lib/security/tokens";
+import { evaluatePurchaseLimits, sellLimits } from "@/lib/selling/data";
+import { type LimitLine, onlyLeftMessage } from "@/lib/selling/rules";
 import { offers, parseIntervalKey, type SubscriptionIntervalOption } from "@/lib/subscriptions/plan";
 import { getSubscribeOffer } from "@/lib/subscriptions/settings";
 import { MAX_QUANTITY } from "./limits";
@@ -91,6 +96,28 @@ export async function findCart(
   return row;
 }
 
+/** The open cart a cookie token points at in this market, whoever owns it (callers check the owner). */
+export async function findOpenCartByToken(
+  db: StoreExecutor,
+  country: MarketKey,
+  token: string | null,
+): Promise<{ id: string } | null> {
+  if (!token || !TOKEN_SHAPE.test(token)) return null;
+  const [row] = await db
+    .select({ id: carts.id })
+    .from(carts)
+    .where(
+      and(
+        eq(carts.guestTokenHash, hashCartToken(token)),
+        eq(carts.market, country),
+        isNull(carts.convertedOrderId),
+        gt(carts.expiresAt, sql`now()`),
+      ),
+    )
+    .limit(1);
+  return row ?? null;
+}
+
 export async function createCart(
   db: StoreExecutor,
   opts: { country: MarketKey; currency: Currency; customerId: string | null },
@@ -109,12 +136,28 @@ export async function createCart(
   return { cart: row!, token };
 }
 
+/**
+ * Take a cart away from the visitor whose cookie points at it: its token is replaced by one nobody holds, so
+ * their next visit starts a fresh cart. Used when a payment for it moves to processing (a bank debit can take
+ * days): the order will be built from the payment's snapshot, and the visitor can keep shopping meanwhile
+ * instead of finding a cart that can't be paid and swallows what they add.
+ */
+export async function detachCart(db: StoreExecutor, cartId: string): Promise<void> {
+  await db
+    .update(carts)
+    .set({ guestTokenHash: hashCartToken(randomToken()), updatedAt: new Date() })
+    .where(eq(carts.id, cartId));
+}
+
 async function touch(db: StoreExecutor, cartId: string) {
   await db
     .update(carts)
     .set({ updatedAt: new Date(), expiresAt: new Date(Date.now() + CART_TTL_DAYS * 86_400_000) })
     .where(eq(carts.id, cartId));
 }
+
+/** The line being added, before it exists (for the purchase limits). */
+const NEW_LINE = "__new";
 
 export type AddLineInput = {
   productSlug: string;
@@ -126,6 +169,8 @@ export type AddLineInput = {
   answers: Record<string, unknown>;
   /** Subscribe & save: the interval picked. Checked against what the product offers. */
   subscription?: SubscriptionIntervalOption | null;
+  /** The signed-in customer, for limits per customer (the cart may still be a guest's). */
+  customerId?: string | null;
 };
 
 export type AddLineError =
@@ -140,6 +185,8 @@ export type AddLineError =
   | "restricted_subscription"
   | "medicine_here"
   | "medicine_subscription"
+  | "sold_out"
+  | "purchase_limit"
   | "cart_full";
 
 export const ADD_LINE_MESSAGES: Record<AddLineError, string> = {
@@ -156,11 +203,24 @@ export const ADD_LINE_MESSAGES: Record<AddLineError, string> = {
   medicine_here: "Sorry, we can't sell that medicine in this country",
   medicine_subscription:
     "Medicines can't be subscribed to, or bought in the same order as a subscription. Please order them separately",
+  sold_out: "Sorry, that's sold out",
+  purchase_limit: "You've reached the limit for that item",
   cart_full: `Your cart is full (${MAX_CART_LINES} items). Check out or remove something first`,
 };
 
 export type AddLineResult =
-  { ok: true; lineId: string } | { ok: false; error: AddLineError; fieldErrors?: Record<string, string[]> };
+  | { ok: true; lineId: string }
+  | {
+      ok: false;
+      error: AddLineError;
+      /** Wording for this case in particular (how many are left, which limit). */
+      message?: string;
+      fieldErrors?: Record<string, string[]>;
+    };
+
+/** What to tell the customer when an item couldn't be added. */
+export const addLineMessage = (r: { error: AddLineError; message?: string }) =>
+  r.message ?? ADD_LINE_MESSAGES[r.error];
 
 /**
  * Add an item. The product must be live and on sale or on pre-order (not coming soon), the variant active,
@@ -180,6 +240,10 @@ export async function addLine(db: StoreExecutor, cart: CartRow, input: AddLineIn
       medicine: products.medicine,
       sellable: variantSellable,
       stock: productVariants.stock,
+      backorder: productVariants.backorder,
+      sku: productVariants.sku,
+      productTitle: products.title,
+      variantTitle: productVariants.title,
     })
     .from(productVariants)
     .innerJoin(products, eq(products.id, productVariants.productId))
@@ -231,6 +295,9 @@ export async function addLine(db: StoreExecutor, cart: CartRow, input: AddLineIn
       subscriptionCount: cartLines.subscriptionIntervalCount,
       restricted: products.restricted,
       medicine: products.medicine,
+      productId: products.id,
+      productTitle: products.title,
+      variantTitle: productVariants.title,
     })
     .from(cartLines)
     .innerJoin(productVariants, eq(productVariants.id, cartLines.variantId))
@@ -251,7 +318,56 @@ export async function addLine(db: StoreExecutor, cart: CartRow, input: AddLineIn
   const inCart = existing
     .filter((l) => l.variantId === variant.variantId)
     .reduce((n, l) => n + l.quantity, 0);
-  if (variant.stock !== null && inCart + wanted > variant.stock) return { ok: false, error: "out_of_stock" };
+  // Out of stock, unless the variant keeps selling (the units beyond stock are then a backorder).
+  if (variant.stock !== null && !variant.backorder && inCart + wanted > variant.stock) {
+    return { ok: false, error: "out_of_stock" };
+  }
+  // A limited run sells no more than its limit, whatever the stock (src/lib/selling).
+  const run = (await sellLimits(db, [variant.variantId])).get(variant.variantId);
+  if (run && inCart + wanted > run.left) {
+    return {
+      ok: false,
+      error: "sold_out",
+      message:
+        run.left - inCart <= 0 && inCart > 0
+          ? "You already have all that's left in your cart"
+          : onlyLeftMessage(run.left - inCart),
+    };
+  }
+  // Purchase limits: per order, and per customer over a period (matched like the medicine limits).
+  const limitLines: LimitLine[] = existing.map((l) => ({
+    lineId: l.id,
+    productId: l.productId,
+    variantId: l.variantId,
+    title: lineTitle(l.productTitle, l.variantTitle),
+    productTitle: l.productTitle,
+    quantity: l.quantity,
+    subscription:
+      l.subscriptionUnit && l.subscriptionCount
+        ? { unit: l.subscriptionUnit as "week" | "month", count: l.subscriptionCount }
+        : null,
+  }));
+  limitLines.push({
+    lineId: NEW_LINE,
+    productId: variant.productId,
+    variantId: variant.variantId,
+    title: lineTitle(variant.productTitle, variant.variantTitle),
+    productTitle: variant.productTitle,
+    quantity: wanted,
+    subscription,
+  });
+  const overLimit = (
+    await evaluatePurchaseLimits(db, {
+      lines: limitLines,
+      who: buyerIdentity({
+        customerId: input.customerId ?? cart.customerId,
+        email: cart.email,
+        address: cart.shippingAddress,
+      }),
+      now: new Date(),
+    })
+  ).find((p) => p.lineId === NEW_LINE);
+  if (overLimit) return { ok: false, error: "purchase_limit", message: overLimit.message };
 
   const dup = existing.find(
     (l) =>
@@ -347,6 +463,17 @@ export type CartLineView = {
   sellable: boolean;
   /** Units in stock, or null when the variant's stock isn't tracked. */
   stock: number | null;
+  /** Keeps selling when out of stock: units beyond stock are a backorder (src/lib/selling). */
+  backorder: boolean;
+  /** When more is expected, for a backorder, in the shop's words. */
+  backorderExpected: string | null;
+  /** Whether it can be returned (src/lib/returns/rules.ts), and the shop's own wording for `custom`. */
+  returnRule: ReturnRule;
+  returnNote: string | null;
+  /** Gift wrap may be chosen for an order with it (src/lib/gifts). */
+  giftWrap: boolean;
+  /** Food information (allergens for the cart line); null when it isn't food. */
+  food: FoodInfo | null;
   quantity: number;
   personalisation: Personalisation;
   /** Subscribe & save: how often (null for a one-off purchase). */
@@ -378,6 +505,12 @@ export async function listLines(db: StoreExecutor, cartId: string): Promise<Cart
       variantActive: productVariants.active,
       sellable: variantSellable,
       stock: productVariants.stock,
+      backorder: productVariants.backorder,
+      backorderExpected: productVariants.backorderExpected,
+      returnRule: products.returnRule,
+      returnNote: products.returnNote,
+      giftWrap: products.giftWrap,
+      food: products.food,
       quantity: cartLines.quantity,
       personalisation: cartLines.personalisation,
       subscriptionUnit: cartLines.subscriptionIntervalUnit,
@@ -442,7 +575,12 @@ export async function countItems(db: StoreExecutor, cartId: string): Promise<num
 export async function saveCheckoutDetails(
   db: StoreExecutor,
   cartId: string,
-  d: { email: string; shippingAddress: PostalAddress; shippingMethod: string; discountCode: string | null },
+  d: {
+    email: string;
+    shippingAddress: PostalAddress | null;
+    shippingMethod: string | null;
+    discountCode: string | null;
+  },
 ): Promise<void> {
   await db
     .update(carts)

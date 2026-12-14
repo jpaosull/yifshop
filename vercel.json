@@ -7,6 +7,7 @@
     { "path": "/api/internal/cron/orders", "schedule": "40 2 * * *" },
     { "path": "/api/internal/cron/subscriptions", "schedule": "0 3 * * *" },
     { "path": "/api/internal/cron/notifications", "schedule": "10 3 * * *" },
-    { "path": "/api/internal/cron/cleanup", "schedule": "20 3 * * *" }
+    { "path": "/api/internal/cron/cleanup", "schedule": "20 3 * * *" },
+    { "path": "/api/internal/cron/indexnow", "schedule": "30 3 * * *" }
   ]
 }

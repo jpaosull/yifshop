@@ -1,36 +1,24 @@
-import { asc, eq } from "drizzle-orm";
 import type { MetadataRoute } from "next";
-import { products } from "@/db";
+import { connection } from "next/server";
 import { getDb } from "@/lib/db";
-import { alternatesFor, MARKET_CODES, type MarketCode, marketPath } from "@/lib/markets";
+import { catalogueIndex, catalogueLastModified } from "@/lib/discoverability/catalogue";
+import { sitemapEntries } from "@/lib/discoverability/sitemap";
 import { siteUrl } from "./_brand/site";
 
-/** The home page and every live product, in every market. Read from the database when it is asked for. */
+/**
+ * Every market's home page, every live product in the markets it is shown in, the policy pages and the shop's
+ * own pages, with hreflang alternates and real last-changed times (src/lib/discoverability/sitemap.ts). Read
+ * from the database on each request, so a product is listed (or gone) as soon as it is published (or not).
+ */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const origin = siteUrl();
-  const abs = (p: string) => `${origin}${p}`;
-  const languages = (market: MarketCode, path: string) =>
-    Object.fromEntries(
-      Object.entries(alternatesFor(market, path).languages).map(([lang, p]) => [lang, abs(p)]),
-    );
-  let slugs: string[] = [];
+  await connection();
+  const db = getDb();
   try {
-    const rows = await getDb()
-      .select({ slug: products.slug })
-      .from(products)
-      .where(eq(products.status, "live"))
-      .orderBy(asc(products.sortOrder));
-    slugs = rows.map((r) => r.slug);
-  } catch {
-    // No database (a build without one): list the home pages only.
+    const [products, modified] = await Promise.all([catalogueIndex(db), catalogueLastModified(db)]);
+    return sitemapEntries(siteUrl(), products, { catalogueModified: modified });
+  } catch (err) {
+    // No database: list the pages that don't need one.
+    console.error("[sitemap] could not read the catalogue", err);
+    return sitemapEntries(siteUrl(), []);
   }
-  const pages = [{ path: "", priority: 1 }, ...slugs.map((slug) => ({ path: `/p/${slug}`, priority: 0.8 }))];
-  return MARKET_CODES.flatMap((market) =>
-    pages.map(({ path, priority }) => ({
-      url: abs(marketPath(market, path)),
-      changeFrequency: "weekly" as const,
-      priority,
-      alternates: { languages: languages(market, path) },
-    })),
-  );
 }

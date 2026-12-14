@@ -1,27 +1,13 @@
 import type { MetadataRoute } from "next";
-import { MARKET_CODES } from "@/lib/markets";
+import { discoverability } from "@/lib/discoverability/config";
+import { robotsFile } from "@/lib/discoverability/robots";
 import { siteUrl } from "./_brand/site";
 
-/** Private and per-visitor pages: never worth crawling. Each also sends noindex. */
-const PRIVATE_IN_MARKET = ["/cart", "/checkout", "/order"];
-
+/**
+ * Who may crawl what: search engines and AI crawlers as set in shop.config.ts `discoverability`
+ * (src/lib/discoverability/robots.ts). Private pages (cart, checkout, orders, account, admin) are never
+ * crawled and each also sends noindex.
+ */
 export default function robots(): MetadataRoute.Robots {
-  const origin = siteUrl();
-  return {
-    rules: {
-      userAgent: "*",
-      allow: "/",
-      disallow: [
-        "/admin",
-        "/account",
-        "/api/",
-        "/sign-in",
-        "/newsletter",
-        "/waitlist",
-        ...MARKET_CODES.flatMap((m) => PRIVATE_IN_MARKET.map((p) => `/${m}${p}`)),
-      ],
-    },
-    sitemap: `${origin}/sitemap.xml`,
-    host: origin,
-  };
+  return robotsFile(discoverability(), siteUrl());
 }

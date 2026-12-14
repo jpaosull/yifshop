@@ -1,6 +1,4 @@
 "use server";
-// Catalogue server actions. Each one re-checks the session and role, validates with zod and writes its audit
-// row in the same transaction (see lib/admin-data/action.ts). Pages are not the security boundary.
 import { redirect } from "next/navigation";
 import { adminAction } from "@/lib/admin-data/action";
 import {
@@ -19,6 +17,22 @@ import {
   updateProduct,
   updateProductSpec,
 } from "@/lib/catalog/admin";
+import {
+  saveCategoryTemplate,
+  saveCategoryTemplateSpec,
+  setProductAttributes,
+  setProductAttributesSpec,
+  setProductDownloads,
+  setProductDownloadsSpec,
+  setProductFaqs,
+  setProductFaqsSpec,
+  setProductFood,
+  setProductFoodSpec,
+  setProductReturns,
+  setProductReturnsSpec,
+  setVariantAttributes,
+  setVariantAttributesSpec,
+} from "@/lib/catalog/knowledge-admin";
 import { notifyProductWaitlist } from "@/lib/checkout/waitlist";
 import { getDb } from "@/lib/db";
 import {
@@ -27,7 +41,19 @@ import {
   setVariantAlcohol,
   setVariantAlcoholSpec,
 } from "@/lib/restricted/admin";
+// Catalogue server actions. Each one re-checks the session and role, validates with zod and writes its audit
+// row in the same transaction (see lib/admin-data/action.ts). Pages are not the security boundary.
+import {
+  setProductSchedulingAction as setProductSchedulingFn,
+  setProductSchedulingSpec,
+} from "@/lib/scheduling/admin";
 import type { ActionState } from "@/lib/security/validation";
+import {
+  setProductLimitsAction as setProductLimitsFn,
+  setProductLimitsSpec,
+  setVariantSellingAction as setVariantSellingFn,
+  setVariantSellingSpec,
+} from "@/lib/selling/admin";
 import { saveSubscriptionSettings, saveSubscriptionSettingsSpec } from "@/lib/subscriptions/settings";
 
 type S = ActionState;
@@ -66,6 +92,25 @@ const endSaleRun = adminAction(endProductSaleSpec, endProductSale, async ({ coun
 );
 
 const setRestrictionRun = adminAction(setProductRestrictionSpec, setProductRestriction);
+const setVariantSellingRun = adminAction(setVariantSellingSpec, setVariantSellingFn, async () => "Saved.");
+const setProductLimitsRun = adminAction(setProductLimitsSpec, setProductLimitsFn, async () => "Saved.");
+
+export async function setVariantSellingAction(prev: S, form: FormData): Promise<S> {
+  return setVariantSellingRun(prev, form);
+}
+const setProductSchedulingRun = adminAction(
+  setProductSchedulingSpec,
+  setProductSchedulingFn,
+  async () => "Saved.",
+);
+
+export async function setProductSchedulingAction(prev: S, form: FormData): Promise<S> {
+  return setProductSchedulingRun(prev, form);
+}
+
+export async function setProductLimitsAction(prev: S, form: FormData): Promise<S> {
+  return setProductLimitsRun(prev, form);
+}
 const setAlcoholRun = adminAction(setVariantAlcoholSpec, setVariantAlcohol);
 
 export async function setProductRestrictionAction(prev: S, form: FormData): Promise<S> {
@@ -97,4 +142,39 @@ export async function endProductSaleAction(prev: S, form: FormData): Promise<S> 
 }
 export async function saveSubscriptionSettingsAction(prev: S, form: FormData): Promise<S> {
   return saveSubscriptionRun(prev, form);
+}
+
+// Returns, gift wrap and product knowledge (src/lib/catalog/knowledge-admin.ts).
+const setReturnsRun = adminAction(setProductReturnsSpec, setProductReturns, async () => "Saved.");
+const setAttributesRun = adminAction(setProductAttributesSpec, setProductAttributes, async () => "Saved.");
+const setVariantAttributesRun = adminAction(
+  setVariantAttributesSpec,
+  setVariantAttributes,
+  async () => "Saved.",
+);
+const setFaqsRun = adminAction(setProductFaqsSpec, setProductFaqs, async () => "Saved.");
+const setFoodRun = adminAction(setProductFoodSpec, setProductFood, async () => "Saved.");
+const setDownloadsRun = adminAction(setProductDownloadsSpec, setProductDownloads, async () => "Saved.");
+const saveTemplateRun = adminAction(saveCategoryTemplateSpec, saveCategoryTemplate, async () => "Saved.");
+
+export async function setProductReturnsAction(prev: S, form: FormData): Promise<S> {
+  return setReturnsRun(prev, form);
+}
+export async function setProductAttributesAction(prev: S, form: FormData): Promise<S> {
+  return setAttributesRun(prev, form);
+}
+export async function setVariantAttributesAction(prev: S, form: FormData): Promise<S> {
+  return setVariantAttributesRun(prev, form);
+}
+export async function setProductFaqsAction(prev: S, form: FormData): Promise<S> {
+  return setFaqsRun(prev, form);
+}
+export async function setProductFoodAction(prev: S, form: FormData): Promise<S> {
+  return setFoodRun(prev, form);
+}
+export async function setProductDownloadsAction(prev: S, form: FormData): Promise<S> {
+  return setDownloadsRun(prev, form);
+}
+export async function saveCategoryTemplateAction(prev: S, form: FormData): Promise<S> {
+  return saveTemplateRun(prev, form);
 }

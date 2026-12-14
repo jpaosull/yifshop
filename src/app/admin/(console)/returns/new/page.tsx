@@ -19,6 +19,7 @@ import { requireAdmin } from "@/lib/auth/admin/session";
 import { getDb } from "@/lib/db";
 import { ORDER_STATUS_LABELS, type OrderStatus } from "@/lib/orders/status";
 import { findOrdersForReturn, staffReturnableOrder } from "@/lib/returns/admin";
+import { notReturnable, returnReason } from "@/lib/returns/rules";
 import { RETURN_REASON_LABELS, RETURN_REASONS } from "@/lib/returns/status";
 import { ActionForm } from "../../_components/action-form";
 import { IndexTable, Page, Section, StatusBadge, sp } from "../../_components/ui";
@@ -89,6 +90,7 @@ export default async function NewReturnPage({ searchParams }: PageProps<"/admin/
   if (!data) notFound();
   const { order, lines } = data;
   const any = lines.some((l) => l.returnable > 0);
+  const exempt = lines.some((l) => l.returnable > 0 && notReturnable(l.returnRule));
   return (
     <Page
       title="Create return"
@@ -119,6 +121,11 @@ export default async function NewReturnPage({ searchParams }: PageProps<"/admin/
                           {l.sku} &middot; {l.fulfilled} sent, {l.returned} returned
                           {l.onOpenReturns ? `, ${l.onOpenReturns} on open returns` : ""}
                         </span>
+                        {notReturnable(l.returnRule) ? (
+                          <span className="text-xs font-medium text-destructive">
+                            Marked can&apos;t be returned: {returnReason(l.returnRule, l.returnNote)}
+                          </span>
+                        ) : null}
                       </FieldLabel>
                       <Input
                         id={`q-${l.id}`}
@@ -150,6 +157,12 @@ export default async function NewReturnPage({ searchParams }: PageProps<"/admin/
               <Field>
                 <FieldLabel htmlFor="new-staff-note">Internal note</FieldLabel>
                 <Textarea id="new-staff-note" name="staffNote" rows={2} maxLength={2000} />
+                {exempt ? (
+                  <FieldDescription>
+                    Needed to take back an item marked can&apos;t be returned: say why (it arrived damaged, a
+                    goodwill gesture). It is kept with the return and in the audit log.
+                  </FieldDescription>
+                ) : null}
               </Field>
               <Field orientation="horizontal">
                 <Checkbox id="new-approve" name="approve" value="on" defaultChecked />

@@ -63,6 +63,23 @@ function ReturnItem({ r, locale }: { r: CustomerReturn; locale: string }) {
   );
 }
 
+/** Items on the order that can't be returned, and why. */
+function NotReturnableList({ items }: { items: CustomerReturnsView["notReturnable"] }) {
+  if (items.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1 text-muted-foreground">
+      <p>These items can&apos;t be returned:</p>
+      <ul className="flex flex-col gap-1">
+        {items.map((l) => (
+          <li key={l.id}>
+            {l.title}: {l.reason}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function OrderReturns({
   view,
   number,
@@ -75,7 +92,8 @@ export function OrderReturns({
   locale: string;
 }) {
   const canAsk = view.window.open && view.lines.length > 0;
-  if (view.returns.length === 0 && !canAsk) return null;
+  if (view.returns.length === 0 && !canAsk && !(view.window.open && view.notReturnable.length > 0))
+    return null;
   const closesOn = view.window.closesAt
     ? new Intl.DateTimeFormat(locale, { day: "numeric", month: "long" }).format(view.window.closesAt)
     : "";
@@ -113,6 +131,14 @@ export function OrderReturns({
             closesOn={closesOn}
             reasons={RETURN_REASONS.map((r) => ({ value: r, label: RETURN_REASON_LABELS[r] }))}
           />
+          <NotReturnableList items={view.notReturnable} />
+        </section>
+      ) : view.window.open && view.notReturnable.length > 0 ? (
+        <section aria-labelledby="return-items" className="flex flex-col gap-4">
+          <h2 id="return-items" className="text-[22px] leading-none">
+            Returns
+          </h2>
+          <NotReturnableList items={view.notReturnable} />
         </section>
       ) : null}
     </>

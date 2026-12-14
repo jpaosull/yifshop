@@ -138,6 +138,6 @@ describe("bulk stock count", () => {
     const v = await trackedVariant(db, { [a]: 3 });
     const { rows } = await bulkGrid(db, { q: v.sku });
     expect(rows).toHaveLength(1);
-    expect(rows[0]?.levels[a]).toEqual({ onHand: 3, committed: 0 });
+    expect(rows[0]?.levels[a]).toEqual({ onHand: 3, committed: 0, heldBack: 0 });
   });
 });

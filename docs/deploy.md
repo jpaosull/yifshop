@@ -105,6 +105,24 @@ STRIPE_SECRET_KEY=sk_live_... pnpm stripe:setup --url https://myshop.example --l
 
 (`--dry-run` shows the plan without calling Stripe.) It prints `STRIPE_WEBHOOK_SECRET=whsec_...` once: store it in Vercel and redeploy. If any product offers subscriptions, also turn on Smart Retries in Stripe's Billing settings.
 
+The same command registers the shop's domain for Apple Pay, Google Pay and Link (see "Payment methods" below). Running it again changes only what differs.
+
+## Payment methods
+
+`paymentMethods` in `src/shop.config.ts` picks what checkout offers:
+
+- `"cards"` (the default): cards, plus Apple Pay, Google Pay and Link, which are card payments and confirm at once. Nothing leaves the shop's page and nothing is still being confirmed days later.
+- `"all"`: every way to pay you turn on in Stripe. Stripe picks the ones that suit the customer's country, currency and amount.
+
+- **Turn methods on** (with `"all"`) in the Stripe Dashboard: Settings, Payment methods. Cards, Apple Pay, Google Pay and Link are usually on already. Klarna, iDEAL, Bancontact, EPS, SEPA Direct Debit and others are one switch each (some ask for details first). Nothing changes in the shop's code.
+- **While a payment is still being confirmed** (a bank debit), the cart can't be paid another way (card, offline, the age-checked checkout), and the visitor gets a fresh cart for anything else they add: the order is made from what they paid for. If the same cart still ends up paid twice, the second order is written (the money was taken) and a `duplicate_payment` exception asks staff to refund it.
+- **A delivery or collection date and a slow payment**: a bank debit can clear after the chosen day, or inside its notice. The order is still written, with a `due_date_passed` exception so someone contacts the customer. If your shop takes dated orders, `"cards"` avoids this.
+- **Methods that leave the shop** (a bank's page, Klarna) bring the customer back to the order confirmation page, which handles every outcome: paid (the order is shown), still confirming (bank debits can take a few days: the customer is told, and gets the confirmation email when it clears), and not paid or cancelled (back to checkout, cart kept, nothing charged). The webhook makes the order once, whichever comes first; the `payments` job catches anything a missed webhook left behind. A cart can't be paid twice while a payment is still being confirmed.
+- **Subscriptions** only offer methods Stripe can charge again for renewals: cards, Apple Pay, Google Pay, Link and SEPA Direct Debit (iDEAL and Bancontact are saved as SEPA Direct Debit). Pay-later methods such as Klarna, and EPS, are hidden for a cart with a subscription.
+- **Apple Pay** shows only on a registered domain served over HTTPS. `pnpm stripe:setup --url https://myshop.example` registers it (run it again with `https://www.myshop.example` if you use www too). Stripe handles Apple's merchant validation: there is no Apple file to host. Registering in live mode registers the domain in test mode as well.
+- **Express buttons** (Apple Pay, Google Pay, Link above "Go to checkout", one tap with the wallet's address) are off by default. Turn them on with `expressCheckout: { cart: true }` in `src/shop.config.ts`; `product: true` adds them under "Add to cart" to buy that item alone. They are hidden for carts that need the full checkout: age-restricted items, medicines, subscriptions, a delivery date the customer must choose, or a UK order over £135. Express orders are delivered (not collected), with no gift options. The server prices every address the wallet sends and refuses to charge if the total changed.
+- **Test mode**: with test keys, use Stripe's test cards and the test pages of redirect methods (they offer "Authorize" and "Fail"). Apple Pay and Google Pay need HTTPS and a registered domain even in test mode, so test them on a preview deployment or through a tunnel such as ngrok, not on `localhost`.
+
 ## 7. The first admin
 
 Open `https://myshop.example/admin/setup` straight after the first deploy. While the shop has no admin, that page creates the owner: enter your name and email, open the sign-in link it emails you, and scan the QR code with an authenticator app. Once an owner exists the page is gone for good.
@@ -145,6 +163,29 @@ The admin's Photos card uploads product photos to a **Cloudflare R2** bucket. Ve
 6. **Redeploy.** `R2_PUBLIC_URL` is read at build time as well: it allows the address in the Content-Security-Policy and lets `next/image` resize the photos for each screen. Then open a product in the admin, upload a photo, save, and check it shows on the product page.
 
 **Another S3-compatible store** (AWS S3, Backblaze B2, MinIO) works the same way: set `R2_ENDPOINT` to its S3 address (for example `https://s3.eu-west-1.amazonaws.com`) instead of `R2_ACCOUNT_ID`, with that store's keys, bucket and public address. Only R2 is described step by step here.
+
+## Address lookup (Google)
+
+Optional, off by default. With it on, checkout shows **Find your address** above the address fields: the customer types the start of their address or postcode, picks a match, and the street, town, county or state, postcode and country fill in (they stay editable, and "enter it yourself" is always there).
+
+How it works, and why it is safe to turn on:
+
+- **The server does the lookups.** The browser only calls the shop's own `/api/address/autocomplete` and `/api/address/details`; the server calls Google's **Places API (New)** with a server key. No Google script loads in the browser, so the checkout's Content-Security-Policy is unchanged, and the key never reaches a customer.
+- **Limited.** Only a visitor with a cart can look up, from 3 characters, only in the market's countries (the country picked on the form, in the EU market), with a rate limit per cart and per IP and a **daily cap for the whole shop** (`ADDRESS_LOOKUP_DAILY_LIMIT`, default 2000 lookups a day) as a cost guard. Each list of matches and each picked address counts as one. Past a limit, or if Google is slow (over 2.5 seconds) or down, the customer simply types the address in.
+- **Billed per address, not per keystroke.** Each typing session gets a random session token that goes with every match request and the final details request, so Google bills it as one session. The browser waits 250 ms after typing stops before asking, and details ask only for the address components.
+- **Privacy.** What the customer types is sent to Google, and is never logged or stored by the shop. The privacy page template says so on its own when the lookup is on; mention it in your own privacy notice if you've replaced it.
+
+Per country: Ireland fills the Eircode as the postcode and the county; the UK the post town and postcode (no county); the US the two-letter state and the 5-digit ZIP; EU countries the street and number in the local order (and the province for Italy and Spain).
+
+**Setting it up:**
+
+1. In the [Google Cloud console](https://console.cloud.google.com), create a project (or pick one) and attach a billing account. Google Maps Platform has a monthly free allowance; check the current Places API pricing and set a budget alert under Billing.
+2. APIs & Services, Library: enable **Places API (New)** (not the legacy "Places API").
+3. APIs & Services, Credentials, Create credentials, API key. Edit it: under **API restrictions** choose "Restrict key" and tick only **Places API (New)**. Under Application restrictions leave **None**: this is a server key, called from your server, so a website (referrer) restriction would block it. Never put it in a `NEXT_PUBLIC_` variable.
+4. Optionally, under Places API (New), Quotas, lower the requests per day as a second cost guard.
+5. Vercel: Settings, Environment Variables, Production: `GOOGLE_PLACES_API_KEY` (setting it turns the lookup on; `ADDRESS_LOOKUP_PROVIDER=none` turns it off again without removing the key), and `ADDRESS_LOOKUP_DAILY_LIMIT` if 2000 a day doesn't suit you. Redeploy, open checkout with something in the cart and type an address.
+
+Locally, `ADDRESS_LOOKUP_PROVIDER=fake` in `.env.local` offers a handful of made-up addresses (try "main" or "high"), so you can try the form without a key. It is refused in production, and `pnpm launch:check` fails on it; it warns when `ADDRESS_LOOKUP_PROVIDER=google` has no key.
 
 ## Scheduled jobs
 

@@ -16,6 +16,7 @@ import { noteStockChange } from "./back-in-stock";
 import {
   applyMovement,
   defaultLocationId,
+  freeToSell,
   InventoryError,
   isTracked,
   type LockedVariant,
@@ -99,7 +100,7 @@ export async function countStock(
 
 /**
  * The single stock figure on the catalogue screen: make available to sell equal `available` by changing
- * on_hand at the default location (a `count`, or `opening_balance` when the variant wasn't counted
+ * on_hand at the default location (units held back there stay on hand on top of it) (a `count`, or `opening_balance` when the variant wasn't counted
  * before). Starts tracking an untracked variant. If other locations alone hold more, the figure can't go
  * that low: it ends at what they hold. Returns available to sell afterwards.
  */
@@ -121,8 +122,13 @@ export async function setAvailable(
   const locationId = await defaultLocationId(tx);
   const here = await readLevel(tx, variant.id, locationId);
   const total = await availableLocked(tx, variant.id);
-  const rest = total - Math.max(0, here.onHand - here.committed);
-  const target = here.committed + Math.max(0, args.available - rest);
+  const rest = total - freeToSell(here);
+  // Units held back at the default location stay on the shelf, outside the figure (same rule as the trigger).
+  const need = Math.max(0, args.available - rest);
+  const target =
+    need > 0
+      ? here.committed + here.heldBack + need
+      : Math.max(here.committed, Math.min(here.onHand, here.committed + here.heldBack));
   if (target !== here.onHand) {
     await applyMovement(tx, {
       variant,
@@ -300,4 +306,38 @@ export async function restockReturn(
     actor: args.actor,
     note: args.note ?? null,
   });
+}
+
+/**
+ * Units kept back from sale at a location (safety stock): set the level's held_back to `heldBack`. Not a
+ * stock movement (on hand doesn't change; the caller audits it); available to sell and the stock cache drop
+ * by as much. Holding back more than is free is allowed: the location then sells nothing. Starts no
+ * tracking: the variant must be counted.
+ */
+export async function setHeldBack(
+  tx: StoreTx,
+  args: { variantId: string; locationId: string; heldBack: number },
+): Promise<{ before: number; after: number }> {
+  requireQuantity(args.heldBack, "Held back", true);
+  const variant = await lockVariant(tx, args.variantId);
+  requireTracked(variant);
+  await requireLocation(tx, args.locationId);
+  await tx
+    .insert(inventoryLevels)
+    .values({ variantId: variant.id, locationId: args.locationId })
+    .onConflictDoNothing();
+  const [row] = await tx
+    .select({ heldBack: inventoryLevels.heldBack })
+    .from(inventoryLevels)
+    .where(and(eq(inventoryLevels.variantId, variant.id), eq(inventoryLevels.locationId, args.locationId)))
+    .for("update");
+  const before = must(row, "inventory level").heldBack;
+  if (before !== args.heldBack) {
+    await tx
+      .update(inventoryLevels)
+      .set({ heldBack: args.heldBack, updatedAt: new Date() })
+      .where(and(eq(inventoryLevels.variantId, variant.id), eq(inventoryLevels.locationId, args.locationId)));
+    await refreshStockCache(tx, variant.id);
+  }
+  return { before, after: args.heldBack };
 }

@@ -23,6 +23,7 @@ export function r2Storage(config: R2Config): MediaStorage {
           Body: body,
           ContentType: opts.contentType,
           CacheControl: opts.cacheControl,
+          ...(opts.contentDisposition ? { ContentDisposition: opts.contentDisposition } : {}),
           ContentLength: body.byteLength,
         }),
       );

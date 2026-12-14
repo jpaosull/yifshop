@@ -9,6 +9,7 @@ import { sendEmail, signInLinkEmail } from "@/lib/auth/email";
 import { getDb } from "@/lib/db";
 import { env } from "@/lib/security/env";
 import { RATE_LIMITS, rateLimit } from "@/lib/security/rate-limit";
+import { rateLimitSubject } from "@/lib/security/request";
 import { actionError, parseForm, zEmail } from "@/lib/security/validation";
 
 export type SetupState = {
@@ -46,7 +47,7 @@ export async function setupOwnerAction(_prev: SetupState, form: FormData): Promi
 
   const meta = await requestMeta();
   const limited = await rateLimit(db, {
-    key: `admin-setup:ip:${meta.ip ?? "unknown"}`,
+    key: `admin-setup:ip:${rateLimitSubject(meta.ip)}`,
     ...RATE_LIMITS.adminSetupPerIp,
   });
   if (!limited.ok) return { ok: false, message: "Too many attempts. Try again in 15 minutes.", values };

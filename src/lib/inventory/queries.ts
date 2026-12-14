@@ -13,8 +13,8 @@ import {
 } from "@/db";
 
 /**
- * Available to sell per variant: the sum over active locations that fulfil orders of on_hand - committed
- * (a location short of its commitments counts as 0). Null for an untracked variant. Variants not found are
+ * Available to sell per variant: the sum over active locations that sell online of on_hand - committed -
+ * held_back (a location short of its commitments counts as 0). Null for an untracked variant. Variants not found are
  * left out.
  */
 export async function availableToSell(
@@ -42,16 +42,18 @@ export async function variantLevels(db: StoreExecutor, variantId: string) {
       locationName: locations.name,
       active: locations.active,
       fulfilsOrders: locations.fulfilsOrders,
+      sellsOnline: locations.sellsOnline,
       isDefault: locations.isDefault,
       onHand: inventoryLevels.onHand,
       committed: inventoryLevels.committed,
+      heldBack: inventoryLevels.heldBack,
       updatedAt: inventoryLevels.updatedAt,
     })
     .from(inventoryLevels)
     .innerJoin(locations, eq(locations.id, inventoryLevels.locationId))
     .where(eq(inventoryLevels.variantId, variantId))
     .orderBy(asc(locations.priority), sql`${locations.isDefault} DESC`, asc(locations.name));
-  return rows.map((r) => ({ ...r, available: r.onHand - r.committed }));
+  return rows.map((r) => ({ ...r, available: r.onHand - r.committed - r.heldBack }));
 }
 
 /** Every tracked variant's level at one location, by SKU. */
@@ -65,6 +67,7 @@ export async function locationLevels(db: StoreExecutor, locationId: string, opts
       variantTitle: productVariants.title,
       onHand: inventoryLevels.onHand,
       committed: inventoryLevels.committed,
+      heldBack: inventoryLevels.heldBack,
     })
     .from(inventoryLevels)
     .innerJoin(productVariants, eq(productVariants.id, inventoryLevels.variantId))
@@ -72,7 +75,7 @@ export async function locationLevels(db: StoreExecutor, locationId: string, opts
     .where(and(eq(inventoryLevels.locationId, locationId), isNotNull(productVariants.stock)))
     .orderBy(asc(productVariants.sku))
     .limit(opts.limit ?? 500);
-  return rows.map((r) => ({ ...r, available: r.onHand - r.committed }));
+  return rows.map((r) => ({ ...r, available: r.onHand - r.committed - r.heldBack }));
 }
 
 /** The ledger, newest first, filtered by variant and/or location. `before` pages by movement id. */

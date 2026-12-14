@@ -14,6 +14,8 @@ import {
   type StoreExecutor,
 } from "@/db";
 import type { HealthQuestion, MedicineLimit } from "@/db/tables/medicines";
+import type { BuyerIdentity } from "@/lib/buyers/identity";
+import { identityKnown } from "@/lib/buyers/identity";
 import {
   type ClashRuleDef,
   checkMedicineCart,
@@ -25,8 +27,6 @@ import {
   mgPerPack,
 } from "./cart-check";
 import type { MedicineCategory } from "./categories";
-import type { BuyerIdentity } from "./identity";
-import { identityKnown } from "./identity";
 import { pharmacyOnlyAlwaysReviewed } from "./rules";
 
 export type MedicineDetails = {

@@ -199,7 +199,7 @@ export const COMMANDS: Command[] = [
     name: "docs",
     group: "Docs",
     script: "llms",
-    summary: "Regenerate public/llms.txt and public/llms-full.txt for AI tools",
+    summary: "Regenerate llms.txt and llms-full.txt (the template's docs for AI tools)",
     usage: "pnpm yifshop docs [--check]",
     details: [
       "Builds the llms.txt files from README.md, CLAUDE.md, docs/ and the skills.",

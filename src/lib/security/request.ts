@@ -15,6 +15,45 @@ export function clientIp(headers: Headers): string | null {
   return candidate && isIP(candidate) ? candidate : null;
 }
 
+/**
+ * The subject of a per-IP rate limit for an address: an IPv4 address as it is, an IPv6 address as its /64
+ * (one customer line or device is usually given a whole /64, so per-address buckets would let anyone rotate
+ * through billions of them), an IPv4-mapped IPv6 address as the IPv4 address. "unknown" without one.
+ */
+export function rateLimitSubject(ip: string | null | undefined): string {
+  if (!ip) return "unknown";
+  const kind = isIP(ip);
+  if (kind === 4) return ip;
+  if (kind !== 6) return "unknown";
+  const g = ipv6Groups(ip.toLowerCase().split("%")[0]!);
+  // ::ffff:a.b.c.d is an IPv4 client seen through an IPv6 socket.
+  if (g.slice(0, 5).every((x) => x === "0") && g[5] === "ffff") {
+    const n = (i: number) => Number.parseInt(g[i]!, 16);
+    return [n(6) >> 8, n(6) & 255, n(7) >> 8, n(7) & 255].join(".");
+  }
+  return `${g.slice(0, 4).join(":")}::/64`;
+}
+
+/** The eight 16-bit groups of an IPv6 address, without leading zeros (an embedded IPv4 tail becomes two). */
+function ipv6Groups(ip: string): string[] {
+  let text = ip;
+  const v4 = /(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(text);
+  if (v4) {
+    const [a, b, c, d] = v4.slice(1).map(Number) as [number, number, number, number];
+    text = `${text.slice(0, v4.index)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const [head, tail] = text.split("::") as [string, string | undefined];
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const fill = tail === undefined ? [] : Array(8 - left.length - right.length).fill("0");
+  return [...left, ...fill, ...right].map((g) => (Number.parseInt(g || "0", 16) || 0).toString(16));
+}
+
+/** The per-IP rate-limit subject of a request (rateLimitSubject of clientIp). */
+export function clientIpKey(headers: Headers): string {
+  return rateLimitSubject(clientIp(headers));
+}
+
 export function userAgent(headers: Headers): string | null {
   return headers.get("user-agent")?.slice(0, 512) ?? null;
 }

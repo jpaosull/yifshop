@@ -3,7 +3,16 @@
 // Pure: safe to import from client components (the picker runs these in the browser). The server never
 // trusts what they decide: the cart takes a variant id and checks everything again (src/lib/cart/cart.ts).
 
-import type { ProductAvailability, ProductField, ProductPhoto } from "@/db/tables/catalog";
+import type {
+  FoodInfo,
+  ProductAttribute,
+  ProductAvailability,
+  ProductDownload,
+  ProductFaq,
+  ProductField,
+  ProductPhoto,
+  ReturnRule,
+} from "@/db/tables/catalog";
 import type { MedicineCategory } from "@/lib/medicines/categories";
 import type { RestrictedCategory } from "@/lib/restricted/categories";
 import type { EffectivePrice } from "./pricing";
@@ -52,10 +61,25 @@ export type ShopVariant = {
   inStock: boolean;
   /** True when it can be added to the cart now: in stock and the product is on sale or on pre-order. */
   available: boolean;
-  /** Units left when only a few are (LOW_STOCK_SHOWN or fewer), for "Only 3 left". Null: plenty or not counted. */
+  /**
+   * Units left when only a few are (the shop's low-stock threshold or the variant's own, src/lib/selling),
+   * for "Only 3 left". Null: plenty, not counted, or the threshold is off.
+   */
   stockToShow: number | null;
+  /** Out of counted stock but still sold: what is bought now is a backorder (src/lib/selling). */
+  backorder?: boolean;
+  /** For a backorder: when more is expected, in the shop's words. Null: no date promised. */
+  backorderExpected?: string | null;
+  /** "Limit 2 per order", when there is one. */
+  limitPerOrder?: string | null;
+  /** "Limit 2 per customer every 30 days", when there is one. */
+  limitPerCustomer?: string | null;
+  /** Most that can go in one order (the limit per order); null: no limit of its own. */
+  maxPerOrder?: number | null;
   /** GTIN, for structured data. */
   barcode: string | null;
+  /** Facts that differ for this variant (ring size, weight); see mergeAttributes. Empty: the product's. */
+  attributes?: ProductAttribute[];
   /** The photo (index into product.photos) to show for it: its own, else its values'. Null: none. */
   photoIndex: number | null;
 };
@@ -85,6 +109,14 @@ export type ShopProduct = {
   availability: ProductAvailability;
   /** When a pre-order or coming-soon product is expected, in the shop's words. Null: no date promised. */
   expected: string | null;
+  /** Whether it can be returned (src/lib/returns/rules.ts) and the shop's wording for `custom`. */
+  returnRule: ReturnRule;
+  returnNote: string | null;
+  /** Product knowledge (src/lib/catalog/knowledge.ts): facts, questions, food information, downloads. */
+  attributes: ProductAttribute[];
+  faqs: ProductFaq[];
+  food: FoodInfo | null;
+  downloads: ProductDownload[];
   /**
    * What the customer chooses between, in order. Empty when there is nothing to choose (one variant). A
    * product with several variants but no options (made before options, or written straight to the
@@ -109,9 +141,6 @@ export type ShopProduct = {
   /** True when variants differ in price (cards then say "From"). */
   priceVaries: boolean;
 };
-
-/** At or below this many units left, the page may say "Only n left". */
-export const LOW_STOCK_SHOWN = 5;
 
 /** A selection: option id to value id. Options not chosen yet are left out. */
 export type Selection = Record<string, string>;

@@ -16,6 +16,7 @@ import { sendEmail, signInLinkEmail } from "@/lib/auth/email";
 import { getDb } from "@/lib/db";
 import { env } from "@/lib/security/env";
 import { isRateLimited, RATE_LIMITS, rateLimit } from "@/lib/security/rate-limit";
+import { rateLimitSubject } from "@/lib/security/request";
 import { verifyTurnstile } from "@/lib/security/turnstile";
 import { type ActionState, actionError, parseForm, zEmail } from "@/lib/security/validation";
 
@@ -34,7 +35,7 @@ export async function requestAdminLinkAction(_prev: ActionState, form: FormData)
   }
   const meta = await requestMeta();
   const db = getDb();
-  const ipKey = meta.ip ?? "unknown";
+  const ipKey = rateLimitSubject(meta.ip);
   // Every post counts against the sender's IP. Nothing here can lock out an email address.
   const byIp = await rateLimit(db, { key: `admin-sign-in:ip:${ipKey}`, ...RATE_LIMITS.adminSignInPerIp });
   if (!byIp.ok) return { ok: false, message: "Too many attempts. Try again in 15 minutes." };
@@ -63,7 +64,7 @@ export async function consumeAdminLinkAction(form: FormData): Promise<void> {
   const db = getDb();
   const meta = await requestMeta();
   const limited = await rateLimit(db, {
-    key: `admin-link-consume:ip:${meta.ip ?? "unknown"}`,
+    key: `admin-link-consume:ip:${rateLimitSubject(meta.ip)}`,
     ...RATE_LIMITS.adminSignInPerIp,
   });
   if (!limited.ok) redirect("/admin/sign-in?error=link");

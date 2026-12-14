@@ -21,7 +21,8 @@ The agent checks your computer, gets the code, starts the database, asks what yo
 | [Claude Code plugin](#3-the-claude-code-plugin) | Start a shop, look things up in the docs and connect to a shop, from any folder | `plugins/yifshop/` |
 | [`pnpm yifshop`](#4-pnpm-yifshop-one-command) | Every command the shop has, with help | `scripts/yifshop.ts` |
 | [`create-yifshop`](#5-npx-create-yifshop) | Download and set up a new shop with one command | `create-yifshop/` |
-| [Docs for AI tools](#6-docs-for-ai-tools-llmstxt) | Let any AI tool answer questions about Yifshop from its own docs | `/llms.txt` |
+| [Docs for AI tools](#6-docs-for-ai-tools-llmstxt) | Let any AI tool answer questions about Yifshop from its own docs | `llms.txt` in the repository |
+| [The shop for AI assistants](#7-the-shop-for-ai-assistants) | Let AI assistants and search engines read what a live shop sells | `/llms.txt`, `/agents.md`, `/api/public` on every deployed shop |
 
 ## 1. Shop skills
 
@@ -121,7 +122,7 @@ Everything the shop can do from a terminal is behind one command. `pnpm yifshop`
 | Admin | `admin create-owner`, `create`, `reset-totp`, `sign-in-link`, `dev-login` |
 | Jobs | `jobs list`, `jobs run <job\|all>` |
 | Launch | `launch:check`, `stripe:setup` |
-| Docs | `docs` (regenerates `public/llms.txt`) |
+| Docs | `docs` (regenerates `llms.txt` and `llms-full.txt`) |
 
 Each command runs the `package.json` script of the same name with your arguments unchanged, so `pnpm yifshop jobs run all` is `pnpm jobs run all`. The old script names keep working. The table is in `scripts/yifshop-commands.ts`; to add a command, add a script and a row there (a test checks that every row maps to a script that exists).
 
@@ -141,7 +142,7 @@ It has no dependencies and isn't part of the shop's install; its tests run with 
 
 ## 6. Docs for AI tools (`llms.txt`)
 
-`/llms.txt` follows the [llms.txt](https://llmstxt.org) convention: a short summary of Yifshop and a link to every document, so any AI tool can answer questions from the real docs instead of guessing. It is in the repository at [`public/llms.txt`](../public/llms.txt) and served at `/llms.txt` on every deployed shop. `/llms-full.txt` has every document in one file.
+`llms.txt` follows the [llms.txt](https://llmstxt.org) convention: a short summary of Yifshop and a link to every document, so any AI tool can answer questions from the real docs instead of guessing. It is at the root of the repository, [`llms.txt`](../llms.txt), with [`llms-full.txt`](../llms-full.txt) holding every document in one file. They are not served by a running shop: a shop's own `/llms.txt`, `/llms-full.txt` and `/agents.md` describe what it sells, from live data ([discoverability](discoverability.md)).
 
 Regenerate both after you add or change a doc:
 
@@ -151,3 +152,7 @@ pnpm yifshop docs --check  # exit 1 if they are out of date
 ```
 
 A test fails when `llms.txt` doesn't list a file in `docs/` or the skills. Descriptions for new files are the first sentence of the file (or a skill's `description`); set a better one in `scripts/llms-lib.ts`.
+
+## 7. The shop for AI assistants
+
+Separate from the template's docs, every running shop describes itself to AI assistants and search engines from live data: `/llms.txt` and `/llms-full.txt` (what it sells, where, at what price, its delivery and policies), `/agents.md` (what an agent may do: read, never buy; a person completes every purchase at checkout), product feeds, a read-only public API at `/api/public` (version 1, 60 requests a minute per IP) and structured data on every product page. `discoverability` in `src/shop.config.ts` chooses which AI crawlers may read it, and `shoppingAgents` there turns on a shopping MCP server for customers' own assistants at `/api/mcp/shop` (no sign-in: search, compare, availability, delivery, policies, and a cart link the customer opens to pay; [docs/mcp.md](mcp.md), "For shoppers' AI assistants"). Everything is in [discoverability](discoverability.md); the admin's **Search and AI** page and the MCP tool `discoverability_report` show what is missing.

@@ -408,15 +408,19 @@ export function pickMarket(input: { country?: string | null; acceptLanguage?: st
 }
 
 /**
- * Canonical and hreflang alternates for a page that exists in every market.
+ * Canonical and hreflang alternates for a page.
  * `path` is the path inside the market section ("" for the market home, "/day/2019-03-14", ...).
+ * `markets`: the markets the page exists in (a product priced in only some of them); left out, every
+ * market. x-default is the default market's version, or the first one there is when it has none.
  */
-export function alternatesFor(market: MarketCode, path = "") {
+export function alternatesFor(market: MarketCode, path = "", markets: readonly MarketCode[] = MARKET_CODES) {
   const languages: Record<string, string> = {};
-  for (const code of MARKET_CODES) {
+  const present = MARKET_CODES.filter((code) => markets.includes(code));
+  for (const code of present) {
     const lang = MARKETS[code].hreflang;
     if (lang) languages[lang] = marketPath(code, path);
   }
-  languages["x-default"] = marketPath(DEFAULT_MARKET, path);
+  const fallback = present.includes(DEFAULT_MARKET) ? DEFAULT_MARKET : (present[0] ?? market);
+  languages["x-default"] = marketPath(fallback, path);
   return { canonical: marketPath(market, path), languages };
 }

@@ -94,6 +94,74 @@ export type ProductField = {
   help?: string;
 };
 
+/**
+ * Whether a product can be sent back for a change of mind (src/lib/returns/rules.ts). `standard` follows the
+ * shop's returns policy; the others are the usual exemptions from the 14-day right to cancel in EU and UK
+ * consumer law, each with the reason the customer is shown: perishable goods, goods made to the customer's
+ * design, sealed goods unsealed after delivery (hygiene), or the shop's own note (`custom`).
+ */
+export const returnRule = pgEnum("return_rule", [
+  "standard",
+  "perishable",
+  "personalised",
+  "hygiene",
+  "custom",
+]);
+export type ReturnRule = (typeof returnRule.enumValues)[number];
+
+/** A product fact: "Metal" "Sterling silver", "Weight" "12" "g". Ordered as staff list them. */
+export type ProductAttribute = { label: string; value: string; unit?: string };
+
+/** A question and its answer, written by the shop, shown on the product page. */
+export type ProductFaq = { question: string; answer: string };
+
+/** The 14 allergens EU regulation 1169/2011 (and UK law) requires food sellers to declare. */
+export type AllergenKey =
+  | "celery"
+  | "cereals_gluten"
+  | "crustaceans"
+  | "eggs"
+  | "fish"
+  | "lupin"
+  | "milk"
+  | "molluscs"
+  | "mustard"
+  | "tree_nuts"
+  | "peanuts"
+  | "sesame"
+  | "soya"
+  | "sulphites";
+
+/** Nutrition per 100 g (or 100 ml): energy in kJ and kcal, the rest in grams (decimals allowed). */
+export type NutritionPer100 = {
+  energyKj: number;
+  energyKcal: number;
+  fat: number;
+  saturates: number;
+  carbohydrate: number;
+  sugars: number;
+  protein: number;
+  salt: number;
+  /** "100 g" (default) or "100 ml". */
+  per?: "100g" | "100ml";
+};
+
+/** Food information (src/lib/catalog/knowledge.ts). Only set when the owner marks a product as food. */
+export type FoodInfo = {
+  ingredients: string;
+  /** Allergens it contains, and ones it may contain (cross-contamination, "made in a kitchen that..."). */
+  contains: AllergenKey[];
+  mayContain: AllergenKey[];
+  /** How to keep it: "Keep refrigerated below 5°C". */
+  storage: string;
+  /** "Best within 3 days of delivery". */
+  shelfLife: string;
+  nutrition?: NutritionPer100 | null;
+};
+
+/** A file to download from the product page (a PDF): a certificate, care guide or manual. */
+export type ProductDownload = { src: string; name: string; bytes?: number };
+
 /** One option value of a variant as it was sold: { name: "Size", value: "M" }. */
 export type VariantOptionSnapshot = { name: string; value: string };
 
@@ -129,6 +197,41 @@ export const products = pgTable(
     minAge: smallint("min_age"),
     /** A non-prescription medicine's legal category; null for anything else. Details in product_medicines. */
     medicine: medicineCategory("medicine"),
+    /**
+     * Purchase limits for the whole product, over all its variants (src/lib/selling). Null: no limit.
+     * `max_per_order`: units in one order. `max_per_customer` units every `max_per_customer_days` days, per
+     * buyer (account, email or delivery address, like the medicine limits).
+     */
+    maxPerOrder: integer("max_per_order"),
+    maxPerCustomer: integer("max_per_customer"),
+    maxPerCustomerDays: integer("max_per_customer_days"),
+    /**
+     * Delivery and collection dates (src/lib/scheduling): the days' notice this product needs ("cakes need
+     * 3 days' notice"). The cart's longest notice wins over the market's own minimum. Null: no notice of its own.
+     */
+    noticeDays: integer("notice_days"),
+    /**
+     * Most units of this product (all variants, every market) due on one delivery or collection day ("20
+     * celebration cakes a day"). Full days disappear from the date picker. Null: no limit.
+     */
+    dailyLimit: integer("daily_limit"),
+    /**
+     * Returns (src/lib/returns/rules.ts): `standard`, or why it can't be returned for a change of mind. The
+     * customer sees the reason before paying; order lines keep it; customers can't ask to return it (staff can).
+     * `return_note`: the shop's own wording for `custom`.
+     */
+    returnRule: returnRule("return_rule").notNull().default("standard"),
+    returnNote: text("return_note"),
+    /** Gift wrap may be chosen at checkout for an order with this product (src/lib/gifts). False: too big to wrap. */
+    giftWrap: boolean("gift_wrap").notNull().default(true),
+    /**
+     * Product knowledge (src/lib/catalog/knowledge.ts): facts as label and value, questions and answers, food
+     * information (null: not food) and files to download. Shown on the product page and in structured data.
+     */
+    attributes: jsonb("attributes").$type<ProductAttribute[]>().notNull().default([]),
+    faqs: jsonb("faqs").$type<ProductFaq[]>().notNull().default([]),
+    food: jsonb("food").$type<FoodInfo>(),
+    downloads: jsonb("downloads").$type<ProductDownload[]>().notNull().default([]),
     /** Order on the home page, lowest first. */
     sortOrder: integer("sort_order").notNull().default(0),
     /**
@@ -145,6 +248,17 @@ export const products = pgTable(
     index("products_status_idx").on(t.status),
     index("products_category_idx").on(t.category),
     check("products_min_age_range", sql`${t.minAge} IS NULL OR ${t.minAge} BETWEEN 1 AND 99`),
+    check("products_max_per_order_positive", sql`${t.maxPerOrder} IS NULL OR ${t.maxPerOrder} > 0`),
+    check("products_notice_days_range", sql`${t.noticeDays} IS NULL OR ${t.noticeDays} BETWEEN 0 AND 365`),
+    check("products_daily_limit_positive", sql`${t.dailyLimit} IS NULL OR ${t.dailyLimit} > 0`),
+    check(
+      "products_return_note",
+      sql`${t.returnRule} <> 'custom' OR (${t.returnNote} IS NOT NULL AND char_length(${t.returnNote}) BETWEEN 1 AND 200)`,
+    ),
+    check(
+      "products_max_per_customer_period",
+      sql`(${t.maxPerCustomer} IS NULL AND ${t.maxPerCustomerDays} IS NULL) OR (${t.maxPerCustomer} > 0 AND ${t.maxPerCustomerDays} BETWEEN 1 AND 3650)`,
+    ),
     // A medicine is never also alcohol, tobacco or nicotine: each has its own rules and payment path.
     check("products_medicine_not_restricted", sql`${t.medicine} IS NULL OR ${t.restricted} IS NULL`),
     index("products_search_idx").using(
@@ -195,8 +309,8 @@ export const productVariants = pgTable(
     costMinor: integer("cost_minor"),
     costCurrency: char("cost_currency", { length: 3 }),
     /**
-     * Available to sell, summed over every active location that fulfils orders (on hand minus committed,
-     * src/lib/inventory). Null: not tracked (made to order, digital, or simply not counted).
+     * Available to sell, summed over every active location that sells online (on hand minus committed minus
+     * held back, never below 0 per location; src/lib/inventory). Null: not tracked (made to order, digital, or simply not counted).
      *
      * A cache kept by the inventory core in the same transaction as every stock change; the cart and
      * checkout read it. Writing it directly (old code, the seed, tests) still works: a database trigger
@@ -214,6 +328,32 @@ export const productVariants = pgTable(
     volumeMl: integer("volume_ml"),
     /** Alcohol: strength (ABV) in basis points of a percent: 40% is 4000, 12.5% is 1250. Null: not known. */
     abvBp: integer("abv_bp"),
+    /**
+     * Limited run (src/lib/selling): sell at most this many units, counted from `sell_limit_from` over orders
+     * that aren't cancelled or refunded. Once reached the variant is sold out whatever the stock. Null: no
+     * limit. `sell_limit_name`: what staff call it ("First batch").
+     */
+    sellLimit: integer("sell_limit"),
+    sellLimitFrom: timestamp("sell_limit_from", tz),
+    sellLimitName: text("sell_limit_name"),
+    /** Purchase limits for this variant alone (as on products). Null: no limit. */
+    maxPerOrder: integer("max_per_order"),
+    maxPerCustomer: integer("max_per_customer"),
+    maxPerCustomerDays: integer("max_per_customer_days"),
+    /**
+     * Keep selling when out of stock: a counted variant can still be bought at 0 available, and the units
+     * beyond stock are a backorder (order_lines.backordered). `backorder_expected`: when more is expected,
+     * in the shop's words, read after "Expected" ("early March"). Null: no date promised.
+     */
+    backorder: boolean("backorder").notNull().default(false),
+    backorderExpected: text("backorder_expected"),
+    /** "Only 3 left" from this many available or fewer. Null: the shop's default (shop.config.ts); 0: never. */
+    lowStockAt: integer("low_stock_at"),
+    /**
+     * Facts that differ for this variant (ring size, weight), by label: each replaces the product's attribute
+     * with the same label, or adds one. Empty: the product's attributes as they are.
+     */
+    attributes: jsonb("attributes").$type<ProductAttribute[]>().notNull().default([]),
     position: integer("position").notNull().default(0),
     active: boolean("active").notNull().default(true),
     createdAt: timestamp("created_at", tz).notNull().defaultNow(),
@@ -221,6 +361,16 @@ export const productVariants = pgTable(
   },
   (t) => [
     index("product_variants_product_id_idx").on(t.productId),
+    check(
+      "product_variants_sell_limit_valid",
+      sql`(${t.sellLimit} IS NULL AND ${t.sellLimitFrom} IS NULL) OR (${t.sellLimit} > 0 AND ${t.sellLimitFrom} IS NOT NULL)`,
+    ),
+    check("product_variants_max_per_order_positive", sql`${t.maxPerOrder} IS NULL OR ${t.maxPerOrder} > 0`),
+    check(
+      "product_variants_max_per_customer_period",
+      sql`(${t.maxPerCustomer} IS NULL AND ${t.maxPerCustomerDays} IS NULL) OR (${t.maxPerCustomer} > 0 AND ${t.maxPerCustomerDays} BETWEEN 1 AND 3650)`,
+    ),
+    check("product_variants_low_stock_at_nonnegative", sql`${t.lowStockAt} IS NULL OR ${t.lowStockAt} >= 0`),
     // Target of the composite foreign key that keeps variant_option_values inside one product.
     unique("product_variants_id_product_uq").on(t.id, t.productId),
     // A GTIN names one item: never two variants with the same barcode.
@@ -245,6 +395,17 @@ export const productVariants = pgTable(
     ),
   ],
 );
+
+/**
+ * Suggested attributes per product category ("jewellery": Metal, Stone, Carat, Weight g). The admin shows
+ * them as ready-to-fill rows on a product of that category; nothing is required.
+ */
+export const categoryTemplates = pgTable("category_templates", {
+  /** products.category, as typed (lower-case match). */
+  category: text("category").primaryKey(),
+  attributes: jsonb("attributes").$type<{ label: string; unit?: string }[]>().notNull().default([]),
+  updatedAt: timestamp("updated_at", tz).notNull().defaultNow(),
+});
 
 // ---------- Options ----------
 

@@ -93,7 +93,7 @@ describe("yifshop command table", () => {
 
 describe("llms.txt", () => {
   it("is up to date and lists every file in docs/, README, CLAUDE.md and the skills", () => {
-    const text = readFileSync("public/llms.txt", "utf8");
+    const text = readFileSync("llms.txt", "utf8");
     expect(text).toBe(buildLlmsTxt(process.cwd()));
     const listed = collect(process.cwd()).flatMap((s) => s.docs.map((d) => d.path));
     for (const f of readdirSync("docs").filter((n) => n.endsWith(".md"))) {
@@ -105,7 +105,7 @@ describe("llms.txt", () => {
   });
 
   it("only links to raw GitHub URLs on main", () => {
-    const urls = readFileSync("public/llms.txt", "utf8").match(/\]\((.*?)\)/g) ?? [];
+    const urls = readFileSync("llms.txt", "utf8").match(/\]\((.*?)\)/g) ?? [];
     expect(urls.length).toBeGreaterThan(5);
     for (const u of urls)
       expect(u).toMatch(/^\]\(https:\/\/raw\.githubusercontent\.com\/jpaosull\/yifshop\/main\//);

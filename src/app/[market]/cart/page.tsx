@@ -10,28 +10,37 @@ import { LineDetails } from "@/components/cart/LineDetails";
 import { OpeningSoon } from "@/components/cart/OpeningSoon";
 import { SubscriptionNote } from "@/components/cart/SubscriptionNote";
 import { LineSaving } from "@/components/catalog/Price";
+import { ExpressCheckout } from "@/components/checkout/ExpressCheckout";
 import { Totals } from "@/components/checkout/Totals";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { getCurrentCustomer } from "@/lib/auth/customer";
+import { switchToSavedCartAction } from "@/lib/cart/actions";
 import { listLines } from "@/lib/cart/cart";
+import { CART_LINK_MESSAGES } from "@/lib/cart/link";
 import { describeAnswers } from "@/lib/cart/personalisation";
-import { currentCart } from "@/lib/cart/session";
+import { currentCart, savedCart } from "@/lib/cart/session";
 import { lineTitle } from "@/lib/catalog";
 import { PREORDER_SHIPPING_NOTE } from "@/lib/catalog/availability";
+import { allergenSummary } from "@/lib/catalog/knowledge";
 import { checkoutAvailabilityForRequest } from "@/lib/checkout/availability";
 import { HOLD_MINUTES } from "@/lib/checkout/config";
 import { DISCOUNT_MESSAGES } from "@/lib/checkout/discounts";
+import { expressQuote } from "@/lib/checkout/express";
 import { describeDiscount, freeDeliveryProgress } from "@/lib/checkout/free-delivery";
 import { lineProblemMessage, priceCart } from "@/lib/checkout/pricing";
 import { hasPreorder, hasSubscription } from "@/lib/checkout/quote";
 import { getDb } from "@/lib/db";
 import { getMarket, marketPath } from "@/lib/markets";
 import { formatMoney, money } from "@/lib/money";
+import { paymentsConfigured } from "@/lib/payments";
+import { returnRuleText } from "@/lib/returns/rules";
+import { env } from "@/lib/security/env";
 import { renewalPhrase } from "@/lib/subscriptions/plan";
 import { cn } from "@/lib/utils";
+import { shop } from "@/shop.config";
 
 // Rendered per request (see the layout beside it): this page is allowed to block a navigation.
 export const instant = false;
@@ -46,8 +55,19 @@ function itemsText(n: number): string {
 }
 
 /** The visitor's cart, from the server-side cart its cookie points to. Prices are read fresh every time. */
-export default async function CartPage({ params }: PageProps<"/[market]/cart">) {
+export default async function CartPage({ params, searchParams }: PageProps<"/[market]/cart">) {
   const { market } = await params;
+  // A checkout link from an AI assistant that didn't work (./open/[token]/route.ts) says why here.
+  const linkParam = (await searchParams).link;
+  const linkNote =
+    typeof linkParam === "string" && Object.hasOwn(CART_LINK_MESSAGES, linkParam)
+      ? CART_LINK_MESSAGES[linkParam as keyof typeof CART_LINK_MESSAGES]
+      : null;
+  const linkAlert = linkNote ? (
+    <Alert className="mb-6 rounded-xl p-4">
+      <AlertDescription className="text-base text-foreground">{linkNote}</AlertDescription>
+    </Alert>
+  ) : null;
   const m = getMarket(market);
   if (!m) notFound();
   const db = getDb();
@@ -57,11 +77,28 @@ export default async function CartPage({ params }: PageProps<"/[market]/cart">) 
   const cart = await currentCart(db, m);
   const lines = cart ? await listLines(db, cart.id) : [];
   const count = lines.reduce((n, l) => n + l.quantity, 0);
+  // A cart put aside when an assistant's checkout link was opened: offered back, never thrown away.
+  const saved = await savedCart(db, m);
+  const savedAlert = saved ? (
+    <Alert className="mb-6 rounded-xl p-4">
+      <AlertDescription className="flex flex-wrap items-center justify-between gap-3 text-base text-foreground">
+        <span>You also have an earlier cart with {itemsText(saved.items)}. It&apos;s kept for you.</span>
+        <form action={switchToSavedCartAction}>
+          <input type="hidden" name="market" value={m.code} />
+          <Button type="submit" variant="outline" size="sm">
+            Switch to that cart
+          </Button>
+        </form>
+      </AlertDescription>
+    </Alert>
+  ) : null;
 
   if (!cart || lines.length === 0) {
     return (
       <main id="main" className="mx-auto w-full max-w-[1200px] px-4 py-12 sm:px-6 sm:py-20">
         <CartCountSync market={m.code} count={0} />
+        {linkAlert}
+        {savedAlert}
         <div className="mx-auto flex max-w-[560px] flex-col items-center text-center">
           <h1 className="text-[clamp(32px,4.5vw,48px)] leading-none">Your cart is empty</h1>
           <p className="mt-4 text-lg leading-snug text-muted-foreground">
@@ -81,7 +118,9 @@ export default async function CartPage({ params }: PageProps<"/[market]/cart">) 
     );
   }
 
-  const [priced, customer] = await Promise.all([priceCart(db, cart), getCurrentCustomer()]);
+  const customer = await getCurrentCustomer();
+  // The signed-in customer counts for limits per customer, even on a cart started as a guest.
+  const priced = await priceCart(db, cart, { customerId: customer?.id ?? null });
   const problems = new Map(
     !priced.ok && priced.reason === "lines" ? priced.problems.map((p) => [p.lineId, p]) : [],
   );
@@ -107,9 +146,24 @@ export default async function CartPage({ params }: PageProps<"/[market]/cart">) 
       ? { code: cart.discountCode, message: DISCOUNT_MESSAGES[priced.discountError] }
       : null;
 
+  // Express checkout buttons (Apple Pay, Google Pay, Link), when the owner turned them on and this cart can be
+  // paid that way (src/lib/checkout/express-rules.ts). Priced for the saved or the market's first country.
+  const express =
+    shop.expressCheckout.cart && paymentsConfigured() && priced.ok
+      ? await expressQuote(db, {
+          cart,
+          market: m,
+          address: { country: cart.shippingAddress?.country || m.shipTo[0] || m.key },
+          customerId: customer?.id ?? null,
+        })
+      : null;
+  const publishableKey = env.stripePublishableKey();
+
   return (
     <main id="main" className="mx-auto w-full max-w-[1200px] px-4 pt-8 pb-28 sm:px-6 lg:pt-12 lg:pb-20">
       <CartCountSync market={m.code} count={count} />
+      {linkAlert}
+      {savedAlert}
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
         <div>
           <h1 className="text-[clamp(32px,4.5vw,52px)] leading-none">Your cart</h1>
@@ -168,8 +222,19 @@ export default async function CartPage({ params }: PageProps<"/[market]/cart">) 
                         variantOptions={l.variantOptions}
                         answers={describeAnswers(l.fields, l.personalisation, m)}
                         preorder={l.availability === "preorder" ? { expected: l.expected } : null}
+                        backorder={
+                          q && q.backordered > 0
+                            ? {
+                                backordered: q.backordered,
+                                quantity: q.quantity,
+                                expected: q.backorderExpected,
+                              }
+                            : null
+                        }
                         subscription={l.subscription}
                         renewal={q ? renewalPhrase(q, fmt) : null}
+                        noReturns={returnRuleText(l.returnRule, l.returnNote)}
+                        allergens={allergenSummary(l.food)}
                       />
                       {problem ? (
                         <Alert variant="destructive" className="border-destructive/40 bg-destructive/5">
@@ -246,6 +311,22 @@ export default async function CartPage({ params }: PageProps<"/[market]/cart">) 
                         {PREORDER_SHIPPING_NOTE}
                       </AlertDescription>
                     </Alert>
+                  ) : null}
+                  {express?.ok && publishableKey ? (
+                    <ExpressCheckout
+                      market={m.code}
+                      currency={m.currency}
+                      publishableKey={publishableKey}
+                      shopName={shop.name}
+                      countries={[...m.shipTo]}
+                      source={{ source: "cart" }}
+                      initial={{
+                        amountMinor: express.totalMinor,
+                        rates: express.shippingRates,
+                        lineItems: express.lineItems,
+                      }}
+                      divider="or"
+                    />
                   ) : null}
                   <Link href={marketPath(m.code, "/checkout")} className={primary}>
                     Go to checkout

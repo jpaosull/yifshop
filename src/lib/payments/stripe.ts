@@ -13,6 +13,7 @@ import {
   type RefundInfo,
   type SubscriptionInfo,
 } from "./gateway";
+import { intentMethodParams } from "./methods";
 
 const idOf = (v: string | { id: string } | null | undefined): string | null =>
   typeof v === "string" ? v : (v?.id ?? null);
@@ -91,8 +92,9 @@ export function createStripeGateway(secretKey: string): PaymentGateway {
             {
               amount: p.amountMinor,
               currency: p.currency.toLowerCase(),
-              // Cards only, shown in our page; 3-D Secure runs in Stripe's own frame without leaving it.
-              automatic_payment_methods: { enabled: true, allow_redirects: "never" },
+              // Cards and wallets, or every method turned on in the Stripe Dashboard (shop.paymentMethods,
+              // src/lib/payments/methods.ts). With setup_future_usage Stripe offers only methods it can save.
+              ...intentMethodParams(),
               metadata: p.metadata,
               description: p.description,
               // Subscriptions: charge as the shop's Stripe Customer and keep the card for renewals.

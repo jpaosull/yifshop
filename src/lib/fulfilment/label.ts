@@ -1,7 +1,7 @@
 // Printable address labels for shipments: the data (from, to, parcel x of y, reference, weight) and the
 // standalone print page the label routes return. Black on white for thermal printers; every value from the
 // database is escaped.
-import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   fulfilmentLines,
@@ -69,7 +69,8 @@ export async function shipmentLabels(db: StoreExecutor, fulfilmentIds: string[])
     .from(fulfilments)
     .innerJoin(locations, eq(locations.id, fulfilments.locationId))
     .innerJoin(orders, eq(orders.id, fulfilments.orderId))
-    .where(inArray(fulfilments.id, ids));
+    // Collection orders are handed over at the counter: no shipping label.
+    .where(and(inArray(fulfilments.id, ids), isNull(orders.collectionLocationId)));
   if (rows.length === 0) return [];
   const orderIds = [...new Set(rows.map((r) => r.orderId))];
   const [siblings, items, [fallback]] = await Promise.all([

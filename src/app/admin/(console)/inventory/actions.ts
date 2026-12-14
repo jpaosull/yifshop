@@ -17,6 +17,8 @@ import {
   receiveTransferSpec,
   sendTransferAction,
   sendTransferSpec,
+  setHeldBackAction,
+  setHeldBackSpec,
   setReorderAction,
   setReorderSpec,
 } from "@/lib/inventory/admin";
@@ -27,6 +29,7 @@ type S = ActionState;
 const adjustRun = adminAction(adjustStockSpec, adjustStockAction, async () => "Stock adjusted");
 const countRun = adminAction(countStockSpec, countStockAction, async () => "Count saved");
 const reorderRun = adminAction(setReorderSpec, setReorderAction, async () => "Reorder levels saved");
+const holdBackRun = adminAction(setHeldBackSpec, setHeldBackAction, async () => "Held back saved");
 const createTransferRun = adminAction(createTransferSpec, createTransferAction, async (t) => {
   redirect(`/admin/inventory/transfers/${t.id}`);
 });
@@ -39,6 +42,9 @@ export async function adjustStockFormAction(prev: S, form: FormData): Promise<S>
 }
 export async function countStockFormAction(prev: S, form: FormData): Promise<S> {
   return countRun(prev, form);
+}
+export async function setHeldBackFormAction(prev: S, form: FormData): Promise<S> {
+  return holdBackRun(prev, form);
 }
 export async function setReorderFormAction(prev: S, form: FormData): Promise<S> {
   return reorderRun(prev, form);

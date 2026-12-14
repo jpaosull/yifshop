@@ -4,11 +4,13 @@ import type { PostalAddress, ProductField } from "@/db";
 import type { OutboundEmail } from "@/lib/auth/email";
 import { describeAnswers } from "@/lib/cart/personalisation";
 import { lineTitle } from "@/lib/catalog";
-import { preorderLabel } from "@/lib/catalog/availability";
+import { backorderLabel, preorderLabel } from "@/lib/catalog/availability";
 import { hasPreorder, lineSaleSavingMinor } from "@/lib/checkout/quote";
 import type { CheckoutSnapshot } from "@/lib/checkout/start-payment";
 import { DEFAULT_MARKET, MARKETS, type Market, marketForKey } from "@/lib/markets";
 import { formatMoney, money } from "@/lib/money";
+import { returnRuleText } from "@/lib/returns/rules";
+import { dueLabel } from "@/lib/scheduling/time";
 import { env } from "@/lib/security/env";
 import { shop } from "@/shop.config";
 
@@ -49,9 +51,21 @@ export function orderConfirmationEmail(opts: {
   sellerVatNumber?: string | null;
   /** An offline-payment order: say how to pay instead of the change window (which starts once paid). */
   offlinePayment?: { label: string; instructions: readonly string[] };
+  /** Click and collect: the point it is collected from (collectionPointDetails). */
+  collectionPoint?: { name: string; addressLines: string[]; hours: string } | null;
 }): OutboundEmail {
   const q = opts.snapshot.quote;
   const m = marketForOrder(q.market);
+  const f = opts.snapshot.fulfilment;
+  const point = f?.method === "collection" ? (opts.collectionPoint ?? null) : null;
+  const due = dueLabel({ date: f?.dueDate ?? null, slotStart: f?.slotStart, slotEnd: f?.slotEnd }, m.locale);
+  // How and when it arrives: the collection point (and its hours), and the date chosen.
+  const arrival: string[] = [
+    ...(point ? [`Collect from: ${[point.name, ...point.addressLines].join(", ")}`] : []),
+    ...(due ? [`${point ? "Collection" : "Delivery"} day: ${due}`] : []),
+    ...(point?.hours ? [`Opening hours: ${point.hours.split("\n").filter(Boolean).join("; ")}`] : []),
+    ...(point ? ["We'll email you when it is ready to collect."] : []),
+  ];
   const fmt = (minor: number) => formatMoney(money(minor, q.currency), m.locale);
   const firstName = opts.snapshot.shippingAddress.name.split(" ")[0] ?? "";
 
@@ -70,9 +84,11 @@ export function orderConfirmationEmail(opts: {
           ? [`On sale: was ${fmt(l.compareAtMinor * l.quantity)}, you save ${fmt(saved)}`]
           : []),
         ...(l.preorder ? [preorderLabel(l.expected)] : []),
+        ...(l.backordered > 0 ? [backorderLabel(l.backorderExpected, l)] : []),
         ...describeAnswers(l.fields as ProductField[], l.personalisation, m).map(
           (a) => `${a.label}: ${a.value}`,
         ),
+        ...(returnRuleText(l.returnRule, l.returnNote) ? [returnRuleText(l.returnRule, l.returnNote)!] : []),
       ],
       total: fmt(l.lineTotalMinor),
     };
@@ -81,7 +97,12 @@ export function orderConfirmationEmail(opts: {
   if (q.discountMinor > 0)
     totals.push([`Discount${q.discount ? ` (${q.discount.code})` : ""}`, `−${fmt(q.discountMinor)}`]);
   if (q.shipping)
-    totals.push(["Delivery", q.shipping.amountMinor === 0 ? "Free" : fmt(q.shipping.amountMinor)]);
+    totals.push([
+      point ? "Collection" : "Delivery",
+      q.shipping.amountMinor === 0 ? "Free" : fmt(q.shipping.amountMinor),
+    ]);
+  if (q.giftWrap)
+    totals.push(["Gift wrap", q.giftWrap.amountMinor === 0 ? "Free" : fmt(q.giftWrap.amountMinor)]);
   if (!q.taxInclusive) totals.push(["Tax", fmt(q.taxMinor)]);
   totals.push(["Total", fmt(q.totalMinor)]);
   if (q.saleSavingsMinor > 0) totals.push(["You saved", fmt(q.saleSavingsMinor + q.discountMinor)]);
@@ -112,6 +133,15 @@ export function orderConfirmationEmail(opts: {
       }, and email you when it is on its way.`
     : null;
 
+  // Gift options (src/lib/gifts): the message is the customer's own text, escaped below like everything else.
+  const gift = opts.snapshot.gift;
+  const giftLines = gift
+    ? [
+        `Sent as a gift${[gift.wrap ? ", gift wrapped" : "", gift.receipt ? ", with a gift receipt (no prices on the packing slip)" : ""].join("")}.`,
+        ...(gift.message ? [`Your message: ${gift.message}`] : []),
+      ]
+    : [];
+
   const subject = `Your ${shop.name} order ${opts.number}`;
   const text = [
     `Thank you${firstName ? `, ${firstName}` : ""}. We have your order ${opts.number}.`,
@@ -121,6 +151,8 @@ export function orderConfirmationEmail(opts: {
     ...totals.map(([k, v]) => `${k}: ${v}`),
     vatNote,
     "",
+    ...(arrival.length > 0 ? [...arrival, ""] : []),
+    ...(giftLines.length > 0 ? [...giftLines, ""] : []),
     ...(preorderLine ? [preorderLine, ""] : []),
     ...(offline ? [...payLines, "", "Your order:"] : changeLine ? [changeLine] : ["Your order:"]),
     opts.link,
@@ -141,6 +173,8 @@ ${lines
 ${totals.map(([k, v]) => `<tr><td style="padding:4px 0">${escapeHtml(k)}</td><td style="padding:4px 0;text-align:right">${escapeHtml(v)}</td></tr>`).join("\n")}
 </table>
 ${vatNote ? `<p style="color:#666;font-size:14px">${escapeHtml(vatNote)}</p>` : ""}
+${arrival.map((l) => `<p>${escapeHtml(l)}</p>`).join("\n")}
+${giftLines.map((l) => `<p style="white-space:pre-line">${escapeHtml(l)}</p>`).join("\n")}
 ${preorderLine ? `<p><strong>${escapeHtml(preorderLine)}</strong></p>` : ""}
 ${offline ? payLines.map((l) => `<p>${escapeHtml(l)}</p>`).join("\n") : changeLine ? `<p>${escapeHtml(changeLine)}</p>` : ""}
 ${button(opts.link, changeLine ? "View or change your order" : "View your order")}

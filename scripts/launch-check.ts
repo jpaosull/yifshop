@@ -10,7 +10,9 @@ import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { config } from "dotenv";
 import { createStoreDb } from "../src/db";
+import { addressLookupLaunchFindings } from "../src/lib/address-lookup/launch";
 import { FIXED_FX_RATES, FX_RATE_SOURCE } from "../src/lib/checkout/fx";
+import { indexNowKeyLaunchFindings } from "../src/lib/discoverability/indexnow";
 import { CRON_SECRET_MIN_LENGTH } from "../src/lib/jobs/auth";
 import { MARKETS } from "../src/lib/markets";
 import { medicineLaunchFindings } from "../src/lib/medicines/launch";
@@ -216,6 +218,18 @@ if (!env.r2()) {
     "Create a Cloudflare R2 bucket and set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET and R2_PUBLIC_URL (docs/deploy.md, Photo storage).",
   );
 }
+
+// --- Address lookup at checkout (docs/deploy.md, Address lookup) ---------------------------------------------
+for (const f of addressLookupLaunchFindings({
+  provider: env.addressLookupProvider(),
+  hasGoogleKey: env.googlePlacesApiKey() !== null,
+  dailyLimit: env.addressLookupDailyLimit(),
+})) {
+  add(f.level, f.what, f.fix);
+}
+
+// --- IndexNow (docs/discoverability.md) ---------------------------------------------------------------------
+for (const f of indexNowKeyLaunchFindings(env.indexNowKeySetting())) add(f.level, f.what, f.fix);
 
 // --- Age-restricted products (docs/restricted-products.md) ------------------------------------------------
 for (const f of restrictedLaunchFindings({

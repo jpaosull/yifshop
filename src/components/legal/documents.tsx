@@ -1,9 +1,11 @@
 // The text of the legal pages, filled from src/shop.config.ts. These are TEMPLATES: they say what an
 // ordinary small shop built on this code does, which may not be what yours does. Have them checked.
-import type { ReactNode } from "react";
+import { type ReactNode, Suspense } from "react";
 import { type Market, marketPath } from "@/lib/markets";
+import { env } from "@/lib/security/env";
 import { shop } from "@/shop.config";
 import { Email, H2, List, P } from "./LegalPage";
+import { NonReturnableNote } from "./NonReturnableNote";
 
 export type LegalDoc = {
   slug: string;
@@ -127,6 +129,9 @@ const returns: LegalDoc = {
         can't be returned just because you changed your mind, because they are made to your order. This
         doesn't affect your rights if they are faulty or not as described.
       </P>
+      <Suspense fallback={null}>
+        <NonReturnableNote />
+      </Suspense>
       <H2>Faulty or wrong items</H2>
       <P>
         If an item is faulty, damaged or not as described, write to <Email /> with your order number and a
@@ -264,6 +269,13 @@ const privacy: LegalDoc = {
         accountants and advisers under confidentiality. We don't sell your data. Some of these providers are
         outside the EU and UK; where that happens we rely on approved safeguards such as standard contractual
         clauses.
+        {env.addressLookupProvider() === "google" && env.googlePlacesApiKey() ? (
+          <>
+            {" "}
+            If you use &ldquo;Find your address&rdquo; at checkout, what you type there is sent to Google to
+            suggest matching addresses; we don&apos;t keep it. You can always type your address in instead.
+          </>
+        ) : null}
       </P>
       <H2>How long we keep it</H2>
       <P>

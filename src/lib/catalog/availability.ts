@@ -24,6 +24,22 @@ export function preorderLabel(expected: string | null | undefined): string {
   return expected ? `Pre-order, expected ${expected}` : "Pre-order";
 }
 
+/**
+ * A backorder (the variant keeps selling when out of stock, src/lib/selling): "On backorder, expected early
+ * March", or "On backorder: sent as soon as it is back in stock". With `units` fewer than `quantity`, says how
+ * many: "2 of 3 on backorder, expected early March".
+ */
+export function backorderLabel(
+  expected: string | null | undefined,
+  units?: { backordered: number; quantity: number },
+): string {
+  const head =
+    units && units.backordered < units.quantity
+      ? `${units.backordered} of ${units.quantity} on backorder`
+      : "On backorder";
+  return expected ? `${head}, expected ${expected}` : `${head}: sent as soon as it is back in stock`;
+}
+
 /** "Coming soon, expected March 2027", or just "Coming soon". */
 export function comingSoonLabel(expected: string | null | undefined): string {
   return expected ? `Coming soon, expected ${expected}` : "Coming soon";

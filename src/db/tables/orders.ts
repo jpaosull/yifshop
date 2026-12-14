@@ -29,9 +29,12 @@ import {
   products,
   productVariants,
   restrictedCategory,
+  returnRule,
   type VariantOptionSnapshot,
 } from "./catalog";
+import { locations } from "./inventory";
 import type { HealthQuestion, StrengthUnit } from "./medicines";
+import { fulfilmentMethod, fulfilmentSlots } from "./scheduling";
 
 const tz = { withTimezone: true } as const;
 
@@ -107,6 +110,13 @@ export const carts = pgTable(
     shippingAddress: jsonb("shipping_address").$type<PostalAddress>(),
     shippingMethod: text("shipping_method"),
     convertedOrderId: uuid("converted_order_id"),
+    /**
+     * A cart a shopper's AI assistant made (src/lib/cart/link.ts): the hash of the checkout link's token,
+     * and when the link stops working. The link hands the cart to whoever opens it, until checkout details
+     * are typed into it; null for carts made on the website.
+     */
+    linkTokenHash: text("link_token_hash").unique(),
+    linkExpiresAt: timestamp("link_expires_at", tz),
     expiresAt: timestamp("expires_at", tz).notNull(),
     createdAt: timestamp("created_at", tz).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", tz).notNull().defaultNow(),
@@ -238,10 +248,45 @@ export const orders = pgTable(
     medicineEmailKey: text("medicine_email_key"),
     medicineAddressKey: text("medicine_address_key"),
     /**
+     * Purchase limits per customer (src/lib/selling): the same one-way keys of the normalised email and
+     * delivery address, kept on every order placed since they existed (src/lib/buyers/identity.ts).
+     */
+    buyerEmailKey: text("buyer_email_key"),
+    buyerAddressKey: text("buyer_address_key"),
+    /**
      * Right to erasure asked while a check still needed the date of birth or health answers: they are
      * erased as soon as the check is decided (src/lib/orders/erasure.ts), then this is cleared.
      */
     erasureRequestedAt: timestamp("erasure_requested_at", tz),
+    /**
+     * How the order reaches the customer (src/lib/collection): sent to shipping_address, or collected from
+     * collection_location_id. A collection order has no shipping address; the name and phone to collect
+     * under are in collection_name and collection_phone.
+     */
+    fulfilmentMethod: fulfilmentMethod("fulfilment_method").notNull().default("delivery"),
+    collectionLocationId: uuid("collection_location_id").references(() => locations.id, {
+      onDelete: "restrict",
+    }),
+    collectionName: text("collection_name"),
+    collectionPhone: text("collection_phone"),
+    /**
+     * The delivery or collection date the customer chose (src/lib/scheduling), and its time slot as it was
+     * sold ("09:00" to "12:00"). Null: no date was chosen. Counted for capacity while the order stands.
+     */
+    dueDate: date("due_date", { mode: "string" }),
+    dueSlotId: uuid("due_slot_id").references(() => fulfilmentSlots.id, { onDelete: "set null" }),
+    dueSlotStart: text("due_slot_start"),
+    dueSlotEnd: text("due_slot_end"),
+    /**
+     * Gift options (src/lib/gifts): sent as a gift, with the buyer's message (customer text: escaped wherever
+     * it is shown), gift wrap and what it cost (taxed like delivery, in its own tax line), and a gift receipt
+     * (the packing slip shows no prices).
+     */
+    gift: boolean("gift").notNull().default(false),
+    giftMessage: text("gift_message"),
+    giftWrap: boolean("gift_wrap").notNull().default(false),
+    giftWrapMinor: integer("gift_wrap_minor").notNull().default(0),
+    giftReceipt: boolean("gift_receipt").notNull().default(false),
     /** Filled in when the order is marked shipped. */
     carrier: text("carrier"),
     trackingNumber: text("tracking_number"),
@@ -264,10 +309,23 @@ export const orders = pgTable(
     index("orders_medicine_address_key_idx")
       .on(t.medicineAddressKey)
       .where(sql`${t.medicineAddressKey} IS NOT NULL`),
+    index("orders_buyer_email_key_idx").on(t.buyerEmailKey).where(sql`${t.buyerEmailKey} IS NOT NULL`),
+    index("orders_buyer_address_key_idx").on(t.buyerAddressKey).where(sql`${t.buyerAddressKey} IS NOT NULL`),
+    index("orders_due_date_idx").on(t.dueDate).where(sql`${t.dueDate} IS NOT NULL`),
+    check(
+      "orders_collection_has_point",
+      sql`${t.fulfilmentMethod} <> 'collection' OR ${t.collectionLocationId} IS NOT NULL`,
+    ),
+    check(
+      "orders_slot_has_date",
+      sql`(${t.dueSlotStart} IS NULL AND ${t.dueSlotEnd} IS NULL) OR ${t.dueDate} IS NOT NULL`,
+    ),
     check(
       "orders_totals_nonnegative",
       sql`${t.subtotalMinor} >= 0 AND ${t.discountMinor} >= 0 AND ${t.shippingMinor} >= 0 AND ${t.taxMinor} >= 0 AND ${t.totalMinor} >= 0 AND ${t.eurTotalMinor} >= 0`,
     ),
+    check("orders_gift_wrap_nonnegative", sql`${t.giftWrapMinor} >= 0`),
+    check("orders_gift_wrap_needs_gift", sql`${t.gift} OR (NOT ${t.giftWrap} AND ${t.giftWrapMinor} = 0)`),
   ],
 );
 
@@ -334,6 +392,13 @@ export const orderLines = pgTable(
     preorder: boolean("preorder").notNull().default(false),
     /** What the customer was told about when a pre-order is expected ("March 2027"), if anything. */
     expected: text("expected"),
+    /**
+     * Units of this line bought on backorder: beyond the stock available when it was ordered (the variant
+     * keeps selling when out of stock). They are committed when stock arrives. 0 for most lines.
+     */
+    backordered: integer("backordered").notNull().default(0),
+    /** What the customer was told about when backordered units are expected ("early March"), if anything. */
+    backorderExpected: text("backorder_expected"),
     /** Snapshot of the product's restricted category when bought (labels, packing slips, the queue). */
     restricted: restrictedCategory("restricted"),
     /** The minimum age that applied to this line when bought, if any. */
@@ -353,11 +418,19 @@ export const orderLines = pgTable(
      */
     subscriptionIntervalUnit: text("subscription_interval_unit"),
     subscriptionIntervalCount: integer("subscription_interval_count"),
+    /**
+     * The product's return rule when bought (src/lib/returns/rules.ts): anything but `standard` can't be
+     * asked back by the customer (staff can still take it back, with a note). `return_note`: custom wording.
+     */
+    returnRule: returnRule("return_rule").notNull().default("standard"),
+    returnNote: text("return_note"),
     createdAt: timestamp("created_at", tz).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", tz).notNull().defaultNow(),
   },
   (t) => [
     index("order_lines_order_id_idx").on(t.orderId),
+    index("order_lines_variant_id_idx").on(t.variantId),
+    check("order_lines_backordered_range", sql`${t.backordered} >= 0 AND ${t.backordered} <= ${t.quantity}`),
     check(
       "order_lines_subscription_interval",
       sql`(${t.subscriptionIntervalUnit} IS NULL AND ${t.subscriptionIntervalCount} IS NULL) OR (${t.subscriptionIntervalUnit} IN ('week', 'month') AND ${t.subscriptionIntervalCount} BETWEEN 1 AND 52)`,

@@ -3,7 +3,7 @@ import "server-only";
 import { headers } from "next/headers";
 import type { StoreDb } from "@/lib/db";
 import { RATE_LIMITS, type RateLimitRule, rateLimit } from "@/lib/security/rate-limit";
-import { clientIp } from "@/lib/security/request";
+import { clientIp, rateLimitSubject } from "@/lib/security/request";
 
 export const CHECKOUT_LIMITS = {
   cartWritePerIp: { limit: 60, windowSeconds: 10 * 60 },
@@ -24,7 +24,7 @@ export async function requestIp(): Promise<string | null> {
 
 /** Count one attempt; false when the caller is over the limit. */
 export async function allowRequest(db: StoreDb, name: LimitName): Promise<boolean> {
-  const ip = (await requestIp()) ?? "unknown";
+  const ip = rateLimitSubject(await requestIp());
   const r = await rateLimit(db, { key: `checkout:${name}:ip:${ip}`, ...CHECKOUT_LIMITS[name] });
   return r.ok;
 }

@@ -5,7 +5,7 @@
 // markets and payment details. Money-moving actions stay in the admin.
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { discounts } from "@/db";
+import { discounts, products, productVariants } from "@/db";
 import { saveDiscount, saveDiscountSpec } from "@/lib/admin-data/discounts";
 import { UserError } from "@/lib/admin-data/form";
 import { addOrderNote, addOrderNoteSpec, ORDER_NOTE_MAX } from "@/lib/admin-data/order-notes";
@@ -24,8 +24,21 @@ import {
 } from "@/lib/fulfilment/admin";
 import { emailShippedShipments } from "@/lib/fulfilment/notify";
 import { MAX_STOCK } from "@/lib/inventory";
-import { adjustStockAction, adjustStockSpec, countStockAction, countStockSpec } from "@/lib/inventory/admin";
+import {
+  adjustStockAction,
+  adjustStockSpec,
+  countStockAction,
+  countStockSpec,
+  setHeldBackAction,
+  setHeldBackSpec,
+} from "@/lib/inventory/admin";
 import { SHOP_MARKET_KEYS } from "@/lib/markets";
+import {
+  setProductLimitsAction,
+  setProductLimitsSpec,
+  setVariantSellingAction,
+  setVariantSellingSpec,
+} from "@/lib/selling/admin";
 import { change, defineTool, findLocation, findOrder, findProduct, findVariant, PREVIEW_NOTE } from "./tool";
 import { bpToPercent } from "./tools-read";
 
@@ -63,7 +76,7 @@ const upsertProduct = defineTool({
   name: "upsert_product",
   title: "Add or update a product",
   description:
-    "Add a product or update one (matched on slug), exactly as `pnpm product add` does: the same file format (the add-product skill: slug, title, summary, description, category, photos, fields, availability, options, and variants with sku, prices per market in minor units, sale, stock, cost), the same checks, the stock ledger for stock figures and price history for prices. Variants are matched on SKU; SKUs the file leaves out are kept. Preview first (confirm false) to see what would be created or changed.",
+    "Add a product or update one (matched on slug), exactly as `pnpm product add` does: the same file format (the add-product skill: slug, title, summary, description, category, photos, fields, availability, options, returnRule and returnNote, giftWrap, attributes, faqs, food, downloads, and variants with sku, prices per market in minor units, sale, stock, cost, attributes), the same checks, the stock ledger for stock figures and price history for prices. Variants are matched on SKU; SKUs the file leaves out are kept. Preview first (confirm false) to see what would be created or changed.",
   scope: "catalogue:write",
   permission: "catalogue:write",
   input: z.object({
@@ -74,10 +87,12 @@ const upsertProduct = defineTool({
   run: async ({ db, principal }, input) => {
     // Stock and medicine details need their own scopes (the role is checked step by step in importProduct).
     const variants = Array.isArray(input.product.variants) ? input.product.variants : [];
-    const setsStock = variants.some((v) => typeof v === "object" && v !== null && "stock" in v);
+    const setsStock = variants.some(
+      (v) => typeof v === "object" && v !== null && ("stock" in v || "heldBack" in v),
+    );
     if (setsStock && !principal.token.scopes.includes("inventory:write")) {
       throw new UserError(
-        'Setting stock needs a token with the "inventory:write" scope. Leave out "stock" to keep the figures.',
+        'Setting stock or held-back units needs a token with the "inventory:write" scope. Leave out "stock" and "heldBack" to keep the figures.',
       );
     }
     if ("medicine" in input.product && !principal.token.scopes.includes("medicines:write")) {
@@ -225,6 +240,117 @@ const setStockCount = defineTool({
   },
 });
 
+const holdBackStock = defineTool({
+  name: "set_held_back",
+  title: "Hold back stock from sale",
+  description:
+    "Keep a number of units back from sale at a location (safety stock: the shop floor, a damaged-box buffer, gifts). They stay on hand but the website sells only the rest. 0 sells them all again. Not a stock movement; audited. Location: its name or id; empty for the default location. Only for variants whose stock is counted.",
+  scope: "inventory:write",
+  permission: "inventory:manage",
+  input: z.object({
+    sku: z.string().trim().min(1).describe("Variant SKU (or id)"),
+    location: z.string().trim().optional(),
+    heldBack: z.number().int().min(0).max(MAX_STOCK),
+    confirm,
+  }),
+  readOnly: false,
+  run: async (ctx, input) => {
+    const v = await findVariant(ctx.db, input.sku);
+    const loc = await findLocation(ctx.db, input.location);
+    const out = await change(
+      ctx,
+      setHeldBackSpec,
+      setHeldBackAction,
+      { variantId: v.id, locationId: loc.id, heldBack: String(input.heldBack) },
+      input.confirm,
+    );
+    return { sku: v.sku, location: loc.name, ...out };
+  },
+});
+
+const optCount = (max: number) => z.number().int().min(1).max(max).nullable().optional();
+const str = (n: number | null | undefined) => (n === null || n === undefined ? "" : String(n));
+
+const setSellingLimits = defineTool({
+  name: "set_selling_limits",
+  title: "Set how much of a variant is sold",
+  description:
+    "Change what of one variant is offered for sale. Every field is optional: leave it out to keep it, null to clear it. sellLimit: a limited run, sell at most this many counted from when it is set (resetSellLimit true starts counting again from now; raising it keeps the count). maxPerOrder, maxPerCustomer with maxPerCustomerDays: purchase limits (a buyer is matched by account, email or delivery address). backorder: keep selling when out of stock, with backorderExpected as when more is expected ('early March'). lowStockAt: show 'Only N left' from this many (0 never; null the shop's default). Product-wide limits: product instead of sku.",
+  scope: "catalogue:write",
+  permission: "catalogue:write",
+  input: z.object({
+    sku: z.string().trim().min(1).optional().describe("Variant SKU (or id), for the variant's settings"),
+    product: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .describe("Product slug (or id), for limits over all variants"),
+    sellLimit: optCount(MAX_STOCK),
+    sellLimitName: z.string().trim().max(60).nullable().optional(),
+    resetSellLimit: z.boolean().default(false),
+    maxPerOrder: optCount(MAX_STOCK),
+    maxPerCustomer: optCount(MAX_STOCK),
+    maxPerCustomerDays: optCount(3650),
+    backorder: z.boolean().optional(),
+    backorderExpected: z.string().trim().max(60).nullable().optional(),
+    lowStockAt: z.number().int().min(0).max(MAX_STOCK).nullable().optional(),
+    confirm,
+  }),
+  readOnly: false,
+  run: async (ctx, input) => {
+    const pick = <T>(given: T | undefined, now: T) => (given === undefined ? now : given);
+    if (input.product && !input.sku) {
+      const p = await findProduct(ctx.db, input.product);
+      const [now] = await ctx.db
+        .select({
+          maxPerOrder: products.maxPerOrder,
+          maxPerCustomer: products.maxPerCustomer,
+          maxPerCustomerDays: products.maxPerCustomerDays,
+        })
+        .from(products)
+        .where(eq(products.id, p.id));
+      const out = await change(
+        ctx,
+        setProductLimitsSpec,
+        setProductLimitsAction,
+        {
+          productId: p.id,
+          maxPerOrder: str(pick(input.maxPerOrder, now?.maxPerOrder ?? null)),
+          maxPerCustomer: str(pick(input.maxPerCustomer, now?.maxPerCustomer ?? null)),
+          maxPerCustomerDays: str(pick(input.maxPerCustomerDays, now?.maxPerCustomerDays ?? null)),
+        },
+        input.confirm,
+      );
+      return { product: p.slug, ...out };
+    }
+    if (!input.sku)
+      throw new UserError("Give a variant's sku, or a product for limits over all its variants");
+    const v = await findVariant(ctx.db, input.sku);
+    const [now] = await ctx.db.select().from(productVariants).where(eq(productVariants.id, v.id));
+    if (!now) throw new UserError(`No variant ${input.sku}`);
+    const out = await change(
+      ctx,
+      setVariantSellingSpec,
+      setVariantSellingAction,
+      {
+        variantId: v.id,
+        sellLimit: str(pick(input.sellLimit, now.sellLimit)),
+        sellLimitName: pick(input.sellLimitName, now.sellLimitName) ?? "",
+        resetSellLimit: input.resetSellLimit ? "true" : "false",
+        maxPerOrder: str(pick(input.maxPerOrder, now.maxPerOrder)),
+        maxPerCustomer: str(pick(input.maxPerCustomer, now.maxPerCustomer)),
+        maxPerCustomerDays: str(pick(input.maxPerCustomerDays, now.maxPerCustomerDays)),
+        backorder: pick(input.backorder, now.backorder) ? "true" : "false",
+        backorderExpected: pick(input.backorderExpected, now.backorderExpected) ?? "",
+        lowStockAt: str(pick(input.lowStockAt, now.lowStockAt)),
+      },
+      input.confirm,
+    );
+    return { sku: v.sku, ...out };
+  },
+});
+
 // ---------- Discounts ----------
 
 const createDiscount = defineTool({
@@ -340,7 +466,7 @@ const shipOrder = defineTool({
   name: "ship_order",
   title: "Mark an order shipped",
   description:
-    "Mark an order as shipped, with optional carrier and tracking: shipments already being packed leave, and everything still unsent goes in one shipment per stock location (stock comes off there). The order must be processing or partially shipped. Once confirmed, the customer is emailed that it is on its way. Preview first.",
+    "Mark an order as shipped, with optional carrier and tracking: shipments already being packed leave, and everything still unsent goes in one shipment per stock location (stock comes off there). The order must be processing or partially shipped. Once confirmed, the customer is emailed that it is on its way. A collection order (click and collect; get_order shows fulfilment.method) is instead made ready for collection at its collection point: no carrier or tracking, and the customer is emailed the point's address, opening hours and instructions. Preview first.",
   scope: "orders:write",
   permission: "orders:update",
   input: z.object({ order: z.string().trim().min(1).describe("Order number or id"), ...tracking, confirm }),
@@ -371,7 +497,7 @@ const markDelivered = defineTool({
   name: "mark_order_delivered",
   title: "Mark an order delivered",
   description:
-    "Mark an order that has been sent in full as delivered. This starts the customer's return window.",
+    "Mark an order that has been sent in full as delivered, or a collection order that is ready as collected. This completes it and starts the customer's return window.",
   scope: "orders:write",
   permission: "orders:update",
   input: z.object({ order: z.string().trim().min(1).describe("Order number or id"), confirm }),
@@ -414,6 +540,8 @@ export const WRITE_TOOLS = [
   endProductSaleTool,
   adjustStock,
   setStockCount,
+  holdBackStock,
+  setSellingLimits,
   createDiscount,
   disableDiscount,
   shipOrder,

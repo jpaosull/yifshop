@@ -1,6 +1,6 @@
-// Bulk stock count (the spreadsheet editor): many on-hand counts and reorder levels saved as one batch.
-// One transaction: every affected variant is locked once, in id order, then each changed cell goes through
-// countStock (reason 'count') and the batch writes a single audit row. If anyone changed a cell since the
+// Bulk stock count (the spreadsheet editor): many on-hand counts, held-back figures and reorder levels saved
+// as one batch. One transaction: every affected variant is locked once, in id order, then each changed cell
+// goes through countStock (reason 'count') or setHeldBack, and the batch writes a single audit row. If anyone changed a cell since the
 // editor opened (the figure it started from no longer matches), or a count would go below what is
 // committed, the whole batch is refused and nothing is written.
 import { and, asc, eq, ilike, inArray, isNotNull, or } from "drizzle-orm";
@@ -17,7 +17,7 @@ import { likeTerm } from "@/lib/admin-data/form";
 import type { MutationOutcome, MutationSpec } from "@/lib/auth/admin/mutations";
 import type { AdminIdentity } from "@/lib/auth/admin/service";
 import { InventoryError, isTracked, lockVariants } from "./core";
-import { countStock, MAX_STOCK } from "./stock";
+import { countStock, MAX_STOCK, setHeldBack } from "./stock";
 
 export const BULK_MAX_CELLS = 2000;
 export const BULK_PAGE_SIZE = 100;
@@ -40,7 +40,13 @@ export const bulkCountSpec = {
           from: qty,
         }),
       )
-      .max(BULK_MAX_CELLS),
+      .max(BULK_MAX_CELLS)
+      .default([]),
+    /** Units held back per cell, each with the figure the editor started from. */
+    heldBack: z
+      .array(z.object({ variantId: z.uuid(), locationId: z.uuid(), value: qty, from: qty }))
+      .max(BULK_MAX_CELLS)
+      .default([]),
     reorders: z
       .array(
         z.object({
@@ -64,6 +70,8 @@ export type BulkCountResult = {
   batchId: string;
   /** Cells whose on-hand figure changed. */
   counted: number;
+  /** Cells whose held-back figure changed. */
+  heldBack: number;
   /** Variants whose reorder levels changed. */
   reordered: number;
   /** Cells and reorder fields sent that already had the requested value. */
@@ -88,6 +96,12 @@ export async function bulkCountAction({
     if (seen.has(key)) throw new InventoryError("The same stock cell was sent twice");
     seen.add(key);
   }
+  const heldSeen = new Set<string>();
+  for (const c of input.heldBack) {
+    const key = `${c.variantId}|${c.locationId}`;
+    if (heldSeen.has(key)) throw new InventoryError("The same held-back cell was sent twice");
+    heldSeen.add(key);
+  }
   const reorderIds = new Set<string>();
   for (const r of input.reorders) {
     if (reorderIds.has(r.variantId)) throw new InventoryError("The same variant was sent twice");
@@ -96,7 +110,11 @@ export async function bulkCountAction({
 
   // Lock every affected variant once, in id order, before reading anything.
   const ids = [
-    ...new Set([...input.cells.map((c) => c.variantId), ...input.reorders.map((r) => r.variantId)]),
+    ...new Set([
+      ...input.cells.map((c) => c.variantId),
+      ...input.heldBack.map((c) => c.variantId),
+      ...input.reorders.map((r) => r.variantId),
+    ]),
   ];
   const locked = await lockVariants(tx, ids);
   for (const id of ids) {
@@ -106,7 +124,7 @@ export async function bulkCountAction({
       throw new InventoryError(`Stock isn't counted for ${v.sku}. Give it a stock figure first.`);
   }
 
-  const cellIds = [...new Set(input.cells.map((c) => c.variantId))];
+  const cellIds = [...new Set([...input.cells, ...input.heldBack].map((c) => c.variantId))];
   const levelRows = cellIds.length
     ? await tx
         .select({
@@ -114,6 +132,7 @@ export async function bulkCountAction({
           locationId: inventoryLevels.locationId,
           onHand: inventoryLevels.onHand,
           committed: inventoryLevels.committed,
+          heldBack: inventoryLevels.heldBack,
         })
         .from(inventoryLevels)
         .where(inArray(inventoryLevels.variantId, cellIds))
@@ -121,7 +140,7 @@ export async function bulkCountAction({
   const levels = new Map(levelRows.map((l) => [`${l.variantId}|${l.locationId}`, l]));
   const locationRows = await tx.select({ id: locations.id, name: locations.name }).from(locations);
   const locationName = new Map(locationRows.map((l) => [l.id, l.name]));
-  for (const c of input.cells) {
+  for (const c of [...input.cells, ...input.heldBack]) {
     if (!locationName.has(c.locationId)) throw new InventoryError("Location not found");
   }
   const sku = (id: string) => locked.get(id)?.sku ?? id;
@@ -151,6 +170,23 @@ export async function bulkCountAction({
       counted: c.counted,
       before: now.onHand,
     });
+  }
+
+  // Held back: the same conflict check as the counts (the figure the editor started from must still stand).
+  const toHold: { variantId: string; locationId: string; value: number; before: number }[] = [];
+  for (const c of input.heldBack) {
+    const now = levels.get(`${c.variantId}|${c.locationId}`)?.heldBack ?? 0;
+    if (c.value === now) {
+      skipped++;
+      continue;
+    }
+    if (c.from !== now) {
+      conflicts.push(
+        `${sku(c.variantId)} held back at ${locationName.get(c.locationId)} (now ${now}, you started from ${c.from})`,
+      );
+      continue;
+    }
+    toHold.push({ variantId: c.variantId, locationId: c.locationId, value: c.value, before: now });
   }
 
   const reorderRows = input.reorders.length
@@ -219,6 +255,9 @@ export async function bulkCountAction({
       actor,
     });
   }
+  for (const c of toHold) {
+    await setHeldBack(tx, { variantId: c.variantId, locationId: c.locationId, heldBack: c.value });
+  }
   for (const r of reorderChanges) {
     await tx
       .update(productVariants)
@@ -231,17 +270,26 @@ export async function bulkCountAction({
     target: { type: "stock_batch", id: batchId },
     before: {
       counts: toCount.map((c) => ({ sku: sku(c.variantId), locationId: c.locationId, onHand: c.before })),
+      heldBack: toHold.map((c) => ({ sku: sku(c.variantId), locationId: c.locationId, heldBack: c.before })),
       reorders: reorderChanges.map((r) => ({ sku: sku(r.variantId), ...r.before })),
     },
     after: {
       note: input.note ?? null,
       counted: toCount.length,
+      heldBackChanged: toHold.length,
       reordered: reorderChanges.length,
       skipped,
       counts: toCount.map((c) => ({ sku: sku(c.variantId), locationId: c.locationId, onHand: c.counted })),
+      heldBack: toHold.map((c) => ({ sku: sku(c.variantId), locationId: c.locationId, heldBack: c.value })),
       reorders: reorderChanges.map((r) => ({ sku: sku(r.variantId), ...r.after })),
     },
-    result: { batchId, counted: toCount.length, reordered: reorderChanges.length, skipped },
+    result: {
+      batchId,
+      counted: toCount.length,
+      heldBack: toHold.length,
+      reordered: reorderChanges.length,
+      skipped,
+    },
   };
 }
 
@@ -252,7 +300,7 @@ export type BulkGridRow = {
   variantTitle: string;
   reorderPoint: number | null;
   reorderQuantity: number | null;
-  levels: Record<string, { onHand: number; committed: number }>;
+  levels: Record<string, { onHand: number; committed: number; heldBack: number }>;
 };
 
 /** One page of tracked variants (search over SKU, variant and product title) with their level at every location. */
@@ -295,6 +343,7 @@ export async function bulkGrid(
           locationId: inventoryLevels.locationId,
           onHand: inventoryLevels.onHand,
           committed: inventoryLevels.committed,
+          heldBack: inventoryLevels.heldBack,
         })
         .from(inventoryLevels)
         .where(
@@ -307,7 +356,7 @@ export async function bulkGrid(
   const byVariant = new Map<string, BulkGridRow["levels"]>();
   for (const l of levelRows) {
     const m = byVariant.get(l.variantId) ?? {};
-    m[l.locationId] = { onHand: l.onHand, committed: l.committed };
+    m[l.locationId] = { onHand: l.onHand, committed: l.committed, heldBack: l.heldBack };
     byVariant.set(l.variantId, m);
   }
   return {
