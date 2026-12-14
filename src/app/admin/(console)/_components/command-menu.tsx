@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/command";
 import { Kbd } from "@/components/ui/kbd";
 
-export function CommandMenu({ sections }: { sections: { href: string; title: string }[] }) {
+export function CommandMenu({ sections }: { sections: { href: string; title: string; hint?: string }[] }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -74,9 +74,10 @@ export function CommandMenu({ sections }: { sections: { href: string; title: str
             ) : null}
             <CommandGroup heading="Go to">
               {sections.map((s) => (
-                <CommandItem key={s.href} value={s.title} onSelect={() => go(s.href)}>
+                <CommandItem key={s.href} value={`${s.title} ${s.hint ?? ""}`} onSelect={() => go(s.href)}>
                   <ArrowRightIcon />
                   {s.title}
+                  {s.hint ? <span className="ml-auto text-xs text-muted-foreground">{s.hint}</span> : null}
                 </CommandItem>
               ))}
             </CommandGroup>

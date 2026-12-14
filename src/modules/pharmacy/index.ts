@@ -288,6 +288,7 @@ export const pharmacyModule: ShopModule = {
         slug: "pharmacy",
         title: "Pharmacy",
         permission: "medicines:review",
+        icon: "pill",
         pages: async () => (await import("./admin/pages")).pharmacyPages,
       },
     ],
