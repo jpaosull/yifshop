@@ -1,4 +1,4 @@
-import { SearchIcon } from "lucide-react";
+import { PlusIcon, SearchIcon } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -25,6 +25,14 @@ export default async function CustomersPage({ searchParams }: PageProps<"/admin/
       title="Customers"
       subtitle="Accounts only. Guest orders are found under Orders; a guest's data can be erased below."
       width="wide"
+      primaryAction={
+        can(admin.role, "customers:create") ? (
+          <Button nativeButton={false} render={<Link href="/admin/customers/new" />}>
+            <PlusIcon data-icon="inline-start" />
+            Add customer
+          </Button>
+        ) : null
+      }
     >
       <IndexTable
         toolbar={

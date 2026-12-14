@@ -610,6 +610,18 @@ export const discounts = pgTable(
     perCustomerLimit: integer("per_customer_limit"),
     redemptionCount: integer("redemption_count").notNull().default(0),
     active: boolean("active").notNull().default(true),
+    /**
+     * A staff discount on an admin draft order (src/lib/admin-data/drafts.ts): the code works only on this
+     * cart. No foreign key on purpose: once the cart is gone the code matches no cart, never every cart.
+     * Null for an ordinary code. Kept off the Discounts list.
+     */
+    cartId: uuid("cart_id"),
+    /**
+     * The most this code can take off, in minor units of the cart's currency. Set on a staff discount to the
+     * amount staff approved (for a percentage: worked out on the draft's items when it was set), so items
+     * added afterwards never make it bigger. Null: no cap (every ordinary code).
+     */
+    maxAmountMinor: integer("max_amount_minor"),
     createdBy: uuid("created_by").references(() => adminUsers.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", tz).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", tz).notNull().defaultNow(),

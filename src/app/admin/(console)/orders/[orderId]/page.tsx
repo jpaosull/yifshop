@@ -450,12 +450,20 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[or
                   term: "Subtotal",
                   description: <span className="block text-right">{money(order.subtotalMinor)}</span>,
                 },
+                ...(order.discountMinor > 0
+                  ? [
+                      {
+                        term: `Discount${order.discountCode ? ` (${order.discountCode})` : ""}`,
+                        description: <span className="block text-right">-{money(order.discountMinor)}</span>,
+                      },
+                    ]
+                  : []),
                 {
-                  term: `Discount${order.discountCode ? ` (${order.discountCode})` : ""}`,
-                  description: <span className="block text-right">-{money(order.discountMinor)}</span>,
-                },
-                {
-                  term: `Shipping${order.shippingMethod ? ` (${order.shippingMethod})` : ""}`,
+                  // A code that took nothing off the goods gave free delivery.
+                  term:
+                    order.discountCode && order.discountMinor === 0 && order.shippingMinor === 0
+                      ? `Free delivery (${order.discountCode})`
+                      : `Shipping${order.shippingMethod ? ` (${order.shippingMethod})` : ""}`,
                   description: <span className="block text-right">{money(order.shippingMinor)}</span>,
                 },
                 ...(order.giftWrap

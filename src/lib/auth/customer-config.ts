@@ -7,6 +7,7 @@ import { passkey } from "@better-auth/passkey";
 import { type BetterAuthOptions, type BetterAuthPlugin, betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { captcha, magicLink } from "better-auth/plugins";
+import { and, eq } from "drizzle-orm";
 import { type StoreDb, schema } from "@/db";
 import { writeAudit } from "@/lib/audit";
 import { CUSTOMER_COOKIE_PREFIX } from "@/lib/auth/cookies";
@@ -144,6 +145,21 @@ export function createCustomerAuth(deps: CustomerAuthDeps) {
             // Guest orders placed with this email become visible in the new account, but only once the
             // email is proven (magic link, or a provider that verified it).
             if (user.emailVerified) await claimGuestOrders(deps.db, user.id, user.email);
+          },
+        },
+      },
+      session: {
+        create: {
+          // An account staff added in the admin (src/lib/admin-data/customer-accounts.ts) was never signed
+          // up here, so the hook above didn't run for it: its guest orders (and draft orders made for its
+          // email as a guest) are attached when the customer signs in with the email proven. Harmless to
+          // repeat: only guest orders with no account yet are taken.
+          after: async (session) => {
+            const [user] = await deps.db
+              .select({ id: schema.customers.id, email: schema.customers.email })
+              .from(schema.customers)
+              .where(and(eq(schema.customers.id, session.userId), eq(schema.customers.emailVerified, true)));
+            if (user) await claimGuestOrders(deps.db, user.id, user.email);
           },
         },
       },

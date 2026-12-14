@@ -381,7 +381,9 @@ export async function priceCart(
   let discount: Parameters<typeof buildQuote>[0]["discount"] = null;
   const code = opts.discountCode !== undefined ? opts.discountCode : cart.discountCode;
   if (code) {
-    const def = await findDiscountByCode(db, code);
+    const found = await findDiscountByCode(db, code);
+    // A staff discount made for one admin draft works on that draft's cart only.
+    const def = found && (!found.cartId || found.cartId === cart.id) ? found : null;
     if (!def) discountError = "unknown";
     else {
       const email = opts.email ?? cart.email;

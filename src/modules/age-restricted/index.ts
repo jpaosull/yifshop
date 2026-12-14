@@ -152,6 +152,13 @@ export const ageRestrictedModule: ShopModule = {
           message:
             "This product is age-restricted. The customer must add it to their cart themselves on the shop's website, where their age is checked at checkout.",
         };
+      case "staff_paid":
+        if (!hasAge(product)) return null;
+        return {
+          code: "age_restricted",
+          message:
+            "This is age-restricted: the customer gives their date of birth themselves at checkout, so send them a payment link instead",
+        };
       default:
         return null;
     }

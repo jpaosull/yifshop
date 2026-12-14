@@ -1,6 +1,6 @@
 // Discount codes and shipping rates: lists and the audited create/update actions.
 
-import { asc, desc, eq } from "drizzle-orm";
+import { asc, desc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { discounts, type StoreExecutor, type StoreTx, shippingRates } from "@/db";
 import type { MutationOutcome, MutationSpec } from "@/lib/auth/admin/mutations";
@@ -26,8 +26,9 @@ type Ctx<S extends z.ZodType> = { tx: StoreTx; input: z.output<S> };
 
 // ---------- Discounts ----------
 
+/** Discount codes, newest first. Staff discounts made for one admin draft (discounts.cart_id) are left out. */
 export async function listDiscounts(db: StoreExecutor) {
-  return db.select().from(discounts).orderBy(desc(discounts.createdAt));
+  return db.select().from(discounts).where(isNull(discounts.cartId)).orderBy(desc(discounts.createdAt));
 }
 
 export async function getDiscount(db: StoreExecutor, id: string) {
@@ -109,6 +110,8 @@ export async function saveDiscount({
     if (id) {
       const [before] = await tx.select().from(discounts).where(eq(discounts.id, id)).for("update");
       if (!before) throw new UserError("Discount not found");
+      if (before.cartId)
+        throw new UserError("That is a staff discount on a draft order. Change it on the draft");
       // Carts and orders refer to a code by its text, so it never changes. Create a new code instead.
       if (before.code !== values.code)
         throw new UserError("A code can't be renamed. Create a new one and switch the old one off.");

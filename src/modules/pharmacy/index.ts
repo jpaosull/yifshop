@@ -149,6 +149,12 @@ export const pharmacyModule: ShopModule = {
           message:
             "This is a medicine. The customer must add it to their cart themselves on the shop's website, where the health questions and limits are checked.",
         };
+      case "staff_paid":
+        return {
+          code: "medicine",
+          message:
+            "This is a medicine: the customer answers the health questions themselves at checkout, so send them a payment link instead",
+        };
       default:
         return null;
     }
