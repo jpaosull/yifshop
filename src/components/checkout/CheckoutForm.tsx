@@ -51,6 +51,7 @@ import { NEWSLETTER_CONSENT_TEXT } from "@/lib/newsletter/text";
 import { elementsMethodOptions, returnPath } from "@/lib/payments/methods";
 import { TurnstileWidget } from "@/lib/security/turnstile-widget";
 import { cn } from "@/lib/utils";
+import { AddressLookup, type FoundAddress } from "./AddressLookup";
 import { DueDateFields } from "./DueDateFields";
 import { GiftFields, type GiftOffer } from "./GiftFields";
 import { HealthQuestions } from "./HealthQuestions";
@@ -110,6 +111,8 @@ export type CheckoutFormProps = {
   fulfilment?: FulfilmentView | null;
   /** Gift options (src/lib/gifts): offered for this cart in this market, with gift wrap's price. Null: not. */
   gift?: GiftOffer | null;
+  /** Address lookup is on (src/lib/address-lookup): "Find your address" above the address fields. */
+  addressLookup?: boolean;
 };
 
 /** Storefront controls are taller and larger than the shadcn default. */
@@ -383,6 +386,30 @@ export function CheckoutForm(props: CheckoutFormProps) {
     },
     [],
   );
+
+  /** The country picked on the form, for the address search. */
+  const currentCountry = useCallback(
+    () => String(new FormData(formRef.current ?? undefined).get("country") ?? ""),
+    [],
+  );
+
+  /** Put a looked-up address into the fields (they stay editable), then check, re-price and save. */
+  function fillAddress(a: FoundAddress) {
+    const f = formRef.current;
+    if (!f) return;
+    for (const name of ["line1", "line2", "city", "region", "postalCode", "country"] as const) {
+      const el = f.elements.namedItem(name);
+      if (el instanceof HTMLSelectElement) {
+        if ([...el.options].some((o) => o.value === a[name])) el.value = a[name];
+      } else if (el instanceof HTMLInputElement && el.type !== "hidden") {
+        el.value = a[name];
+      }
+      checkOne(name, String(new FormData(f).get(name) ?? ""));
+    }
+    // The region and country can change tax and delivery.
+    refreshTotals();
+    scheduleSave(true);
+  }
 
   /** Check one field as it is left (or while fixing it). */
   function checkOne(name: string, value: string) {
@@ -827,6 +854,15 @@ export function CheckoutForm(props: CheckoutFormProps) {
           {field("name", "Full name", { autoComplete: "name" })}
           {collecting ? null : (
             <>
+              {props.addressLookup ? (
+                <AddressLookup
+                  market={props.market}
+                  currentCountry={currentCountry}
+                  onFound={fillAddress}
+                  onManual={() => document.getElementById(`${id}-line1`)?.focus()}
+                  controlClass={controlClass}
+                />
+              ) : null}
               {field("line1", "Address", { autoComplete: "address-line1" })}
               {field("line2", "Address line 2", { optional: true, autoComplete: "address-line2" })}
               {field("city", "Town or city", { autoComplete: "address-level2" })}

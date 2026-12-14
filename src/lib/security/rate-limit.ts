@@ -33,6 +33,10 @@ export const RATE_LIMITS = {
   newsletterLinkPerIp: { limit: 30, windowSeconds: 10 * 60 },
   /** Waitlist unsubscribe page submissions. */
   waitlistLinkPerIp: { limit: 30, windowSeconds: 10 * 60 },
+  /** Address lookups at checkout per cart (src/lib/address-lookup): typing a few addresses is fine. */
+  addressLookupPerVisitor: { limit: 60, windowSeconds: 10 * 60 },
+  /** Address lookups per IP, across carts (an office or a phone network shares one address). */
+  addressLookupPerIp: { limit: 200, windowSeconds: 10 * 60 },
   /** Product photo uploads per admin (a big batch is fine; a runaway script is not). */
   adminMediaUploadPerAdmin: { limit: 120, windowSeconds: 10 * 60 },
   /** MCP calls per admin API token (/api/mcp): a busy chat is fine, a runaway loop is not. */

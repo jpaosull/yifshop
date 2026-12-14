@@ -10,6 +10,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { getAddressLookupProvider } from "@/lib/address-lookup/registry";
 import { getCurrentCustomer } from "@/lib/auth/customer";
 import { describeAnswers } from "@/lib/cart/personalisation";
 import { currentCart } from "@/lib/cart/session";
@@ -314,6 +315,7 @@ export default async function CheckoutPage({ params, searchParams }: PageProps<"
             restrictedPayment={restricted ? { provider: getRestrictedPaymentProvider() !== null } : null}
             fulfilment={fulfilment}
             gift={gift}
+            addressLookup={getAddressLookupProvider() !== null}
           />
         </div>
         <aside aria-labelledby="checkout-summary" className="hidden lg:sticky lg:top-6 lg:block">

@@ -123,6 +123,26 @@ export const env = {
   medicineInteractionsProvider: () =>
     (optional("MEDICINE_INTERACTIONS_PROVIDER") ?? "none").trim().toLowerCase(),
   /**
+   * Address lookup at checkout (src/lib/address-lookup): "none" (off), "google" (Places API (New), needs
+   * GOOGLE_PLACES_API_KEY), or "fake" (made-up addresses; refused in production). Unset: "google" when the
+   * key is set, otherwise "none", so setting the key alone turns it on.
+   */
+  addressLookupProvider: () =>
+    (optional("ADDRESS_LOOKUP_PROVIDER") ?? (optional("GOOGLE_PLACES_API_KEY") ? "google" : "none"))
+      .trim()
+      .toLowerCase(),
+  /** A server key for Google's Places API (New), restricted to that API in Google Cloud. Never sent out. */
+  googlePlacesApiKey: () => optional("GOOGLE_PLACES_API_KEY")?.trim() || null,
+  /**
+   * The most address lookups (each list of matches, and each picked address) the shop makes in a day, across
+   * all customers: a cost guard. Past it, customers type their address in. ADDRESS_LOOKUP_DAILY_LIMIT, a
+   * whole number; default 2000.
+   */
+  addressLookupDailyLimit: () => {
+    const n = Number.parseInt(optional("ADDRESS_LOOKUP_DAILY_LIMIT") ?? "", 10);
+    return Number.isFinite(n) && n >= 0 ? n : 2000;
+  },
+  /**
    * Optional secret for the first-run setup page (/admin/setup). When set, creating the first owner needs it,
    * so a fresh deployment on a public address can't be claimed by whoever finds it first. Recommended in
    * production until setup is done; it does nothing once an admin exists.

@@ -159,6 +159,29 @@ The admin's Photos card uploads product photos to a **Cloudflare R2** bucket. Ve
 
 **Another S3-compatible store** (AWS S3, Backblaze B2, MinIO) works the same way: set `R2_ENDPOINT` to its S3 address (for example `https://s3.eu-west-1.amazonaws.com`) instead of `R2_ACCOUNT_ID`, with that store's keys, bucket and public address. Only R2 is described step by step here.
 
+## Address lookup (Google)
+
+Optional, off by default. With it on, checkout shows **Find your address** above the address fields: the customer types the start of their address or postcode, picks a match, and the street, town, county or state, postcode and country fill in (they stay editable, and "enter it yourself" is always there).
+
+How it works, and why it is safe to turn on:
+
+- **The server does the lookups.** The browser only calls the shop's own `/api/address/autocomplete` and `/api/address/details`; the server calls Google's **Places API (New)** with a server key. No Google script loads in the browser, so the checkout's Content-Security-Policy is unchanged, and the key never reaches a customer.
+- **Limited.** Only a visitor with a cart can look up, from 3 characters, only in the market's countries (the country picked on the form, in the EU market), with a rate limit per cart and per IP and a **daily cap for the whole shop** (`ADDRESS_LOOKUP_DAILY_LIMIT`, default 2000 lookups a day) as a cost guard. Each list of matches and each picked address counts as one. Past a limit, or if Google is slow (over 2.5 seconds) or down, the customer simply types the address in.
+- **Billed per address, not per keystroke.** Each typing session gets a random session token that goes with every match request and the final details request, so Google bills it as one session. The browser waits 250 ms after typing stops before asking, and details ask only for the address components.
+- **Privacy.** What the customer types is sent to Google, and is never logged or stored by the shop. The privacy page template says so on its own when the lookup is on; mention it in your own privacy notice if you've replaced it.
+
+Per country: Ireland fills the Eircode as the postcode and the county; the UK the post town and postcode (no county); the US the two-letter state and the 5-digit ZIP; EU countries the street and number in the local order (and the province for Italy and Spain).
+
+**Setting it up:**
+
+1. In the [Google Cloud console](https://console.cloud.google.com), create a project (or pick one) and attach a billing account. Google Maps Platform has a monthly free allowance; check the current Places API pricing and set a budget alert under Billing.
+2. APIs & Services, Library: enable **Places API (New)** (not the legacy "Places API").
+3. APIs & Services, Credentials, Create credentials, API key. Edit it: under **API restrictions** choose "Restrict key" and tick only **Places API (New)**. Under Application restrictions leave **None**: this is a server key, called from your server, so a website (referrer) restriction would block it. Never put it in a `NEXT_PUBLIC_` variable.
+4. Optionally, under Places API (New), Quotas, lower the requests per day as a second cost guard.
+5. Vercel: Settings, Environment Variables, Production: `GOOGLE_PLACES_API_KEY` (setting it turns the lookup on; `ADDRESS_LOOKUP_PROVIDER=none` turns it off again without removing the key), and `ADDRESS_LOOKUP_DAILY_LIMIT` if 2000 a day doesn't suit you. Redeploy, open checkout with something in the cart and type an address.
+
+Locally, `ADDRESS_LOOKUP_PROVIDER=fake` in `.env.local` offers a handful of made-up addresses (try "main" or "high"), so you can try the form without a key. It is refused in production, and `pnpm launch:check` fails on it; it warns when `ADDRESS_LOOKUP_PROVIDER=google` has no key.
+
 ## Scheduled jobs
 
 `vercel.json` lists six cron jobs (`crons`): they retry Stripe events and payments that never became orders, release orders whose change window is over, restart subscriptions that never started, send back-in-stock emails, and delete expired sign-in tokens, carts and the like. What each does is in [operations.md](operations.md#scheduled-jobs). They need `CRON_SECRET` (step 2): Vercel sends it as `Authorization: Bearer ...` to `/api/internal/cron/<job>`, and a call without it is refused. Check Settings, Cron Jobs in the Vercel project after the first deploy: all six should be listed, and "Run" on one should answer 200.
