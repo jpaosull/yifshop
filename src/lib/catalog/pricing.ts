@@ -5,6 +5,7 @@
 // Next.js: tested directly.
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { priceHistory, prices, type StoreExecutor } from "@/db";
+import { inBatches } from "@/lib/db/batches";
 import { MARKET_CODES, MARKETS, type MarketKey, marketForKey } from "@/lib/markets";
 import { divRound, formatMoney, isCurrency, money } from "@/lib/money";
 import { EU_STANDARD_VAT_BP, GB_VAT, IE_VAT, type TaxCategory, taxCategoryFor } from "@/lib/tax/rates";
@@ -327,28 +328,31 @@ export async function getEffectivePrices(
 ): Promise<Map<string, EffectivePrice>> {
   const out = new Map<string, EffectivePrice>();
   if (variantIds.length === 0) return out;
-  const rows = await db
-    .select({
-      variantId: prices.variantId,
-      currency: prices.currency,
-      amountMinor: prices.amountMinor,
-      saleAmountMinor: prices.saleAmountMinor,
-      saleStartsAt: prices.saleStartsAt,
-      saleEndsAt: prices.saleEndsAt,
-    })
-    .from(prices)
-    .where(
-      and(
-        inArray(prices.variantId, [...variantIds]),
-        eq(prices.country, market.key),
-        eq(prices.currency, market.currency),
-      ),
-    );
   const omnibus = marketForKey(market.key)?.omnibus ?? false;
-  // History is only needed for a sale on now, in a market that applies the Omnibus rule.
-  const history = await omnibusHistory(db, omnibus ? rows.filter((r) => saleIsOn(r, at)) : [], market, at);
-  for (const r of rows) {
-    out.set(r.variantId, resolveEffectivePrice(r, { omnibus, history: history.get(r.variantId), at }));
+  // In batches, so a whole large catalogue stays under Postgres's limit on parameters per query.
+  for (const batch of inBatches([...new Set(variantIds)])) {
+    const rows = await db
+      .select({
+        variantId: prices.variantId,
+        currency: prices.currency,
+        amountMinor: prices.amountMinor,
+        saleAmountMinor: prices.saleAmountMinor,
+        saleStartsAt: prices.saleStartsAt,
+        saleEndsAt: prices.saleEndsAt,
+      })
+      .from(prices)
+      .where(
+        and(
+          inArray(prices.variantId, batch),
+          eq(prices.country, market.key),
+          eq(prices.currency, market.currency),
+        ),
+      );
+    // History is only needed for a sale on now, in a market that applies the Omnibus rule.
+    const history = await omnibusHistory(db, omnibus ? rows.filter((r) => saleIsOn(r, at)) : [], market, at);
+    for (const r of rows) {
+      out.set(r.variantId, resolveEffectivePrice(r, { omnibus, history: history.get(r.variantId), at }));
+    }
   }
   return out;
 }

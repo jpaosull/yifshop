@@ -10,6 +10,7 @@ import {
   type StoreExecutor,
   variantOptionValues,
 } from "@/db";
+import { selectInBatches } from "@/lib/db/batches";
 import { moduleClaimsMet } from "@/lib/modules/claims";
 
 /**
@@ -32,22 +33,19 @@ export async function archivedValuesOf(
 ): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
   if (variantIds.length === 0) return out;
-  const rows = await db
-    .select({
-      variantId: variantOptionValues.variantId,
-      name: productOptions.name,
-      label: productOptionValues.label,
-    })
-    .from(variantOptionValues)
-    .innerJoin(productOptions, eq(productOptions.id, variantOptionValues.optionId))
-    .innerJoin(productOptionValues, eq(productOptionValues.id, variantOptionValues.valueId))
-    .where(
-      and(
-        inArray(variantOptionValues.variantId, [...new Set(variantIds)]),
-        eq(productOptionValues.archived, true),
-      ),
-    )
-    .orderBy(asc(productOptions.position), asc(productOptions.createdAt), asc(productOptions.id));
+  const rows = await selectInBatches([...new Set(variantIds)], (batch) =>
+    db
+      .select({
+        variantId: variantOptionValues.variantId,
+        name: productOptions.name,
+        label: productOptionValues.label,
+      })
+      .from(variantOptionValues)
+      .innerJoin(productOptions, eq(productOptions.id, variantOptionValues.optionId))
+      .innerJoin(productOptionValues, eq(productOptionValues.id, variantOptionValues.valueId))
+      .where(and(inArray(variantOptionValues.variantId, batch), eq(productOptionValues.archived, true)))
+      .orderBy(asc(productOptions.position), asc(productOptions.createdAt), asc(productOptions.id)),
+  );
   for (const r of rows) out.set(r.variantId, [...(out.get(r.variantId) ?? []), `${r.name}: ${r.label}`]);
   return out;
 }

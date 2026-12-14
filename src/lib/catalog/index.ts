@@ -2,6 +2,7 @@
 // Prices come from getEffectivePrices (./pricing.ts): the sale price while a sale is on.
 import { and, asc, eq, exists, ilike, inArray, or, sql } from "drizzle-orm";
 import { prices, products, productVariants, type StoreExecutor } from "@/db";
+import { selectInBatches } from "@/lib/db/batches";
 import type { Market } from "@/lib/markets";
 import { sellRefusal } from "@/lib/modules/products";
 import { moduleProductColumns } from "@/lib/modules/registry";
@@ -189,27 +190,29 @@ async function loadProducts(
   if (rows.length === 0) return [];
   const productIds = rows.map((r) => r.id);
 
-  const variants = await db
-    .select({
-      id: productVariants.id,
-      productId: productVariants.productId,
-      sku: productVariants.sku,
-      title: productVariants.title,
-      stock: productVariants.stock,
-      barcode: productVariants.barcode,
-      imageSrc: productVariants.imageSrc,
-      backorder: productVariants.backorder,
-      backorderExpected: productVariants.backorderExpected,
-      lowStockAt: productVariants.lowStockAt,
-      maxPerOrder: productVariants.maxPerOrder,
-      maxPerCustomer: productVariants.maxPerCustomer,
-      maxPerCustomerDays: productVariants.maxPerCustomerDays,
-      attributes: productVariants.attributes,
-    })
-    .from(productVariants)
-    // Only sellable variants: switched on and on no archived value (./sellable.ts).
-    .where(and(variantSellable, inArray(productVariants.productId, productIds)))
-    .orderBy(asc(productVariants.position), asc(productVariants.sku));
+  const variants = await selectInBatches(productIds, (batch) =>
+    db
+      .select({
+        id: productVariants.id,
+        productId: productVariants.productId,
+        sku: productVariants.sku,
+        title: productVariants.title,
+        stock: productVariants.stock,
+        barcode: productVariants.barcode,
+        imageSrc: productVariants.imageSrc,
+        backorder: productVariants.backorder,
+        backorderExpected: productVariants.backorderExpected,
+        lowStockAt: productVariants.lowStockAt,
+        maxPerOrder: productVariants.maxPerOrder,
+        maxPerCustomer: productVariants.maxPerCustomer,
+        maxPerCustomerDays: productVariants.maxPerCustomerDays,
+        attributes: productVariants.attributes,
+      })
+      .from(productVariants)
+      // Only sellable variants: switched on and on no archived value (./sellable.ts).
+      .where(and(variantSellable, inArray(productVariants.productId, batch)))
+      .orderBy(asc(productVariants.position), asc(productVariants.sku)),
+  );
   const variantIds = variants.map((v) => v.id);
   const variantsOf = new Map<string, typeof variants>();
   for (const v of variants) {
