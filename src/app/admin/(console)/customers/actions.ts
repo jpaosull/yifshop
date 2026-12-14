@@ -31,7 +31,7 @@ export async function deleteCustomerAction(prev: S, form: FormData): Promise<S> 
 const eraseGuestRun = adminAction(eraseGuestDataSpec, eraseGuestData, async (r) =>
   Object.values(r as Record<string, number>).every((n) => n === 0)
     ? "Nothing to erase for that email."
-    : `Erased: ${[...erasedInWords(r), `${r.waitlist} waitlist sign-up(s)`, `${r.drafts} draft order(s)`].join(", ")}.${r.deferred > 0 ? ` ${r.deferred} order(s) still being checked keep theirs until decided, then they are erased.` : ""}`,
+    : `Erased: ${[...erasedInWords(r), `${r.waitlist} waitlist sign-up(s)`, `${r.drafts} draft order(s)`].join(", ")}.${r.deferred > 0 ? ` ${r.deferred} order(s) still being checked keep theirs until decided, then they are erased.` : ""}${r.draftsInUse > 0 ? ` ${r.draftsInUse} draft order(s) the customer is paying for are left until their cart expires.` : ""}`,
 );
 
 export async function eraseGuestDataAction(prev: S, form: FormData): Promise<S> {

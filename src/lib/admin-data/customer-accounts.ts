@@ -11,7 +11,15 @@
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { customerProfiles, customers, type PostalAddress, type StoreExecutor, type StoreTx } from "@/db";
+import {
+  customerAccounts,
+  customerProfiles,
+  customerSessions,
+  customers,
+  type PostalAddress,
+  type StoreExecutor,
+  type StoreTx,
+} from "@/db";
 import type { MutationOutcome, MutationSpec } from "@/lib/auth/admin/mutations";
 import { accountInvitationEmail, type EmailSender, sendEmail } from "@/lib/auth/email";
 import { checkoutDetailsSchema, toPostalAddress } from "@/lib/checkout/details";
@@ -24,7 +32,7 @@ import {
 } from "@/lib/newsletter";
 import { env } from "@/lib/security/env";
 import { zEmail } from "@/lib/security/validation";
-import { UserError, zBool, zOptText, zText } from "./form";
+import { isUniqueViolation, UserError, zBool, zOptText, zText } from "./form";
 
 /** Phone numbers as checkout takes them. */
 export const zPhone = zOptText(32).refine(
@@ -96,6 +104,15 @@ async function emailTaken(tx: StoreExecutor, email: string, exceptId?: string): 
   return row !== undefined && row.id !== exceptId;
 }
 
+/** True when the customer has ever signed in: a session, or a linked sign-in provider. */
+async function hasSignedIn(tx: StoreExecutor, customerId: string): Promise<boolean> {
+  const [row] = await tx.execute<{ yes: boolean }>(
+    sql`select exists (select 1 from ${customerSessions} where ${customerSessions.userId} = ${customerId})
+      or exists (select 1 from ${customerAccounts} where ${customerAccounts.userId} = ${customerId}) as yes`,
+  );
+  return Boolean(row?.yes);
+}
+
 /** Serialise account writes for one address, so two staff adding the same email can't both succeed. */
 async function lockEmail(tx: StoreTx, email: string) {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`customer-email:${email.toLowerCase()}`}))`);
@@ -141,15 +158,24 @@ export async function createCustomer({
   }
   const id = randomUUID();
   const now = new Date();
-  await tx.insert(customers).values({
-    id,
-    name: input.name,
-    email: input.email,
-    // Staff typing an address proves nothing: it is verified when the customer first signs in with it.
-    emailVerified: false,
-    createdAt: now,
-    updatedAt: now,
-  });
+  try {
+    await tx.insert(customers).values({
+      id,
+      name: input.name,
+      email: input.email,
+      // Staff typing an address proves nothing: it is verified when the customer first signs in with it.
+      emailVerified: false,
+      createdAt: now,
+      updatedAt: now,
+    });
+  } catch (err) {
+    // The customer signed up on the website with this address at the same moment (Better Auth doesn't
+    // take the lock above).
+    if (isUniqueViolation(err)) {
+      throw new UserError("There is already a customer with that email. Open their page instead");
+    }
+    throw err;
+  }
   await tx.insert(customerProfiles).values({
     customerId: id,
     phone: input.phone ?? null,
@@ -254,8 +280,9 @@ export async function updateCustomer({
   const emailChanged = input.email !== c.email.toLowerCase();
   if (emailChanged) {
     // Once the customer has signed in with their address it is theirs: changing it here would hand their
-    // account (and its orders) to whoever reads the new address.
-    if (c.verified) {
+    // account (and its orders) to whoever reads the new address. A session or a linked sign-in (Google,
+    // Apple) counts as signed in even if the address isn't marked verified.
+    if (c.verified || (await hasSignedIn(tx, c.id))) {
       throw new UserError(
         "The customer has signed in with this email, so only they can change it. Ask them to contact you from the new address",
       );

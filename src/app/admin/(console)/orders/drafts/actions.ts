@@ -28,6 +28,7 @@ import {
   updateDraftDeliverySpec,
 } from "@/lib/admin-data/drafts";
 import { getDb } from "@/lib/db";
+import { getPaymentGateway } from "@/lib/payments";
 import type { ActionState } from "@/lib/security/validation";
 
 type S = ActionState;
@@ -91,7 +92,7 @@ const linkRun = adminAction(
   sendDraftLinkSpec,
   (ctx) => sendDraftLink(ctx),
   async (link) => ({
-    message: await afterDraftLink(link),
+    message: await afterDraftLink(link, { gateway: getPaymentGateway }),
     data: { link: link.url },
   }),
 );
@@ -100,7 +101,7 @@ export async function sendDraftLinkAction(prev: S, form: FormData): Promise<S> {
 }
 
 const paidRun = adminAction(markDraftPaidSpec, markDraftPaid, async (paid) => {
-  await afterDraftPaid(getDb(), paid);
+  await afterDraftPaid(getDb(), paid, { gateway: getPaymentGateway });
   redirect(`/admin/orders/${paid.orderId}`);
 });
 export async function markDraftPaidAction(prev: S, form: FormData): Promise<S> {

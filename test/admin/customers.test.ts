@@ -4,7 +4,14 @@
 // permissions, and the data export and erasure covering what is new.
 import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { customerProfiles, customers, newsletterConsentEvents, newsletterSubscribers } from "@/db";
+import {
+  customerAccounts,
+  customerProfiles,
+  customerSessions,
+  customers,
+  newsletterConsentEvents,
+  newsletterSubscribers,
+} from "@/db";
 import {
   afterCustomerCreated,
   createCustomer,
@@ -77,6 +84,32 @@ describe("add a customer", () => {
     await expect(
       run(staff, createCustomerSpec, createCustomer, { name: "M2", email: mixed.toLowerCase() }),
     ).rejects.toThrow(/already a customer/);
+  });
+
+  it("says the email is taken when the customer signs up on the website at the same moment", async () => {
+    const staff = await newAdmin("staff");
+    const e = email();
+    // Better Auth's sign-up (no advisory lock) inserts the account and hasn't committed yet...
+    let release!: () => void;
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    let inserted!: () => void;
+    const ready = new Promise<void>((r) => {
+      inserted = r;
+    });
+    const signUp = db.transaction(async (tx) => {
+      await tx.insert(customers).values({ id: `ba_${uid()}`, name: "Web", email: e, emailVerified: true });
+      inserted();
+      await held;
+    });
+    await ready;
+    // ...while staff add the same email: the insert waits on the unique index, then fails when it commits.
+    const adding = run(staff, createCustomerSpec, createCustomer, { name: "Staff", email: e });
+    await new Promise((r) => setTimeout(r, 200));
+    release();
+    await signUp;
+    await expect(adding).rejects.toThrow(/already a customer with that email/);
   });
 
   it("checks the default address like checkout does for its market", async () => {
@@ -217,6 +250,31 @@ describe("edit a customer", () => {
     await expect(
       run(staff, updateCustomerSpec, updateCustomer, { customerId: c.id, name: "V", email: email() }),
     ).rejects.toThrow(/only they can change it/);
+  });
+
+  it("won't change the email once the customer has a session or a linked sign-in, verified or not", async () => {
+    const staff = await newAdmin("staff");
+    const withSession = await run(staff, createCustomerSpec, createCustomer, { name: "S", email: email() });
+    await db.insert(customerSessions).values({
+      id: `s_${uid()}`,
+      token: `t_${uid()}${uid()}`,
+      userId: withSession.id,
+      expiresAt: new Date(Date.now() + 86_400_000),
+    });
+    const withAccount = await run(staff, createCustomerSpec, createCustomer, { name: "A", email: email() });
+    await db.insert(customerAccounts).values({
+      id: `a_${uid()}`,
+      accountId: `google_${uid()}`,
+      providerId: "google",
+      userId: withAccount.id,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    for (const c of [withSession, withAccount]) {
+      await expect(
+        run(staff, updateCustomerSpec, updateCustomer, { customerId: c.id, name: "X", email: email() }),
+      ).rejects.toThrow(/only they can change it/);
+    }
   });
 
   it("needs customers:update", async () => {

@@ -18,6 +18,7 @@ import {
   checkDraftForPayment,
   DRAFT_LINK_DAYS,
   draftCart,
+  draftInUse,
   draftProduct,
   getDraft,
   OUTSIDE_PAYMENT_METHODS,
@@ -105,6 +106,7 @@ export default async function DraftPage({
   const found = q ? await searchDraftProducts(db, market.key, q) : [];
   const adding = sp(query.add) ? await draftProduct(db, market, sp(query.add)!) : null;
 
+  const inUse = await draftInUse(db, d);
   const canDiscount = can(admin.role, "discounts:write");
   const canMarkPaid = can(admin.role, "orders:mark_paid");
   const a = d.shippingAddress;
@@ -118,6 +120,8 @@ export default async function DraftPage({
       badges={
         cart.linkExpiresAt && cart.linkExpiresAt > new Date() ? (
           <Badge tone="info">Payment link sent</Badge>
+        ) : d.linkOpenedAt ? (
+          <Badge tone="info">Payment link opened</Badge>
         ) : d.linkSentAt ? (
           <Badge tone="warning">Payment link stopped</Badge>
         ) : (
@@ -136,7 +140,9 @@ export default async function DraftPage({
                   </Link>
                 </p>
               ) : (
-                <p className="mb-3 text-sm text-muted-foreground">Guest (no account with this email).</p>
+                <p className="mb-3 text-sm text-muted-foreground">
+                  Guest. If they have an account with this email, the order is added to it when they sign in.
+                </p>
               )}
               <ActionForm action={updateDraftCustomerAction} submit="Save customer">
                 <input type="hidden" name="draftId" value={d.id} />
@@ -171,6 +177,12 @@ export default async function DraftPage({
               description="One discount per order: a code the customer gave, or a staff discount."
             >
               <div className="flex flex-col gap-4">
+                {d.staffDiscountRemovedAt && !staffDiscount ? (
+                  <p role="status" className="text-sm text-destructive">
+                    The staff discount was taken off because the items changed. Someone who can give discounts
+                    can add it again.
+                  </p>
+                ) : null}
                 {staffDiscount ? (
                   <div className="flex flex-col gap-2 text-sm">
                     <p>
@@ -182,6 +194,17 @@ export default async function DraftPage({
                       </strong>{" "}
                       ({staffDiscount.code}): {d.staffDiscountReason}
                     </p>
+                    {staffDiscount.kind === "percent" && staffDiscount.maxAmountMinor !== null ? (
+                      <p className="text-muted-foreground">
+                        At most {fmt(staffDiscount.maxAmountMinor)}, the amount approved for the items then.
+                        Replace it to work it out again.
+                      </p>
+                    ) : null}
+                    {!canDiscount ? (
+                      <p className="text-muted-foreground">
+                        Changing the items takes it off, as you can&apos;t give discounts.
+                      </p>
+                    ) : null}
                     {canDiscount ? (
                       <ActionForm action={removeStaffDiscountAction} submit="Remove staff discount">
                         <input type="hidden" name="draftId" value={d.id} />
@@ -233,7 +256,9 @@ export default async function DraftPage({
                       <Field>
                         <FieldLabel htmlFor="s-reason">Reason</FieldLabel>
                         <Input id="s-reason" name="reason" required maxLength={200} />
-                        <FieldDescription>Shown on the order and kept in the audit log.</FieldDescription>
+                        <FieldDescription>
+                          Shown on the draft and the discount. No personal details.
+                        </FieldDescription>
                       </Field>
                     </FieldGroup>
                   </ActionForm>
@@ -247,7 +272,8 @@ export default async function DraftPage({
                   <h3 className="text-sm font-semibold">Send a payment link</h3>
                   <p className="text-sm text-muted-foreground">
                     The customer opens the order at checkout, already filled in, and pays there with every
-                    normal check. The link works for {DRAFT_LINK_DAYS} days and stops if you change the draft.
+                    normal check. The link opens once, works for {DRAFT_LINK_DAYS} days and stops if you
+                    change the draft. Sending a new one stops the last.
                   </p>
                   <PaymentLinkForm
                     action={sendDraftLinkAction}
@@ -266,6 +292,8 @@ export default async function DraftPage({
                         confirm="The order is made now and its stock reserved. Only do this once the money is taken."
                       >
                         <input type="hidden" name="draftId" value={d.id} />
+                        <input type="hidden" name="expectedTotalMinor" value={ready.quote.totalMinor} />
+                        <input type="hidden" name="expectedCurrency" value={ready.quote.currency} />
                         <FieldGroup>
                           <Field>
                             <FieldLabel htmlFor="p-method">Paid by</FieldLabel>
@@ -283,7 +311,7 @@ export default async function DraftPage({
                             <FieldLabel htmlFor="p-ref">Reference</FieldLabel>
                             <Input id="p-ref" name="reference" maxLength={100} />
                             <FieldDescription>
-                              A receipt or transfer reference, to find it later.
+                              A receipt or transfer reference, to find it later. No personal details.
                             </FieldDescription>
                           </Field>
                           <Field orientation="horizontal">
@@ -301,14 +329,18 @@ export default async function DraftPage({
                     )}
                   </div>
                 ) : null}
-                <ActionForm
-                  action={deleteDraftAction}
-                  submit="Delete draft"
-                  danger
-                  confirm="Delete this draft? Any payment link stops working."
-                >
-                  <input type="hidden" name="draftId" value={d.id} />
-                </ActionForm>
+                {inUse ? (
+                  <p className="text-sm text-muted-foreground">{inUse}.</p>
+                ) : (
+                  <ActionForm
+                    action={deleteDraftAction}
+                    submit="Delete draft"
+                    danger
+                    confirm="Delete this draft? Any payment link stops working."
+                  >
+                    <input type="hidden" name="draftId" value={d.id} />
+                  </ActionForm>
+                )}
               </div>
             </Section>
           </>
@@ -630,7 +662,7 @@ export default async function DraftPage({
             <DescriptionList
               items={[
                 { term: "Items", description: fmt(quote.subtotalMinor) },
-                ...(quote.discountMinor > 0 || quote.discount
+                ...(quote.discountMinor > 0
                   ? [
                       {
                         term: `Discount${quote.discount ? ` (${quote.discount.code})` : ""}`,
@@ -641,8 +673,9 @@ export default async function DraftPage({
                 ...(quote.shipping
                   ? [
                       {
-                        term:
-                          quote.shipping.method === "collection"
+                        term: quote.discount?.freeShipping
+                          ? `Free delivery (${quote.discount.code})`
+                          : quote.shipping.method === "collection"
                             ? "Collection"
                             : `Delivery (${quote.shipping.method})`,
                         description: fmt(quote.shipping.amountMinor),

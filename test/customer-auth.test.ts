@@ -84,6 +84,21 @@ describe("customer magic link", () => {
     expect(list.map((o) => o.number)).toEqual([order.number]);
   });
 
+  it("attaches guest orders to an account staff added, when the customer first signs in", async () => {
+    const email = `staffadded_${uid()}@example.test`;
+    // Added in the admin: unverified, never signed up here, so the sign-up hook never ran for it.
+    const id = `c_${uid()}`;
+    await db.insert(customers).values({ id, name: "Added", email, emailVerified: false });
+    const order = await makeOrder(db, { customerId: null, email });
+    expect(await listOrdersForCustomer(db, id)).toHaveLength(0);
+    const url = await requestLink(email);
+    await auth.handler(new Request(url, { headers: { origin } }));
+    const [c] = await db.select().from(customers).where(eq(customers.id, id));
+    expect(c!.emailVerified).toBe(true);
+    const list = await listOrdersForCustomer(db, id);
+    expect(list.map((o) => o.number)).toEqual([order.number]);
+  });
+
   it("rejects cross-site requests to send a link (CSRF)", async () => {
     const res = await auth.handler(
       new Request(`${origin}/api/auth/sign-in/magic-link`, {

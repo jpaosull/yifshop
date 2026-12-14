@@ -7,6 +7,7 @@ import {
   carts,
   customerProfiles,
   customers,
+  discounts,
   draftOrders,
   orders,
   products,
@@ -20,6 +21,7 @@ import type { MutationOutcome, MutationSpec } from "@/lib/auth/admin/mutations";
 import { moduleExportData, moduleOrderExportColumns } from "@/lib/modules/personal-data";
 import { newsletterDataForEmail } from "@/lib/newsletter/service";
 import { type ErasureCounts, eraseOrderPersonalData } from "@/lib/orders/erasure";
+import { draftInUse } from "./drafts";
 import { likeTerm, UserError } from "./form";
 
 const PAGE_SIZE = 50;
@@ -168,25 +170,57 @@ async function draftDataFor(tx: StoreTx, who: { customerId: string; email: strin
 
 /**
  * Erasure: delete the admin drafts for this account or address (their carts, and the drafts with them). A
- * draft that became an order is only its order now, which erasure treats like any other.
+ * draft that became an order is only its order now, which erasure treats like any other, so it is skipped.
+ * So is a draft whose cart is in use (a payment going through, or the customer opened the payment link and
+ * has the cart): it is left to the normal cart lifetime. Every one of their staff discount codes loses its
+ * description (it holds the reason staff typed) and stops working unless its draft is kept.
  */
-async function deleteDrafts(tx: StoreTx, who: { customerId?: string; email: string }): Promise<number> {
+async function deleteDrafts(
+  tx: StoreTx,
+  who: { customerId?: string; email: string },
+): Promise<{ deleted: number; kept: number }> {
   const rows = await tx
-    .select({ cartId: draftOrders.cartId })
+    .select({
+      cartId: draftOrders.cartId,
+      linkOpenedAt: draftOrders.linkOpenedAt,
+      staffDiscountId: draftOrders.staffDiscountId,
+      convertedOrderId: carts.convertedOrderId,
+    })
     .from(draftOrders)
+    .innerJoin(carts, eq(carts.id, draftOrders.cartId))
     .where(
       who.customerId
         ? or(eq(draftOrders.customerId, who.customerId), eq(draftOrders.email, who.email.toLowerCase()))
         : eq(draftOrders.email, who.email.toLowerCase()),
+    )
+    .for("update", { of: carts });
+  const erase: typeof rows = [];
+  let kept = 0;
+  for (const r of rows) {
+    if (r.convertedOrderId) continue;
+    if (await draftInUse(tx, r)) kept += 1;
+    else erase.push(r);
+  }
+  const codes = rows.map((r) => r.staffDiscountId).filter((x): x is string => x !== null);
+  if (codes.length > 0) {
+    await tx
+      .update(discounts)
+      .set({ description: "Staff discount", updatedAt: new Date() })
+      .where(inArray(discounts.id, codes));
+  }
+  const gone = erase.map((r) => r.staffDiscountId).filter((x): x is string => x !== null);
+  if (gone.length > 0) {
+    await tx.update(discounts).set({ active: false }).where(inArray(discounts.id, gone));
+  }
+  if (erase.length > 0) {
+    await tx.delete(carts).where(
+      inArray(
+        carts.id,
+        erase.map((r) => r.cartId),
+      ),
     );
-  if (rows.length === 0) return 0;
-  await tx.delete(carts).where(
-    inArray(
-      carts.id,
-      rows.map((r) => r.cartId),
-    ),
-  );
-  return rows.length;
+  }
+  return { deleted: erase.length, kept };
 }
 
 /** "Tell me when" sign-ups made with this address (shop opening, coming soon, back in stock). */
@@ -249,7 +283,7 @@ export async function deleteCustomer({
     .delete(waitlist)
     .where(eq(sql`lower(${waitlist.email})`, c.email.toLowerCase()))
     .returning({ id: waitlist.id });
-  const draftsDeleted = await deleteDrafts(tx, { customerId: input.customerId, email: c.email });
+  const drafts = await deleteDrafts(tx, { customerId: input.customerId, email: c.email });
   const erased = await eraseOrderPersonalData(tx, { customerId: input.customerId });
   // The staff details (customer_profiles) go with the account (cascade).
   await tx.delete(customers).where(eq(customers.id, input.customerId));
@@ -258,7 +292,8 @@ export async function deleteCustomer({
     before: {
       ordersDetached: orderCount,
       waitlistDeleted: waitlistDeleted.length,
-      ...(draftsDeleted > 0 ? { draftsDeleted } : {}),
+      ...(drafts.deleted > 0 ? { draftsDeleted: drafts.deleted } : {}),
+      ...(drafts.kept > 0 ? { draftsInUse: drafts.kept } : {}),
       // Counts only, never what was erased: `birthDatesErased`, `healthAnswersErased`.
       ...Object.fromEntries(
         Object.entries(erased)
@@ -289,7 +324,7 @@ export async function eraseGuestData({
   tx,
   input,
 }: Ctx<typeof eraseGuestDataSpec.input>): Promise<
-  MutationOutcome<ErasureCounts & { waitlist: number; drafts: number }>
+  MutationOutcome<ErasureCounts & { waitlist: number; drafts: number; draftsInUse: number }>
 > {
   const email = input.email.trim();
   const waitlistDeleted = await tx
@@ -297,8 +332,8 @@ export async function eraseGuestData({
     .where(eq(sql`lower(${waitlist.email})`, email.toLowerCase()))
     .returning({ id: waitlist.id });
   const erased = await eraseOrderPersonalData(tx, { guestEmail: email });
-  const drafts = await deleteDrafts(tx, { email });
-  const result = { ...erased, waitlist: waitlistDeleted.length, drafts };
+  const { deleted: drafts, kept: draftsInUse } = await deleteDrafts(tx, { email });
+  const result = { ...erased, waitlist: waitlistDeleted.length, drafts, draftsInUse };
   // The email itself isn't written to the audit log: only that a guest's data was erased, and how much.
   return { target: { type: "customer", id: "guest" }, after: result, result };
 }

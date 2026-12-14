@@ -616,6 +616,12 @@ export const discounts = pgTable(
      * Null for an ordinary code. Kept off the Discounts list.
      */
     cartId: uuid("cart_id"),
+    /**
+     * The most this code can take off, in minor units of the cart's currency. Set on a staff discount to the
+     * amount staff approved (for a percentage: worked out on the draft's items when it was set), so items
+     * added afterwards never make it bigger. Null: no cap (every ordinary code).
+     */
+    maxAmountMinor: integer("max_amount_minor"),
     createdBy: uuid("created_by").references(() => adminUsers.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", tz).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", tz).notNull().defaultNow(),

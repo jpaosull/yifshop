@@ -190,6 +190,13 @@
       "when": 1797244605168,
       "tag": "0026_customers_and_draft_orders",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1797246565034,
+      "tag": "0027_draft_review_fixes",
+      "breakpoints": true
     }
   ]
 }

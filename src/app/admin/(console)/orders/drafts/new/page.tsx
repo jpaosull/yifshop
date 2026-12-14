@@ -112,7 +112,7 @@ export default async function NewDraftPage({ searchParams }: PageProps<"/admin/o
           ) : null}
           <Section
             title="Or a guest"
-            description="No account needed. If an account has this email, the order is linked to it."
+            description="No account needed. To add it to an account, find the customer above; an account with this email gets it when they sign in."
           >
             <ActionForm action={createDraftAction} submit="Start the order">
               <FieldGroup className="grid gap-4 sm:grid-cols-2">

@@ -9,6 +9,12 @@
 // trigger clears link_expires_at, drizzle/0025_review_fixes.sql), a payment started or a customer signed in
 // to it stops the link, so whoever else has the link (the chat, the assistant) never sees or changes what
 // the customer did with it.
+//
+// An admin draft's link (src/lib/admin-data/drafts.ts) is stricter: it opens once. The first successful
+// open clears the link, because the checkout it opens is filled in with the customer's name and address;
+// the customer keeps the cart in that browser, and staff can send a new link from the draft. A draft's
+// cart may have an abandoned card payment on it (the customer started paying and stopped): only a payment
+// still processing or one that went through stops its link.
 import { and, eq, gt, isNull, or, sql } from "drizzle-orm";
 import { carts, draftOrders, payments, type StoreExecutor } from "@/db";
 import { CART_TTL_DAYS } from "@/lib/checkout/config";
@@ -86,6 +92,7 @@ export async function claimCartLink(
   if (!cart.linkExpiresAt) return { ok: false, reason: "used" };
   if (cart.linkExpiresAt <= now) return { ok: false, reason: "expired" };
   const cartToken = randomToken();
+  const isDraft = sql`exists (select 1 from ${draftOrders} where ${draftOrders.cartId} = ${carts.id})`;
   // One statement, so a checkout started between a read and this write can't be handed over.
   const moved = await db
     .update(carts)
@@ -93,6 +100,9 @@ export async function claimCartLink(
       guestTokenHash: hashCartToken(cartToken),
       expiresAt: new Date(now.getTime() + CART_TTL_DAYS * 86_400_000),
       updatedAt: now,
+      // A draft's link opens once: it shows the customer's details to whoever holds it.
+      linkTokenHash: sql`case when ${isDraft} then null else ${carts.linkTokenHash} end`,
+      linkExpiresAt: sql`case when ${isDraft} then null else ${carts.linkExpiresAt} end`,
     })
     .where(
       and(
@@ -102,14 +112,19 @@ export async function claimCartLink(
         isNull(carts.customerId),
         // No checkout details typed in yet, unless staff put them there: an admin draft's link opens at a
         // checkout already filled in with what the customer told them (src/lib/admin-data/drafts.ts).
-        or(
-          and(isNull(carts.email), isNull(carts.shippingAddress)),
-          sql`exists (select 1 from ${draftOrders} where ${draftOrders.cartId} = ${carts.id})`,
-        ),
-        sql`not exists (select 1 from ${payments} where ${payments.cartId} = ${carts.id})`,
+        or(and(isNull(carts.email), isNull(carts.shippingAddress)), isDraft),
+        // No payment started on it; for a draft, none processing or gone through (an abandoned one is fine).
+        sql`not exists (select 1 from ${payments} where ${payments.cartId} = ${carts.id}
+          and (not ${isDraft} or ${payments.status} not in ('requires_payment', 'failed', 'cancelled')))`,
       ),
     )
-    .returning({ id: carts.id });
+    .returning({ id: carts.id, draft: sql<boolean>`${isDraft}` });
   if (moved.length === 0) return { ok: false, reason: "used" };
+  if (moved[0]!.draft) {
+    await db
+      .update(draftOrders)
+      .set({ linkOpenedAt: sql`coalesce(${draftOrders.linkOpenedAt}, ${now.toISOString()}::timestamptz)` })
+      .where(eq(draftOrders.cartId, cart.id));
+  }
   return { ok: true, cartId: cart.id, cartToken };
 }

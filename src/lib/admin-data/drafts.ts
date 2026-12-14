@@ -10,10 +10,17 @@
 // transaction with the audit row. The draft row only keeps what the checkout form would post.
 //
 // - A staff discount is a single-use discount code made for this draft's cart only (discounts.cart_id), so
-//   it is priced, recorded and shown on the order like any discount; it needs discounts:write.
+//   it is priced, recorded and shown on the order like any discount; it needs discounts:write. The amount
+//   staff approved is a cap on the code (discounts.max_amount_minor; for a percentage, worked out on the
+//   items when it is set), so nothing added later makes it bigger, and it is taken off the draft when
+//   someone without discounts:write changes the items.
 // - The payment link is the cart link the shopping assistant uses (src/lib/cart/link.ts), lasting
-//   DRAFT_LINK_DAYS. Any change to the draft afterwards stops it (the cart's trigger), so the customer never
-//   pays for something other than what they were sent.
+//   DRAFT_LINK_DAYS and opening once. Any change to the draft afterwards stops it (the cart's trigger), so
+//   the customer never pays for something other than what they were sent. Sending a new link cancels a card
+//   payment the customer started and abandoned.
+// - Mark as paid records the total staff saw (posted with the form) and refuses if it has changed since.
+// - The staff discount's reason and the payment reference are kept out of the audit log (only that they
+//   were given), and the form asks for no personal details in them.
 // - Marking paid is refused for anything a module needs the customer's own answers for (a date of birth, the
 //   health questions): ProductFeature "staff_paid". Those drafts can only be finished by a payment link.
 import { randomBytes } from "node:crypto";
@@ -34,6 +41,7 @@ import {
 } from "@/db";
 import type { AuditActor } from "@/lib/audit";
 import type { MutationOutcome, MutationSpec } from "@/lib/auth/admin/mutations";
+import { can } from "@/lib/auth/admin/roles";
 import type { AdminIdentity } from "@/lib/auth/admin/service";
 import { type EmailSender, sendEmail } from "@/lib/auth/email";
 import {
@@ -50,10 +58,11 @@ import { MAX_QUANTITY } from "@/lib/cart/limits";
 import { createCartLink } from "@/lib/cart/link";
 import { answersFromForm } from "@/lib/cart/personalisation";
 import { getEffectivePrices, lineTitle } from "@/lib/catalog";
+import { displayMinor } from "@/lib/catalog/pricing";
 import { variantSellable } from "@/lib/catalog/sellable";
 import { CART_TTL_DAYS, HOLD_MINUTES } from "@/lib/checkout/config";
 import { type CheckoutDetails, detailsSchemaFor } from "@/lib/checkout/details";
-import { findDiscountByCode, normaliseCode } from "@/lib/checkout/discounts";
+import { DISCOUNT_MESSAGES, findDiscountByCode, normaliseCode } from "@/lib/checkout/discounts";
 import type { FulfilmentChoice } from "@/lib/checkout/fulfilment-choice";
 import { type PriceCartResult, priceCart } from "@/lib/checkout/pricing";
 import { hasSubscription, type Quote } from "@/lib/checkout/quote";
@@ -75,6 +84,7 @@ import { productExcluded } from "@/lib/modules/exclusions";
 import { issueGuestAccessToken } from "@/lib/orders/access";
 import { insertOrderFromSnapshot, startFulfilment } from "@/lib/orders/create-from-payment";
 import { OFFLINE_PROVIDER } from "@/lib/orders/offline";
+import type { PaymentGateway } from "@/lib/payments/gateway";
 import { env } from "@/lib/security/env";
 import { zEmail } from "@/lib/security/validation";
 import { raiseNexusAlerts } from "@/lib/tax/us-nexus";
@@ -315,6 +325,7 @@ export async function getDraft(db: StoreExecutor, id: string) {
           percentBp: discounts.percentBp,
           amountMinor: discounts.amountMinor,
           currency: discounts.currency,
+          maxAmountMinor: discounts.maxAmountMinor,
         })
         .from(discounts)
         .where(eq(discounts.id, draft.staffDiscountId))
@@ -415,6 +426,72 @@ async function touchDraft(tx: StoreTx, d: { id: string; cartId: string }) {
 
 const draftId = zUuid;
 
+/**
+ * Items changed by someone who may not give discounts: the staff discount was approved for other items, so
+ * it comes off (the draft shows a notice). Returns true when it did.
+ */
+async function dropStaffDiscountIfNotAllowed(tx: StoreTx, admin: AdminIdentity, d: DraftRow) {
+  if (!d.staffDiscountId || can(admin.role, "discounts:write")) return false;
+  const now = new Date();
+  await tx
+    .update(discounts)
+    .set({ active: false, updatedAt: now })
+    .where(eq(discounts.id, d.staffDiscountId));
+  await tx
+    .update(draftOrders)
+    .set({
+      staffDiscountId: null,
+      staffDiscountReason: null,
+      discountCode: null,
+      staffDiscountRemovedAt: now,
+    })
+    .where(eq(draftOrders.id, d.id));
+  return true;
+}
+
+/**
+ * Card payments the customer started from a link and abandoned (requires_payment, failed): cancelled here,
+ * as the shop does when a cart is paid another way. Returns their Stripe intents, to cancel at Stripe after
+ * the commit (cancelIntents).
+ */
+async function cancelOpenCardPayments(tx: StoreTx, cartId: string, now: Date): Promise<string[]> {
+  const rows = await tx
+    .update(payments)
+    .set({ status: "cancelled", updatedAt: now })
+    .where(
+      and(
+        eq(payments.cartId, cartId),
+        isNull(payments.orderId),
+        inArray(payments.status, ["requires_payment", "failed"]),
+      ),
+    )
+    .returning({ intent: payments.stripePaymentIntentId });
+  return rows.map((r) => r.intent).filter((x): x is string => x !== null);
+}
+
+/**
+ * Cancel abandoned intents at Stripe, after the commit. A failure is only logged: if the customer still
+ * pays one, the order is flagged as a duplicate payment (raiseDuplicatePayment) for a refund.
+ */
+async function cancelIntents(ids: string[], gateway: (() => PaymentGateway) | undefined) {
+  if (ids.length === 0) return;
+  let g: PaymentGateway;
+  try {
+    if (!gateway) throw new Error("no payment gateway");
+    g = gateway();
+  } catch (err) {
+    console.error("Could not cancel abandoned card payments", ids, err);
+    return;
+  }
+  for (const id of ids) {
+    try {
+      await g.cancelIntent(id, `draft-cancel:${id}`);
+    } catch (err) {
+      console.error("Could not cancel an abandoned card payment", id, err);
+    }
+  }
+}
+
 /** An account by id, with what staff saved for it. */
 async function accountFor(tx: StoreExecutor, customerId: string) {
   const [c] = await tx
@@ -431,16 +508,6 @@ async function accountFor(tx: StoreExecutor, customerId: string) {
     .where(eq(customers.id, customerId));
   if (!c) throw new UserError("Customer not found");
   return c;
-}
-
-/** The account with this email (any case), if there is one. */
-async function accountByEmail(tx: StoreExecutor, email: string) {
-  const [c] = await tx
-    .select({ id: customers.id })
-    .from(customers)
-    .where(sql`lower(${customers.email}) = ${email.toLowerCase()}`)
-    .limit(1);
-  return c ?? null;
 }
 
 const zOptCustomerId = z
@@ -487,9 +554,10 @@ export async function createDraft({
     who = { customerId: c.id, email: c.email.toLowerCase(), name: c.name, phone: c.phone };
     if (c.address && c.addressMarket === market.key) address = c.address;
   } else {
-    // A guest whose email has an account: the draft is the account's (so is the order it becomes).
-    const existing = await accountByEmail(tx, input.email!);
-    who = { customerId: existing?.id ?? null, email: input.email!, name: input.name!, phone: null };
+    // A guest, even when an account has this email: an email typed in proves nothing, so the order goes to
+    // an account only when staff chose it. The owner gets a guest order when they sign in with the email
+    // (claimGuestOrders).
+    who = { customerId: null, email: input.email!, name: input.name!, phone: null };
   }
   // The draft's own cart. Its cookie token is never handed out: only the payment link can open it.
   const { cart } = await createCart(tx, { country: market.key, currency: market.currency, customerId: null });
@@ -527,14 +595,13 @@ export async function updateDraftCustomer({
   input,
 }: Ctx<typeof updateDraftCustomerSpec.input>): Promise<MutationOutcome<void>> {
   const { draft } = await openDraft(tx, input.draftId);
-  let customerId: string | null;
+  let customerId: string | null = null;
   let email = input.email;
+  // Linked to an account only when staff chose it (see createDraft).
   if (input.customerId) {
     const c = await accountFor(tx, input.customerId);
     customerId = c.id;
     email = c.email.toLowerCase();
-  } else {
-    customerId = (await accountByEmail(tx, email))?.id ?? null;
   }
   await tx
     .update(draftOrders)
@@ -683,6 +750,7 @@ export const addDraftLineSpec = {
 /** Add an item exactly as the website's add to cart does (fields, stock, limits, the modules' rules). */
 export async function addDraftLine({
   tx,
+  admin,
   input,
 }: Ctx<typeof addDraftLineSpec.input>): Promise<MutationOutcome<{ lineId: string }>> {
   const { draft, cart } = await openDraft(tx, input.draftId);
@@ -699,10 +767,15 @@ export async function addDraftLine({
     const fields = Object.values(r.fieldErrors ?? {}).flat();
     throw new UserError(fields.length > 0 ? fields.join(". ") : addLineMessage(r));
   }
+  const dropped = await dropStaffDiscountIfNotAllowed(tx, admin, draft);
   await touchDraft(tx, draft);
   return {
     target: { type: "draft_order", id: draft.id },
-    after: { variantId: input.variantId, quantity: input.quantity },
+    after: {
+      variantId: input.variantId,
+      quantity: input.quantity,
+      ...(dropped ? { staffDiscountRemoved: true } : {}),
+    },
     result: { lineId: r.lineId },
   };
 }
@@ -720,6 +793,7 @@ export const setDraftLineSpec = {
 
 export async function setDraftLine({
   tx,
+  admin,
   input,
 }: Ctx<typeof setDraftLineSpec.input>): Promise<MutationOutcome<void>> {
   const { draft, cart } = await openDraft(tx, input.draftId);
@@ -728,10 +802,15 @@ export async function setDraftLine({
       ? await removeLine(tx, cart.id, input.lineId)
       : await setLineQuantity(tx, cart.id, input.lineId, input.quantity);
   if (!done) throw new UserError("That item isn't in this draft");
+  const dropped = await dropStaffDiscountIfNotAllowed(tx, admin, draft);
   await touchDraft(tx, draft);
   return {
     target: { type: "draft_order", id: draft.id },
-    after: { lineId: input.lineId, quantity: input.quantity },
+    after: {
+      lineId: input.lineId,
+      quantity: input.quantity,
+      ...(dropped ? { staffDiscountRemoved: true } : {}),
+    },
     result: undefined,
   };
 }
@@ -807,7 +886,8 @@ const staffCode = () =>
 /**
  * A staff discount: an amount or percentage off the goods, with a reason. Made as a single-use code for this
  * draft's cart only, so the order prices, records and shows it like any discount code. Replaces any earlier
- * staff discount or code on the draft.
+ * staff discount or code on the draft. What it takes off now is its cap (max_amount_minor): items added
+ * later (by staff, or by the customer in the cart the link opened) never make it bigger.
  */
 export async function setStaffDiscount({
   tx,
@@ -834,12 +914,28 @@ export async function setStaffDiscount({
       markets: [draft.market],
       maxRedemptions: 1,
       cartId: cart.id,
+      maxAmountMinor: input.kind === "fixed" ? input.amountMinor : null,
       createdBy: admin.id,
     })
     .returning({ id: discounts.id });
+  let maxAmountMinor = input.amountMinor;
+  if (input.kind === "percent") {
+    // The percentage of the items on the draft now, as checkout works it out, is the most it can take off.
+    const priced = await priceDraft(tx, { ...draft, discountCode: code }, cart);
+    if (!priced.ok) throw new UserError(priceProblem(priced));
+    if (priced.discountError) throw new UserError(DISCOUNT_MESSAGES[priced.discountError]);
+    maxAmountMinor = priced.quote.discountMinor;
+    if (maxAmountMinor <= 0) throw new UserError("That takes nothing off these items");
+    await tx.update(discounts).set({ maxAmountMinor }).where(eq(discounts.id, d!.id));
+  }
   await tx
     .update(draftOrders)
-    .set({ staffDiscountId: d!.id, staffDiscountReason: input.reason, discountCode: code })
+    .set({
+      staffDiscountId: d!.id,
+      staffDiscountReason: input.reason,
+      discountCode: code,
+      staffDiscountRemovedAt: null,
+    })
     .where(eq(draftOrders.id, draft.id));
   await touchDraft(tx, draft);
   return {
@@ -850,8 +946,10 @@ export async function setStaffDiscount({
       kind: input.kind,
       percentBp: input.percentBp,
       amountMinor: input.amountMinor,
-      currency: input.kind === "fixed" ? cart.currency : null,
-      reason: input.reason,
+      maxAmountMinor,
+      currency: cart.currency,
+      // That a reason was given, never its text (it could name the customer).
+      reason: true,
     },
     result: { code },
   };
@@ -880,7 +978,7 @@ export async function removeStaffDiscount({
   await touchDraft(tx, draft);
   return {
     target: { type: "draft_order", id: draft.id },
-    before: { code: draft.discountCode, reason: draft.staffDiscountReason },
+    before: { code: draft.discountCode },
     result: undefined,
   };
 }
@@ -891,13 +989,26 @@ export const deleteDraftSpec = {
   input: z.object({ draftId }),
 } satisfies MutationSpec<z.ZodType>;
 
+/** Why a draft's cart can't be deleted now, or null: a payment is going through, or the customer has it. */
+export async function draftInUse(
+  tx: StoreExecutor,
+  d: { cartId: string; linkOpenedAt: Date | null },
+): Promise<string | null> {
+  if (await hasProcessingPayment(tx, d.cartId)) return PROCESSING_MESSAGE;
+  if (d.linkOpenedAt) {
+    return "The customer has opened the payment link, so the cart is in their browser and they may be paying. It is deleted by itself once the cart expires";
+  }
+  return null;
+}
+
 /** Delete a draft that hasn't become an order: its cart (and so the draft and any link) and staff discount. */
 export async function deleteDraft({
   tx,
   input,
 }: Ctx<typeof deleteDraftSpec.input>): Promise<MutationOutcome<void>> {
   const { draft, cart } = await openDraft(tx, input.draftId);
-  if (await hasProcessingPayment(tx, cart.id)) throw new UserError(PROCESSING_MESSAGE);
+  const inUse = await draftInUse(tx, draft);
+  if (inUse) throw new UserError(inUse);
   if (draft.staffDiscountId) {
     await tx
       .update(discounts)
@@ -925,11 +1036,14 @@ export type DraftLink = {
   expiresAt: Date;
   emailCustomer: boolean;
   email: Parameters<typeof draftPaymentLinkEmail>[0];
+  /** Stripe intents of abandoned card payments cancelled here, to cancel at Stripe after the commit. */
+  cancelIntents: string[];
 };
 
 /**
  * Make (or remake) the draft's payment link: the checkout is filled in with what the draft holds, and the
- * link opens it for whoever has it, until DRAFT_LINK_DAYS pass or the draft changes. The customer then pays
+ * link opens it once, until DRAFT_LINK_DAYS pass or the draft changes. A card payment the customer started
+ * from an earlier link and abandoned is cancelled, so the new link opens. The customer then pays
  * through the normal checkout, with every check, and the order is made the normal way. The draft must price
  * (its items can be sold, in stock, within limits) first.
  */
@@ -954,6 +1068,7 @@ export async function sendDraftLink(
     discountCode: draft.discountCode,
   });
   const now = opts.now ?? new Date();
+  const cancelIntents = await cancelOpenCardPayments(tx, cart.id, now);
   // After the details are written: a write to the cart after the link is made would stop it.
   const { token, expiresAt } = await createCartLink(tx, cart.id, now, {
     hours: DRAFT_LINK_DAYS * 24,
@@ -979,15 +1094,23 @@ export async function sendDraftLink(
         currency: q.currency,
         expiresAt,
       },
+      cancelIntents,
     },
   };
 }
 
-/** After the link is made and committed: email it, if asked. Returns what to tell staff. */
-export async function afterDraftLink(link: DraftLink, sender: EmailSender = sendEmail): Promise<string> {
+/**
+ * After the link is made and committed: cancel abandoned card payments at Stripe, and email the link if
+ * asked. Returns what to tell staff.
+ */
+export async function afterDraftLink(
+  link: DraftLink,
+  opts: { sender?: EmailSender; gateway?: () => PaymentGateway } = {},
+): Promise<string> {
+  await cancelIntents(link.cancelIntents, opts.gateway);
   if (!link.emailCustomer) return "Payment link made. Copy it below and send it to the customer.";
   try {
-    await sender(draftPaymentLinkEmail(link.email));
+    await (opts.sender ?? sendEmail)(draftPaymentLinkEmail(link.email));
     return `Payment link emailed to ${link.email.to}. You can also copy it below.`;
   } catch (err) {
     console.error("Draft payment link email failed", err);
@@ -1024,6 +1147,9 @@ export const markDraftPaidSpec = {
     reference: zOptText(100),
     /** "Don't email the customer": no order confirmation. */
     noEmail: zBool,
+    /** The total staff saw on the button (and took): refused if the order would now cost anything else. */
+    expectedTotalMinor: zMinor,
+    expectedCurrency: z.string().trim().toUpperCase().length(3),
   }),
 } satisfies MutationSpec<z.ZodType>;
 
@@ -1033,6 +1159,8 @@ export type DraftPaid = {
   guestToken: string;
   snapshot: CheckoutSnapshot;
   noEmail: boolean;
+  /** Stripe intents of abandoned card payments cancelled here, to cancel at Stripe after the commit. */
+  cancelIntents: string[];
 };
 
 /**
@@ -1053,11 +1181,14 @@ export async function markDraftPaid({
   const prepared = await prepareDraft(tx, draft, cart, now);
   if (!prepared.ok) throw new UserError(prepared.message);
   const snap = prepared.snapshot;
+  // Staff recorded the amount they saw and took: never a different one (a price, sale or stock changed).
+  if (snap.quote.totalMinor !== input.expectedTotalMinor || snap.quote.currency !== input.expectedCurrency) {
+    throw new UserError(
+      `The total is now ${displayMinor(snap.quote.totalMinor, snap.quote.currency)}. Check the order and try again.`,
+    );
+  }
   // A card payment the customer started from the link is abandoned: the order is paid now.
-  await tx
-    .update(payments)
-    .set({ status: "cancelled", updatedAt: now })
-    .where(and(eq(payments.cartId, cart.id), inArray(payments.status, ["requires_payment", "failed"])));
+  const cancelIntents = await cancelOpenCardPayments(tx, cart.id, now);
   const [pay] = await tx
     .insert(payments)
     .values({
@@ -1089,20 +1220,32 @@ export async function markDraftPaid({
       totalMinor: snap.quote.totalMinor,
       currency: snap.quote.currency,
       payment: input.method,
-      reference: input.reference ?? null,
+      // That a reference was given, never its text.
+      reference: Boolean(input.reference),
       discountCode: snap.quote.discount?.code ?? null,
       emailed: !input.noEmail,
     },
-    result: { orderId, number, guestToken: token, snapshot: snap, noEmail: input.noEmail },
+    result: {
+      orderId,
+      number,
+      guestToken: token,
+      snapshot: snap,
+      noEmail: input.noEmail,
+      cancelIntents,
+    },
   };
 }
 
-/** After the order has committed: the confirmation email (unless staff said not to). Never undoes it. */
+/**
+ * After the order has committed: cancel abandoned card payments at Stripe, and the confirmation email
+ * (unless staff said not to). Never undoes it.
+ */
 export async function afterDraftPaid(
   db: StoreDb,
   paid: DraftPaid,
-  opts: { sender?: EmailSender; baseUrl?: string } = {},
+  opts: { sender?: EmailSender; baseUrl?: string; gateway?: () => PaymentGateway } = {},
 ): Promise<string> {
+  await cancelIntents(paid.cancelIntents, opts.gateway);
   const snap = paid.snapshot;
   let emailed = false;
   if (!paid.noEmail) {

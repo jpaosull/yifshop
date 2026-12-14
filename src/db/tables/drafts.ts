@@ -61,8 +61,18 @@ export const draftOrders = pgTable(
      */
     staffDiscountId: uuid("staff_discount_id").references(() => discounts.id, { onDelete: "set null" }),
     staffDiscountReason: text("staff_discount_reason"),
+    /**
+     * When the staff discount was taken off because someone without discounts:write changed the items (the
+     * draft shows a notice until a staff discount is set again).
+     */
+    staffDiscountRemovedAt: timestamp("staff_discount_removed_at", tz),
     /** When the last payment link was emailed or shown (the link itself is on the cart, hashed). */
     linkSentAt: timestamp("link_sent_at", tz),
+    /**
+     * When the customer first opened a payment link (src/lib/cart/link.ts): the cart is then in their
+     * browser, so the draft is left to the normal cart lifetime rather than deleted under them.
+     */
+    linkOpenedAt: timestamp("link_opened_at", tz),
     createdByAdminId: uuid("created_by_admin_id").references(() => adminUsers.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", tz).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", tz).notNull().defaultNow(),
