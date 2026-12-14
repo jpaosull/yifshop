@@ -96,12 +96,15 @@ export function ToSendCard({
   data,
   canUpdate,
   canShip,
+  notYet = null,
 }: {
   orderId: string;
   data: Data;
   canUpdate: boolean;
   /** The order's state lets units be sent (being prepared or partly sent). */
   canShip: boolean;
+  /** Why nothing can be sent yet (the customer's change window, checks), shown in place of the forms. */
+  notYet?: string | null;
 }) {
   const unsent = data.lines.reduce((s, l) => s + l.unsent, 0);
   if (unsent === 0) return null;
@@ -123,78 +126,91 @@ export function ToSendCard({
       }
     >
       <div className="flex flex-col gap-6">
-        {data.byLocation.map((g) => (
-          <div key={g.location.id} className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-semibold">{g.location.name}</h3>
-              {g.location.isDefault ? <Badge tone="neutral">Default</Badge> : null}
-              {!g.location.active ? <Badge tone="critical">Switched off</Badge> : null}
-            </div>
-            <ActionForm action={createShipmentAction} submit="Create shipment">
-              <input type="hidden" name="orderId" value={orderId} />
-              <input type="hidden" name="locationId" value={g.location.id} />
-              <Table>
-                <TableHeader>
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead className="text-xs text-muted-foreground">Item</TableHead>
-                    <TableHead className="text-right text-xs text-muted-foreground">Here</TableHead>
+        {!editable && notYet ? (
+          <Alert>
+            <AlertTitle>Can&rsquo;t be sent yet</AlertTitle>
+            <AlertDescription>{notYet}</AlertDescription>
+          </Alert>
+        ) : null}
+        {data.byLocation.map((g) => {
+          const table = (
+            <Table>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="text-xs text-muted-foreground">Item</TableHead>
+                  <TableHead className="text-right text-xs text-muted-foreground">Here</TableHead>
+                  {editable ? (
+                    <TableHead className="w-24 text-right text-xs text-muted-foreground">Send</TableHead>
+                  ) : null}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {g.items.map(({ line, quantity }) => (
+                  <TableRow key={line.id}>
+                    <TableCell>
+                      <div className="font-medium">{line.title}</div>
+                      <div className="text-xs text-muted-foreground">{line.sku}</div>
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{quantity}</TableCell>
                     {editable ? (
-                      <TableHead className="w-24 text-right text-xs text-muted-foreground">Send</TableHead>
+                      <TableCell className="text-right">
+                        <input type="hidden" name="lineId" value={line.id} />
+                        <Input
+                          name="quantity"
+                          type="number"
+                          inputMode="numeric"
+                          min={0}
+                          max={quantity}
+                          defaultValue={quantity}
+                          aria-label={`Quantity of ${line.sku} to send`}
+                          className="ml-auto w-20 text-right tabular-nums"
+                        />
+                      </TableCell>
                     ) : null}
                   </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {g.items.map(({ line, quantity }) => (
-                    <TableRow key={line.id}>
-                      <TableCell>
-                        <div className="font-medium">{line.title}</div>
-                        <div className="text-xs text-muted-foreground">{line.sku}</div>
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">{quantity}</TableCell>
-                      {editable ? (
-                        <TableCell className="text-right">
-                          <input type="hidden" name="lineId" value={line.id} />
-                          <Input
-                            name="quantity"
-                            type="number"
-                            inputMode="numeric"
-                            min={0}
-                            max={quantity}
-                            defaultValue={quantity}
-                            aria-label={`Quantity of ${line.sku} to send`}
-                            className="ml-auto w-20 text-right tabular-nums"
-                          />
-                        </TableCell>
-                      ) : null}
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                ))}
+              </TableBody>
+            </Table>
+          );
+          return (
+            <div key={g.location.id} className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-semibold">{g.location.name}</h3>
+                {g.location.isDefault ? <Badge tone="neutral">Default</Badge> : null}
+                {!g.location.active ? <Badge tone="critical">Switched off</Badge> : null}
+              </div>
               {editable ? (
-                <FieldGroup>
-                  <TrackingFields idPrefix={`new-${g.location.id}`} />
-                  <FieldSet>
-                    <FieldLegend variant="label">When</FieldLegend>
-                    <RadioGroup name="mode" defaultValue="ship" className="flex flex-wrap gap-4">
-                      <Field orientation="horizontal" className="w-auto">
-                        <RadioGroupItem id={`mode-ship-${g.location.id}`} value="ship" />
-                        <FieldLabel htmlFor={`mode-ship-${g.location.id}`} className="font-normal">
-                          Ship now and email the customer
-                        </FieldLabel>
-                      </Field>
-                      <Field orientation="horizontal" className="w-auto">
-                        <RadioGroupItem id={`mode-pending-${g.location.id}`} value="pending" />
-                        <FieldLabel htmlFor={`mode-pending-${g.location.id}`} className="font-normal">
-                          Save as pending (to pick and pack)
-                        </FieldLabel>
-                      </Field>
-                    </RadioGroup>
-                  </FieldSet>
-                </FieldGroup>
-              ) : null}
-            </ActionForm>
-          </div>
-        ))}
+                <ActionForm action={createShipmentAction} submit="Create shipment">
+                  <input type="hidden" name="orderId" value={orderId} />
+                  <input type="hidden" name="locationId" value={g.location.id} />
+                  {table}
+                  <FieldGroup>
+                    <TrackingFields idPrefix={`new-${g.location.id}`} />
+                    <FieldSet>
+                      <FieldLegend variant="label">When</FieldLegend>
+                      <RadioGroup name="mode" defaultValue="ship" className="flex flex-wrap gap-4">
+                        <Field orientation="horizontal" className="w-auto">
+                          <RadioGroupItem id={`mode-ship-${g.location.id}`} value="ship" />
+                          <FieldLabel htmlFor={`mode-ship-${g.location.id}`} className="font-normal">
+                            Ship now and email the customer
+                          </FieldLabel>
+                        </Field>
+                        <Field orientation="horizontal" className="w-auto">
+                          <RadioGroupItem id={`mode-pending-${g.location.id}`} value="pending" />
+                          <FieldLabel htmlFor={`mode-pending-${g.location.id}`} className="font-normal">
+                            Save as pending (to pick and pack)
+                          </FieldLabel>
+                        </Field>
+                      </RadioGroup>
+                    </FieldSet>
+                  </FieldGroup>
+                </ActionForm>
+              ) : (
+                table
+              )}
+            </div>
+          );
+        })}
 
         {data.waiting.length > 0 ? (
           <Alert>

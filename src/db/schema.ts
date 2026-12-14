@@ -17,6 +17,7 @@ export * from "./tables/orders";
 export * from "./tables/purchasing";
 export * from "./tables/returns";
 export * from "./tables/scheduling";
+export * from "./tables/settings";
 export * from "./tables/subscriptions";
 export * from "./tables/tax";
 export * from "./tables/waitlist";

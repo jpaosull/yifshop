@@ -64,9 +64,12 @@ import { shop } from "@/shop.config";
 import { newAdmin, run } from "../../admin/helpers";
 import { ADDRESS, fakeGateway, makeCart, makeDiscount, makeProduct } from "../../checkout/helpers";
 import { newLocation, orderFor, SYSTEM, trackedVariant } from "../../inventory/helpers";
+import { withChangeWindow } from "../../support/change-window";
 import { makeCustomer, makeOrder, testDb } from "../../support/db";
 
 const db = testDb();
+// These tests use the hold (the customer's change window), which is off by default.
+withChangeWindow(db, 30);
 const markets = shop.restricted.markets as Record<string, unknown>;
 const ADULT: AgeAnswer = { day: "1", month: "6", year: "1990", declared: true };
 

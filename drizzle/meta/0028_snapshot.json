@@ -1,5 +1,5 @@
 {
-  "id": "7939700d-693b-43df-8720-59b2c3670d45",
+  "id": "6f9b28bf-17ad-437c-b3be-9c65f2514536",
   "prevId": "5cbfe6c7-9b95-46ac-8633-9b11eba211a5",
   "version": "7",
   "dialect": "postgresql",
@@ -2371,13 +2371,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'general'"
-        },
-        "tax_class": {
-          "name": "tax_class",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'standard'"
         },
         "restricted": {
           "name": "restricted",
@@ -7218,12 +7211,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "tax_class": {
-          "name": "tax_class",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "taxable_minor": {
           "name": "taxable_minor",
           "type": "integer",
@@ -8913,6 +8900,38 @@
       },
       "isRLSEnabled": false
     },
+    "public.shop_settings": {
+      "name": "shop_settings",
+      "schema": "",
+      "columns": {
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "value": {
+          "name": "value",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.product_subscription_settings": {
       "name": "product_subscription_settings",
       "schema": "",
@@ -9562,129 +9581,6 @@
         "subscriptions_amounts_nonnegative": {
           "name": "subscriptions_amounts_nonnegative",
           "value": "\"subscriptions\".\"unit_price_minor\" >= 0 AND \"subscriptions\".\"shipping_minor\" >= 0 AND \"subscriptions\".\"tax_minor\" >= 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.tax_rate_overrides": {
-      "name": "tax_rate_overrides",
-      "schema": "",
-      "columns": {
-        "country": {
-          "name": "country",
-          "type": "char(2)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tax_class": {
-          "name": "tax_class",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "rate_bp": {
-          "name": "rate_bp",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "tax_rate_overrides_country_tax_class_pk": {
-          "name": "tax_rate_overrides_country_tax_class_pk",
-          "columns": [
-            "country",
-            "tax_class"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "tax_rate_overrides_country_format": {
-          "name": "tax_rate_overrides_country_format",
-          "value": "\"tax_rate_overrides\".\"country\" ~ '^[A-Z]{2}$'"
-        },
-        "tax_rate_overrides_rate_range": {
-          "name": "tax_rate_overrides_rate_range",
-          "value": "\"tax_rate_overrides\".\"rate_bp\" BETWEEN 0 AND 5000"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.tax_registrations": {
-      "name": "tax_registrations",
-      "schema": "",
-      "columns": {
-        "jurisdiction": {
-          "name": "jurisdiction",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "tax_registration_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "number": {
-          "name": "number",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "starts_on": {
-          "name": "starts_on",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "tax_registrations_jurisdiction_format": {
-          "name": "tax_registrations_jurisdiction_format",
-          "value": "\"tax_registrations\".\"jurisdiction\" ~ '^[A-Z]{2}$'"
-        },
-        "tax_registrations_not_registered_is_bare": {
-          "name": "tax_registrations_not_registered_is_bare",
-          "value": "\"tax_registrations\".\"status\" = 'registered' OR (\"tax_registrations\".\"number\" IS NULL AND \"tax_registrations\".\"starts_on\" IS NULL)"
         }
       },
       "isRLSEnabled": false
@@ -10656,14 +10552,6 @@
         "past_due",
         "canceled",
         "failed"
-      ]
-    },
-    "public.tax_registration_status": {
-      "name": "tax_registration_status",
-      "schema": "public",
-      "values": [
-        "registered",
-        "not_registered"
       ]
     },
     "public.medicine_clash_action": {

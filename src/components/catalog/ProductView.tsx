@@ -9,11 +9,11 @@ import type { ShopProduct } from "@/lib/catalog";
 import { comingSoonLabel, preorderLabel } from "@/lib/catalog/availability";
 import { productStructuredData } from "@/lib/catalog/seo";
 import { defaultVariant, photoIndexFor, selectionOf, variantById } from "@/lib/catalog/variant-select";
-import { HOLD_MINUTES } from "@/lib/checkout/config";
 import type { ShippingOption } from "@/lib/checkout/quote";
 import type { Market } from "@/lib/markets";
 import { productExcluded } from "@/lib/modules/exclusions";
 import { sellRefusal } from "@/lib/modules/products";
+import { minutesText } from "@/lib/orders/change-window";
 import { returnRuleText } from "@/lib/returns/rules";
 import { env } from "@/lib/security/env";
 import type { SubscribeOffer } from "@/lib/subscriptions/plan";
@@ -47,9 +47,12 @@ export function ProductView({
   variantId = null,
   express = null,
   shipping,
+  changeWindowMinutes,
 }: {
   product: ShopProduct;
   market: Market;
+  /** The change window after paying, in minutes (getChangeWindowMinutes); 0: nothing is promised. */
+  changeWindowMinutes: number;
   /** The variant the URL asks for (resolveVariant); null: the product's default. */
   variantId?: string | null;
   /** False while the shop or this market isn't taking orders: the form points to the waiting list. */
@@ -153,8 +156,8 @@ export function ProductView({
                 {noReturns ? <li className="font-medium text-foreground">{noReturns}.</li> : null}
                 <li>{market.taxNote}.</li>
                 <li>Delivery is worked out at checkout.</li>
-                {HOLD_MINUTES > 0 ? (
-                  <li>After you pay you have {HOLD_MINUTES} minutes to fix a typo or cancel.</li>
+                {changeWindowMinutes > 0 ? (
+                  <li>After you pay you have {minutesText(changeWindowMinutes)} to fix a typo or cancel.</li>
                 ) : null}
               </ul>
             </>

@@ -44,6 +44,8 @@ const CORE_PERMISSIONS = {
   "markets:write": ["owner"],
   /** Say where the business is registered for tax, and enter a rate from an accountant (src/lib/tax). */
   "tax:write": ["owner"],
+  /** Shop-wide settings that belong to no other section (Settings, Orders: the customer's change window). */
+  "settings:write": ["owner"],
   "exceptions:resolve": ["owner", "staff", "support"],
   /** See stock levels, locations, the movement ledger, transfers and low stock. */
   "inventory:read": ["owner", "staff", "support"],
@@ -195,6 +197,15 @@ export const ADMIN_SECTIONS = [
     area: "settings",
     icon: "receipt-text",
     description: "What the shop charges in each country and why, and what you need to do.",
+  },
+  // The customer's change window after paying (src/lib/orders/change-window.ts).
+  {
+    slug: "order-settings",
+    title: "Orders",
+    permission: "settings:write",
+    area: "settings",
+    icon: "timer",
+    description: "Whether customers can change or cancel an order for a while after paying.",
   },
   {
     slug: "shipping",

@@ -18,7 +18,6 @@ import { currentCart } from "@/lib/cart/session";
 import { PREORDER_SHIPPING_NOTE } from "@/lib/catalog/availability";
 import { checkoutAvailabilityForRequest } from "@/lib/checkout/availability";
 import { latestOrderAddress } from "@/lib/checkout/cart-details";
-import { HOLD_MINUTES } from "@/lib/checkout/config";
 import { DISCOUNT_MESSAGES } from "@/lib/checkout/discounts";
 import { checkoutFulfilmentOptions } from "@/lib/checkout/fulfilment-options";
 import { priceCart } from "@/lib/checkout/pricing";
@@ -30,6 +29,7 @@ import { getGiftSettings, unwrappableTitle } from "@/lib/gifts/settings";
 import { EU_COUNTRY_NAMES, type EuCountry, getMarket, marketPath } from "@/lib/markets";
 import { shopModules } from "@/lib/modules/registry";
 import { formatMoney, money } from "@/lib/money";
+import { getChangeWindowMinutes } from "@/lib/orders/change-window";
 import { paymentsConfigured } from "@/lib/payments";
 import { returnRuleText } from "@/lib/returns/rules";
 import { env } from "@/lib/security/env";
@@ -305,7 +305,7 @@ export default async function CheckoutPage({ params, searchParams }: PageProps<"
             publishableKey={paymentsConfigured() ? env.stripePublishableKey() : null}
             subscription={hasSubscription(q)}
             offlineLabel={shop.offlinePayment.enabled ? shop.offlinePayment.label : null}
-            holdMinutes={HOLD_MINUTES}
+            holdMinutes={await getChangeWindowMinutes(db)}
             turnstileSiteKey={env.turnstileSiteKey()}
             dateOrder={m.dateOrder}
             moduleFields={<ModuleCheckoutFields quote={q} market={m} />}

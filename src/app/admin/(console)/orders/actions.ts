@@ -18,6 +18,8 @@ import {
   retryRefund,
   retryRefundSpec,
   sendRefund,
+  startPreparing,
+  startPreparingSpec,
 } from "@/lib/admin-data/orders";
 import { getDb } from "@/lib/db";
 import {
@@ -68,6 +70,11 @@ const resumeRun = adminAction(resumeOrderSpec, resumeOrder, async (r) => {
   if (r.status === "cancelled") return "Resumed: a check had failed, so the order is cancelled and refunded";
 });
 const replacementRun = adminAction(requestReplacementSpec, requestReplacement);
+const startPreparingRun = adminAction(
+  startPreparingSpec,
+  startPreparing,
+  async () => "Started: the order can be packed and sent now",
+);
 
 // Saved first, then the customer is told: one email per shipment that left, listing what is in that parcel,
 // sent at most once per shipment. Each email carries a fresh link to the order (the one from the
@@ -153,6 +160,9 @@ export async function markDeliveredAction(prev: S, form: FormData): Promise<S> {
 }
 export async function markExceptionAction(prev: S, form: FormData): Promise<S> {
   return exceptionRun(prev, form);
+}
+export async function startPreparingAction(prev: S, form: FormData): Promise<S> {
+  return startPreparingRun(prev, form);
 }
 export async function resumeOrderAction(prev: S, form: FormData): Promise<S> {
   return resumeRun(prev, form);

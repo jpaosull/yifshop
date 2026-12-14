@@ -316,6 +316,43 @@ export async function markPaymentReceived({
   };
 }
 
+export const startPreparingSpec = {
+  action: "order.start_preparing",
+  permission: "orders:update",
+  input: z.object({ orderId: zUuid }),
+} satisfies MutationSpec<z.ZodType>;
+
+/**
+ * End the customer's change window early: held -> processing now, so the order can be packed and sent. The
+ * customer can no longer change or cancel it themselves (their order page checks the status).
+ */
+export async function startPreparing({
+  tx,
+  admin,
+  input,
+}: Ctx<typeof startPreparingSpec.input>): Promise<MutationOutcome<void>> {
+  const [o] = await tx
+    .select({ status: orders.status, holdUntil: orders.holdUntil })
+    .from(orders)
+    .where(eq(orders.id, input.orderId))
+    .for("update");
+  if (!o) throw new UserError("Order not found");
+  if (o.status !== "held") throw new UserError("This order isn't waiting in the customer's change window");
+  await moveOrder(
+    tx,
+    admin,
+    input.orderId,
+    "processing",
+    "Staff started preparing before the change window ended",
+  );
+  return {
+    target: { type: "order", id: input.orderId },
+    before: { status: "held", holdUntil: o.holdUntil?.toISOString() ?? null },
+    after: { status: "processing" },
+    result: undefined,
+  };
+}
+
 export const resumeOrderSpec = {
   action: "order.resume",
   permission: "orders:update",
