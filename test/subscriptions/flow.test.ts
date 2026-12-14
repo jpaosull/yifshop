@@ -47,7 +47,7 @@ import {
 } from "@/lib/subscriptions";
 import { getSubscribeOffer } from "@/lib/subscriptions/settings";
 import { newAdmin, run } from "../admin/helpers";
-import { ADDRESS, alnum, fakeGateway, intentEvent, makeCart, } from "../checkout/helpers";
+import { ADDRESS, alnum, fakeGateway, intentEvent, makeCart } from "../checkout/helpers";
 import { makeCustomer, testDb } from "../support/db";
 import { deps, invoice, putOnSale, subscribableProduct, subscribe } from "./helpers";
 
