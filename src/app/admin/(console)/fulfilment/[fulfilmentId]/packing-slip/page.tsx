@@ -76,6 +76,19 @@ export default async function PackingSlipPage({
                 {slip.ageCheck.minimumAge ? ` (${slip.ageCheck.minimumAge}+)` : ""}
               </p>
             ) : null}
+            {order.gift ? (
+              // A gift: the message for the recipient, and a gift receipt says so (a packing slip never shows
+              // prices). The message is the customer's own text, shown as plain text.
+              <div className="flex flex-col gap-1 rounded-md border border-border p-3">
+                <span className="font-semibold">
+                  {order.giftReceipt ? "Gift receipt" : "A gift for you"}
+                  {order.giftWrap ? " · Gift wrap this order" : ""}
+                </span>
+                {order.giftMessage ? (
+                  <p className="text-base break-words whitespace-pre-line">{order.giftMessage}</p>
+                ) : null}
+              </div>
+            ) : null}
             {collection ? (
               <div className="flex flex-col gap-0.5">
                 <span className="text-2xl font-bold uppercase">Collection</span>

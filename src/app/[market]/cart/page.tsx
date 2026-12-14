@@ -21,6 +21,7 @@ import { describeAnswers } from "@/lib/cart/personalisation";
 import { currentCart } from "@/lib/cart/session";
 import { lineTitle } from "@/lib/catalog";
 import { PREORDER_SHIPPING_NOTE } from "@/lib/catalog/availability";
+import { allergenSummary } from "@/lib/catalog/knowledge";
 import { checkoutAvailabilityForRequest } from "@/lib/checkout/availability";
 import { HOLD_MINUTES } from "@/lib/checkout/config";
 import { DISCOUNT_MESSAGES } from "@/lib/checkout/discounts";
@@ -30,6 +31,7 @@ import { hasPreorder, hasSubscription } from "@/lib/checkout/quote";
 import { getDb } from "@/lib/db";
 import { getMarket, marketPath } from "@/lib/markets";
 import { formatMoney, money } from "@/lib/money";
+import { returnRuleText } from "@/lib/returns/rules";
 import { renewalPhrase } from "@/lib/subscriptions/plan";
 import { cn } from "@/lib/utils";
 
@@ -181,6 +183,8 @@ export default async function CartPage({ params }: PageProps<"/[market]/cart">) 
                         }
                         subscription={l.subscription}
                         renewal={q ? renewalPhrase(q, fmt) : null}
+                        noReturns={returnRuleText(l.returnRule, l.returnNote)}
+                        allergens={allergenSummary(l.food)}
                       />
                       {problem ? (
                         <Alert variant="destructive" className="border-destructive/40 bg-destructive/5">

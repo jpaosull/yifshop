@@ -11,6 +11,10 @@ export type TotalsProps = {
   discountCode?: string | null;
   /** null: not chosen yet. */
   shippingMinor: number | null;
+  /** Gift wrap (src/lib/gifts). Null, 0 or absent: none chosen (free wrap shows as "Free" when `giftWrap`). */
+  giftWrapMinor?: number | null;
+  /** Gift wrap was chosen (shows the row even when it is free). */
+  giftWrap?: boolean;
   taxMinor: number;
   taxInclusive: boolean;
   totalMinor: number;
@@ -41,6 +45,12 @@ export function Totals(p: TotalsProps) {
             ? "Free"
             : fmt(p.shippingMinor)}
       </dd>
+      {(p.giftWrapMinor ?? 0) > 0 || p.giftWrap ? (
+        <>
+          <dt>Gift wrap</dt>
+          <dd className="text-right">{(p.giftWrapMinor ?? 0) === 0 ? "Free" : fmt(p.giftWrapMinor ?? 0)}</dd>
+        </>
+      ) : null}
       {p.taxInclusive ? null : (
         <>
           <dt>Sales tax</dt>

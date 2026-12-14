@@ -50,6 +50,7 @@ import { NEWSLETTER_CONSENT_TEXT } from "@/lib/newsletter/text";
 import { TurnstileWidget } from "@/lib/security/turnstile-widget";
 import { cn } from "@/lib/utils";
 import { DueDateFields } from "./DueDateFields";
+import { GiftFields, type GiftOffer } from "./GiftFields";
 import { HealthQuestions } from "./HealthQuestions";
 import { RestrictedItemsStep } from "./RestrictedItemsStep";
 import { Totals, type TotalsProps } from "./Totals";
@@ -100,6 +101,8 @@ export type CheckoutFormProps = {
    * the collection points that can take this cart with their own dates. Absent: delivery only, no dates.
    */
   fulfilment?: FulfilmentView | null;
+  /** Gift options (src/lib/gifts): offered for this cart in this market, with gift wrap's price. Null: not. */
+  gift?: GiftOffer | null;
 };
 
 /** Storefront controls are taller and larger than the shadcn default. */
@@ -143,6 +146,8 @@ const SUMMARY_LABELS: Record<string, string> = {
   shippingMethod: "Delivery",
   collectionPoint: "Collection point",
   dueDate: "Day",
+  giftMessage: "Gift message",
+  giftWrap: "Gift wrap",
   discountCode: "Discount code",
   birthDate: "Date of birth",
   ageDeclaration: "Age",
@@ -196,6 +201,8 @@ export function CheckoutForm(props: CheckoutFormProps) {
   const points = props.fulfilment?.points ?? [];
   const [how, setHow] = useState<"delivery" | "collection">("delivery");
   const [pointId, setPointId] = useState(points[0]?.id ?? "");
+  // Gift wrap ticked: priced by the server like everything else.
+  const giftWrapRef = useRef(false);
   const collectRef = useRef("");
   collectRef.current = how === "collection" ? pointId : "";
   const collecting = how === "collection";
@@ -248,6 +255,7 @@ export function CheckoutForm(props: CheckoutFormProps) {
         keepNote?: boolean;
         shippingMethod?: string;
         collectionPoint?: string;
+        giftWrap?: boolean;
       } = {},
     ) => {
       const f = formRef.current;
@@ -261,6 +269,7 @@ export function CheckoutForm(props: CheckoutFormProps) {
           region: String(fd.get("region") ?? ""),
           country: String(fd.get("country") ?? ""),
           collectionPoint: override.collectionPoint ?? collectRef.current,
+          giftWrap: override.giftWrap ?? giftWrapRef.current,
         });
         if (!r.ok) {
           setMessage(r.message);
@@ -287,6 +296,8 @@ export function CheckoutForm(props: CheckoutFormProps) {
           discountMinor: q.discountMinor,
           discountCode: q.discount?.code ?? null,
           shippingMinor: q.shipping?.amountMinor ?? null,
+          giftWrapMinor: q.giftWrap?.amountMinor ?? null,
+          giftWrap: q.giftWrap !== null,
           taxMinor: q.taxMinor,
           taxInclusive: q.taxInclusive,
           totalMinor: q.totalMinor,
@@ -933,6 +944,24 @@ export function CheckoutForm(props: CheckoutFormProps) {
             collecting={collecting}
             error={err("dueDate")}
             controlClass={controlClass}
+          />
+        </FieldSet>
+      ) : null}
+
+      {props.gift ? (
+        <FieldSet>
+          <FieldLegend className="mb-2 font-display font-normal data-[variant=legend]:text-2xl">
+            Gift
+          </FieldLegend>
+          <GiftFields
+            idPrefix={id}
+            offer={props.gift}
+            errors={{ giftMessage: err("giftMessage"), giftWrap: err("giftWrap") }}
+            onWrapChange={(wrap) => {
+              giftWrapRef.current = wrap;
+              setFieldErrors((prev) => ({ ...prev, giftWrap: undefined }));
+              refreshTotals({ giftWrap: wrap });
+            }}
           />
         </FieldSet>
       ) : null}

@@ -3,7 +3,15 @@
 // webhook hasn't arrived yet, the page asks Stripe directly and builds the order through the same
 // idempotent path, so the customer never waits on webhook delivery.
 import { asc, eq } from "drizzle-orm";
-import { orderLines, orders, type Personalisation, type ProductField, payments, type StoreDb } from "@/db";
+import {
+  orderLines,
+  orders,
+  type Personalisation,
+  type ProductField,
+  payments,
+  type ReturnRule,
+  type StoreDb,
+} from "@/db";
 import { hashClientSecret } from "@/lib/checkout/start-payment";
 import type { PaymentGateway } from "@/lib/payments/gateway";
 import { safeEqual } from "@/lib/security/tokens";
@@ -19,6 +27,12 @@ export type ConfirmedOrder = {
   subtotalMinor: number;
   discountMinor: number;
   shippingMinor: number;
+  /** Gift options (src/lib/gifts). */
+  gift: boolean;
+  giftMessage: string | null;
+  giftWrap: boolean;
+  giftWrapMinor: number;
+  giftReceipt: boolean;
   taxMinor: number;
   taxInclusive: boolean;
   totalMinor: number;
@@ -42,6 +56,8 @@ export type ConfirmedOrder = {
     backordered: number;
     backorderExpected: string | null;
     subscription: SubscriptionIntervalOption | null;
+    returnRule: ReturnRule;
+    returnNote: string | null;
   }[];
 };
 
@@ -119,6 +135,11 @@ export async function loadAuthorisedOrder(db: StoreDb, orderId: string): Promise
       subtotalMinor: orders.subtotalMinor,
       discountMinor: orders.discountMinor,
       shippingMinor: orders.shippingMinor,
+      gift: orders.gift,
+      giftMessage: orders.giftMessage,
+      giftWrap: orders.giftWrap,
+      giftWrapMinor: orders.giftWrapMinor,
+      giftReceipt: orders.giftReceipt,
       taxMinor: orders.taxMinor,
       taxInclusive: orders.taxInclusive,
       totalMinor: orders.totalMinor,
@@ -146,6 +167,8 @@ export async function loadAuthorisedOrder(db: StoreDb, orderId: string): Promise
       backorderExpected: orderLines.backorderExpected,
       subscriptionIntervalUnit: orderLines.subscriptionIntervalUnit,
       subscriptionIntervalCount: orderLines.subscriptionIntervalCount,
+      returnRule: orderLines.returnRule,
+      returnNote: orderLines.returnNote,
     })
     .from(orderLines)
     .where(eq(orderLines.orderId, orderId))

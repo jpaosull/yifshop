@@ -3,9 +3,27 @@
 // (https://developers.google.com/search/docs/appearance/structured-data/product-variants). A product
 // with nothing to choose is a single Product. Same variants and prices as the page shows. No ratings or
 // reviews: there are none to report. Pure: the page renders what this returns in a <script> element.
+//
+// The product's attributes (src/lib/catalog/knowledge.ts) are schema.org additionalProperty values
+// (PropertyValue, with unitText for a unit), merged with each variant's own. Questions and answers stay
+// visible content only: Google shows FAQ rich results only for well-known government and health sites
+// since 2023, so FAQPage markup on a shop's product page would do nothing.
+import type { ProductAttribute } from "@/db/tables/catalog";
 import { type Market, marketPath } from "@/lib/markets";
 import { money, toDecimalString } from "@/lib/money";
+import { mergeAttributes } from "./knowledge";
 import { paramSlug, type ShopProduct, type ShopVariant, variantSearchParams } from "./variant-select";
+
+type PropertyValue = { "@type": "PropertyValue"; name: string; value: string; unitText?: string };
+
+function propertyValues(list: readonly ProductAttribute[]): PropertyValue[] {
+  return list.map((a) => ({
+    "@type": "PropertyValue",
+    name: a.label,
+    value: a.value,
+    ...(a.unit ? { unitText: a.unit } : {}),
+  }));
+}
 
 /** schema.org properties Google understands in variesBy, by option name. Other options aren't named there. */
 const VARIES_BY: Record<string, { url: string; property: string }> = {
@@ -62,8 +80,11 @@ export function productStructuredData(
   });
   const gtin = (v: ShopVariant) => (v.barcode ? { gtin: v.barcode } : {});
 
+  const attributes = product.attributes ?? [];
   if (product.options.length === 0) {
     const amounts = product.variants.map((v) => v.priceMinor);
+    const only = product.variants.length === 1 ? product.variants[0] : undefined;
+    const props = propertyValues(mergeAttributes(attributes, only?.attributes));
     return {
       "@context": "https://schema.org",
       "@type": "Product",
@@ -75,6 +96,7 @@ export function productStructuredData(
       ...(product.variants.length === 1
         ? { sku: product.variants[0]!.sku, ...gtin(product.variants[0]!) }
         : {}),
+      ...(props.length > 0 ? { additionalProperty: props } : {}),
       // A coming-soon product with no price yet has nothing to offer.
       offers:
         amounts.length === 0
@@ -106,7 +128,7 @@ export function productStructuredData(
       const variantUrl = `${url}?${variantSearchParams(product, v, "id").toString()}`;
       const photo = v.photoIndex !== null ? product.photos[v.photoIndex] : undefined;
       const named: JsonLd = {};
-      const extra: { "@type": string; name: string; value: string }[] = [];
+      const extra: PropertyValue[] = [];
       product.options.forEach((o, i) => {
         const value = v.options[i]?.value;
         if (!value) return;
@@ -114,6 +136,7 @@ export function productStructuredData(
         if (k) named[k.property] = value;
         else extra.push({ "@type": "PropertyValue", name: o.name, value });
       });
+      extra.push(...propertyValues(mergeAttributes(attributes, v.attributes)));
       return {
         "@type": "Product",
         sku: v.sku,

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { LineDetails } from "@/components/cart/LineDetails";
 import { LineSaving } from "@/components/catalog/Price";
+import { GiftNote } from "@/components/checkout/GiftNote";
 import { PreorderNote } from "@/components/checkout/PreorderNote";
 import { RefreshWhilePending } from "@/components/checkout/RefreshWhilePending";
 import { Totals } from "@/components/checkout/Totals";
@@ -22,6 +23,7 @@ import { formatTimestamp } from "@/lib/orders/format";
 import { getPaymentGateway, type PaymentGateway, paymentsConfigured } from "@/lib/payments";
 import { lookupRestrictedConfirmation } from "@/lib/payments/restricted/checkout";
 import { getRestrictedPaymentProvider } from "@/lib/payments/restricted/registry";
+import { returnRuleText } from "@/lib/returns/rules";
 
 // Rendered per request (see the layout beside it): this page is allowed to block a navigation.
 export const instant = false;
@@ -209,6 +211,7 @@ export default async function OrderConfirmedPage({
                         : null
                     }
                     subscription={l.subscription}
+                    noReturns={returnRuleText(l.returnRule, l.returnNote)}
                   />
                 </li>
               ))}
@@ -222,10 +225,13 @@ export default async function OrderConfirmedPage({
                 saleSavingsMinor={orderSaleSavings(o.lines)}
                 discountMinor={o.discountMinor}
                 shippingMinor={o.shippingMinor}
+                giftWrapMinor={o.giftWrapMinor}
+                giftWrap={o.giftWrap}
                 taxMinor={o.taxMinor}
                 taxInclusive={o.taxInclusive}
                 totalMinor={o.totalMinor}
               />
+              <GiftNote order={o} />
             </div>
           </CardContent>
         </Card>

@@ -1,9 +1,10 @@
 // The text of the legal pages, filled from src/shop.config.ts. These are TEMPLATES: they say what an
 // ordinary small shop built on this code does, which may not be what yours does. Have them checked.
-import type { ReactNode } from "react";
+import { type ReactNode, Suspense } from "react";
 import { type Market, marketPath } from "@/lib/markets";
 import { shop } from "@/shop.config";
 import { Email, H2, List, P } from "./LegalPage";
+import { NonReturnableNote } from "./NonReturnableNote";
 
 export type LegalDoc = {
   slug: string;
@@ -127,6 +128,9 @@ const returns: LegalDoc = {
         can't be returned just because you changed your mind, because they are made to your order. This
         doesn't affect your rights if they are faulty or not as described.
       </P>
+      <Suspense fallback={null}>
+        <NonReturnableNote />
+      </Suspense>
       <H2>Faulty or wrong items</H2>
       <P>
         If an item is faulty, damaged or not as described, write to <Email /> with your order number and a

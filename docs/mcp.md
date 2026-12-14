@@ -106,10 +106,10 @@ Each tool needs a scope on the token **and** the permission in your role that th
 | `shop_overview` | Markets and currencies, whether checkout is open (and why not), card payments set up, stock locations, orders needing action, who the token acts as | `dashboard:view` |
 | `sales_summary` | Orders and takings for a date range: revenue per currency with tax, shipping and discounts, orders per status, refunds, best sellers | `orders:read` |
 | `search_orders` | Find orders by number or email, status, market, dates or pre-orders. Emails are masked | `orders:read` |
-| `get_order` | One order in full: lines, answers, status history, shipments and tracking, payments and refunds (amounts only), open exceptions, internal notes, delivery or collection and the day it is due | `orders:read` |
+| `get_order` | One order in full: lines, answers, status history, shipments and tracking, payments and refunds (amounts only), open exceptions, internal notes, delivery or collection and the day it is due, gift options (the gift message inside `customer_provided`), and which lines can't be returned | `orders:read` |
 | `orders_due` | Orders by the day they are due (delivery or collection), with how many of each product to make per day | `orders:read` |
 | `list_products` | Products with status, availability, stock and price range | `catalogue:read` |
-| `get_product` | One product: variants, each variant's price per market (regular, sale, and what a customer pays right now), stock by location, the days' notice it needs and its daily limit | `catalogue:read` |
+| `get_product` | One product: variants, each variant's price per market (regular, sale, and what a customer pays right now), stock by location, the days' notice it needs and its daily limit, its returns rule and gift wrap, details (per variant too), questions and answers, food information and downloads | `catalogue:read` |
 | `low_stock` | Variants at or below their reorder point; with purchasing access, grouped by supplier with a suggested order | `inventory:read` |
 | `find_customer` | One customer by exact email: account, name, join date, their orders (guest orders too) | `customers:read` |
 | `subscriptions_summary` | Subscriptions per status and the next renewals | `subscriptions:read` |

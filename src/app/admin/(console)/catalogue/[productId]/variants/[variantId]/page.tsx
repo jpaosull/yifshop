@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { ActionForm } from "../../../../_components/action-form";
 import { Page, PageColumns, Section } from "../../../../_components/ui";
 import { deleteVariantAndReturnAction } from "../../../variant-actions";
+import { VariantAttributesSection } from "../../knowledge-section";
 import { VariantSellingSection } from "../../selling-section";
 import { VariantSection } from "../../variant-section";
 
@@ -141,6 +142,14 @@ export default async function VariantPage({
           position={variants.reduce((n, v) => Math.max(n, v.position + 1), 0)}
         />
         {variant ? <VariantSellingSection variant={variant} run={run} canWrite={canWrite} /> : null}
+        {variant ? (
+          <VariantAttributesSection
+            variantId={variant.id}
+            attributes={variant.attributes}
+            productAttributes={product.attributes}
+            canWrite={canWrite}
+          />
+        ) : null}
       </PageColumns>
     </Page>
   );

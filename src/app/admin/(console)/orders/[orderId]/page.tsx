@@ -20,6 +20,7 @@ import { CHECK_LABELS, CHECK_STATUS_LABELS } from "@/lib/orders/checks";
 import { releaseDueOrders } from "@/lib/orders/release";
 import { ORDER_STATUSES, type OrderStatus, orderStatusLabel } from "@/lib/orders/status";
 import { RESTRICTED_LABELS } from "@/lib/restricted/categories";
+import { notReturnable, returnReason } from "@/lib/returns/rules";
 import { dueLabel } from "@/lib/scheduling/time";
 import { orderLabelPanel } from "@/lib/shipping-labels/core";
 import { getLabelProvider } from "@/lib/shipping-labels/registry";
@@ -288,6 +289,27 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[or
               </Section>
             )}
 
+            {order.gift ? (
+              <Section
+                title="Gift"
+                description={
+                  [
+                    order.giftWrap ? "Gift wrap" : null,
+                    order.giftReceipt ? "Gift receipt: the packing slip shows no prices" : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ") || undefined
+                }
+              >
+                {order.giftMessage ? (
+                  // The customer's own words: plain text.
+                  <p className="text-sm break-words whitespace-pre-line">{order.giftMessage}</p>
+                ) : (
+                  <p className="text-sm text-muted-foreground">No message.</p>
+                )}
+              </Section>
+            ) : null}
+
             {exceptions.length > 0 ? (
               <Section
                 title="Exceptions"
@@ -424,6 +446,11 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[or
                             })}
                           </Badge>
                         ) : null}
+                        {notReturnable(l.returnRule) ? (
+                          <Badge tone="neutral">
+                            Can&apos;t be returned: {returnReason(l.returnRule, l.returnNote)}
+                          </Badge>
+                        ) : null}
                       </div>
                       <div className="text-xs text-muted-foreground">
                         {l.sku}
@@ -523,6 +550,14 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[or
                   term: `Shipping${order.shippingMethod ? ` (${order.shippingMethod})` : ""}`,
                   description: <span className="block text-right">{money(order.shippingMinor)}</span>,
                 },
+                ...(order.giftWrap
+                  ? [
+                      {
+                        term: "Gift wrap",
+                        description: <span className="block text-right">{money(order.giftWrapMinor)}</span>,
+                      },
+                    ]
+                  : []),
                 {
                   term: `Tax ${order.taxInclusive ? "(included)" : "(added)"}`,
                   description: <span className="block text-right">{money(order.taxMinor)}</span>,

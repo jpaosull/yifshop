@@ -6,6 +6,7 @@ import { and, asc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import {
   cartLines,
   carts,
+  type FoodInfo,
   type Personalisation,
   type PostalAddress,
   type ProductAvailability,
@@ -15,6 +16,7 @@ import {
   productOptionValues,
   products,
   productVariants,
+  type ReturnRule,
   type StoreExecutor,
   variantOptionValues,
 } from "@/db";
@@ -430,6 +432,13 @@ export type CartLineView = {
   backorder: boolean;
   /** When more is expected, for a backorder, in the shop's words. */
   backorderExpected: string | null;
+  /** Whether it can be returned (src/lib/returns/rules.ts), and the shop's own wording for `custom`. */
+  returnRule: ReturnRule;
+  returnNote: string | null;
+  /** Gift wrap may be chosen for an order with it (src/lib/gifts). */
+  giftWrap: boolean;
+  /** Food information (allergens for the cart line); null when it isn't food. */
+  food: FoodInfo | null;
   quantity: number;
   personalisation: Personalisation;
   /** Subscribe & save: how often (null for a one-off purchase). */
@@ -463,6 +472,10 @@ export async function listLines(db: StoreExecutor, cartId: string): Promise<Cart
       stock: productVariants.stock,
       backorder: productVariants.backorder,
       backorderExpected: productVariants.backorderExpected,
+      returnRule: products.returnRule,
+      returnNote: products.returnNote,
+      giftWrap: products.giftWrap,
+      food: products.food,
       quantity: cartLines.quantity,
       personalisation: cartLines.personalisation,
       subscriptionUnit: cartLines.subscriptionIntervalUnit,

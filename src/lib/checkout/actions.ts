@@ -7,6 +7,7 @@ import { z } from "zod";
 import { getCurrentCustomer } from "@/lib/auth/customer";
 import { currentCart } from "@/lib/cart/session";
 import { getDb } from "@/lib/db";
+import { giftChoiceFromForm } from "@/lib/gifts/rules";
 import { healthFieldsFromForm } from "@/lib/medicines/questions";
 import { formatMoney, money } from "@/lib/money";
 import { placeOfflineOrder } from "@/lib/orders/offline";
@@ -40,6 +41,8 @@ const previewSchema = z.object({
   country: z.string().trim().max(2).optional(),
   /** Click and collect: the point chosen (its fee and country price the order). Empty: delivery. */
   collectionPoint: z.string().trim().max(64).optional(),
+  /** Gift wrap ticked: priced when the market and every item allow it. */
+  giftWrap: z.boolean().optional(),
 });
 
 /** Totals for the current cart with a chosen delivery option and code. Saves nothing. */
@@ -62,9 +65,11 @@ export async function previewQuoteAction(input: z.input<typeof previewSchema>): 
     // Only a country this market delivers to; anything else falls back to the saved address or an estimate.
     destinationCountry: country && avail.market.shipTo.includes(country) ? country : undefined,
     collectionPointId: parsed.data.collectionPoint || null,
+    giftWrap: parsed.data.giftWrap ?? false,
   });
   if (!r.ok) {
     if (r.reason === "lines") return { ok: false, message: lineProblemMessage(r.problems[0]!) };
+    if (r.reason === "gift_wrap") return { ok: false, message: r.message };
     if (r.reason === "collection_point") return { ok: false, message: "Choose where to collect your order" };
     return { ok: false, message: r.reason === "empty" ? "Your cart is empty" : "Choose a delivery option" };
   }
@@ -110,6 +115,9 @@ export async function startPaymentAction(form: FormData): Promise<PayState> {
     };
   }
 
+  const gift = giftChoiceFromForm(raw);
+  if (!gift.ok) return { ok: false, message: gift.message, fieldErrors: { giftMessage: [gift.message] } };
+
   const cart = await currentCart(db, avail.market);
   if (!cart) return { ok: false, message: "Your cart is empty" };
 
@@ -123,12 +131,13 @@ export async function startPaymentAction(form: FormData): Promise<PayState> {
       age: ageAnswerFromForm(raw),
       health: healthFieldsFromForm(raw),
       fulfilment,
+      gift: gift.choice,
     },
   );
   if (!r.ok) {
     if (r.error === "discount")
       return { ok: false, message: r.message, fieldErrors: { discountCode: [r.message] } };
-    if (r.error === "age" || r.error === "health" || r.error === "due_date")
+    if (r.error === "age" || r.error === "health" || r.error === "due_date" || r.error === "gift")
       return { ok: false, message: r.message, fieldErrors: r.fieldErrors };
     return { ok: false, message: r.message };
   }
@@ -174,6 +183,9 @@ export async function placeOfflineOrderAction(form: FormData): Promise<OfflineOr
     };
   }
 
+  const gift = giftChoiceFromForm(raw);
+  if (!gift.ok) return { ok: false, message: gift.message, fieldErrors: { giftMessage: [gift.message] } };
+
   const cart = await currentCart(db, avail.market);
   if (!cart) return { ok: false, message: "Your cart is empty" };
 
@@ -188,12 +200,13 @@ export async function placeOfflineOrderAction(form: FormData): Promise<OfflineOr
       age: ageAnswerFromForm(raw),
       health: healthFieldsFromForm(raw),
       fulfilment,
+      gift: gift.choice,
     },
   );
   if (!r.ok) {
     if (r.error === "discount")
       return { ok: false, message: r.message, fieldErrors: { discountCode: [r.message] } };
-    if (r.error === "age" || r.error === "health" || r.error === "due_date")
+    if (r.error === "age" || r.error === "health" || r.error === "due_date" || r.error === "gift")
       return { ok: false, message: r.message, fieldErrors: r.fieldErrors };
     return { ok: false, message: r.message };
   }

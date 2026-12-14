@@ -29,6 +29,7 @@ import {
   products,
   productVariants,
   restrictedCategory,
+  returnRule,
   type VariantOptionSnapshot,
 } from "./catalog";
 import { locations } from "./inventory";
@@ -269,6 +270,16 @@ export const orders = pgTable(
     dueSlotId: uuid("due_slot_id").references(() => fulfilmentSlots.id, { onDelete: "set null" }),
     dueSlotStart: text("due_slot_start"),
     dueSlotEnd: text("due_slot_end"),
+    /**
+     * Gift options (src/lib/gifts): sent as a gift, with the buyer's message (customer text: escaped wherever
+     * it is shown), gift wrap and what it cost (taxed like delivery, in its own tax line), and a gift receipt
+     * (the packing slip shows no prices).
+     */
+    gift: boolean("gift").notNull().default(false),
+    giftMessage: text("gift_message"),
+    giftWrap: boolean("gift_wrap").notNull().default(false),
+    giftWrapMinor: integer("gift_wrap_minor").notNull().default(0),
+    giftReceipt: boolean("gift_receipt").notNull().default(false),
     /** Filled in when the order is marked shipped. */
     carrier: text("carrier"),
     trackingNumber: text("tracking_number"),
@@ -306,6 +317,8 @@ export const orders = pgTable(
       "orders_totals_nonnegative",
       sql`${t.subtotalMinor} >= 0 AND ${t.discountMinor} >= 0 AND ${t.shippingMinor} >= 0 AND ${t.taxMinor} >= 0 AND ${t.totalMinor} >= 0 AND ${t.eurTotalMinor} >= 0`,
     ),
+    check("orders_gift_wrap_nonnegative", sql`${t.giftWrapMinor} >= 0`),
+    check("orders_gift_wrap_needs_gift", sql`${t.gift} OR (NOT ${t.giftWrap} AND ${t.giftWrapMinor} = 0)`),
   ],
 );
 
@@ -398,6 +411,12 @@ export const orderLines = pgTable(
      */
     subscriptionIntervalUnit: text("subscription_interval_unit"),
     subscriptionIntervalCount: integer("subscription_interval_count"),
+    /**
+     * The product's return rule when bought (src/lib/returns/rules.ts): anything but `standard` can't be
+     * asked back by the customer (staff can still take it back, with a note). `return_note`: custom wording.
+     */
+    returnRule: returnRule("return_rule").notNull().default("standard"),
+    returnNote: text("return_note"),
     createdAt: timestamp("created_at", tz).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", tz).notNull().defaultNow(),
   },

@@ -11,6 +11,7 @@ import { medicineDiscountExcluded } from "@/lib/medicines/rules";
 import { allocate, type Currency, money } from "@/lib/money";
 import { RESTRICTED_CATEGORIES } from "@/lib/restricted/categories";
 import { discountExcluded } from "@/lib/restricted/rules";
+import { RETURN_RULES } from "@/lib/returns/rules";
 import { getTaxCalculator, type TaxableLine, taxCategoryFor } from "@/lib/tax";
 import { type DiscountDef, type DiscountRejection, evaluateDiscount } from "./discounts";
 
@@ -96,6 +97,9 @@ export const quoteLineSchema = z.object({
   backordered: int.min(0).default(0),
   /** When backordered units are expected, as the customer was told. */
   backorderExpected: z.string().nullable().default(null),
+  /** The product's return rule as the customer was shown it (src/lib/returns/rules.ts). Older quotes: standard. */
+  returnRule: z.enum(RETURN_RULES).default("standard"),
+  returnNote: z.string().nullable().default(null),
   /**
    * Bought as a subscription (subscribe & save): unitPriceMinor is already the subscriber's price for this
    * first delivery, the effective price (sale included) less `discountBp`. Null for a one-off purchase.
@@ -147,6 +151,20 @@ export const quoteSchema = z.object({
       maxDays: int.nullable(),
     })
     .nullable(),
+  /**
+   * Gift wrap (src/lib/gifts): its price, taxed at the market's standard rate like a fee, on top of the
+   * goods and delivery. Null: none (every quote made before gift options existed).
+   */
+  giftWrap: z
+    .object({
+      amountMinor: nonNeg,
+      taxMinor: nonNeg,
+      taxRateBp: nonNeg,
+      taxJurisdiction: z.string(),
+      taxType: z.string(),
+    })
+    .nullable()
+    .default(null),
   taxMinor: nonNeg,
   totalMinor: nonNeg,
 });
@@ -182,6 +200,8 @@ export type PricedLineInput = Pick<
       | "medicine"
       | "backordered"
       | "backorderExpected"
+      | "returnRule"
+      | "returnNote"
     >
   >;
 
@@ -264,6 +284,8 @@ export type QuoteInput = {
   discount: { def: DiscountDef; customerRedemptions: number } | null;
   /** US state, for sales tax once it is real. */
   taxRegion?: string | null;
+  /** Gift wrap chosen, at the market's price (src/lib/gifts). Null or absent: none. */
+  giftWrap?: { amountMinor: number } | null;
   now: Date;
 };
 
@@ -337,6 +359,9 @@ export async function buildQuote(input: QuoteInput): Promise<QuoteResult> {
     category: taxCategoryFor(l.productCategory),
   }));
   if (input.shipping) taxable.push({ id: "__shipping", amountMinor: shippingMinor, category: "shipping" });
+  // Gift wrap is a service sold with the goods: the market's standard rate (never a discount code's target).
+  const wrapMinor = input.giftWrap ? money(input.giftWrap.amountMinor, currency).amountMinor : 0;
+  if (input.giftWrap) taxable.push({ id: "__gift_wrap", amountMinor: wrapMinor, category: "standard" });
   // For the EU market "EU" means the delivery country isn't known yet (VAT shown is then an estimate).
   const destinationCountry = (input.destinationCountry ?? market).toUpperCase();
   const tax = await calc.calculate({
@@ -347,7 +372,7 @@ export async function buildQuote(input: QuoteInput): Promise<QuoteResult> {
     lines: taxable,
     euSales: input.euSales,
     // EUR market, VAT-inclusive: the sale's euro value doesn't depend on the rate chosen.
-    saleEurMinor: market === "EU" ? merchandiseMinor + shippingMinor : undefined,
+    saleEurMinor: market === "EU" ? merchandiseMinor + shippingMinor + wrapMinor : undefined,
   });
   const taxById = new Map(tax.lines.map((t) => [t.id, t]));
 
@@ -361,6 +386,8 @@ export async function buildQuote(input: QuoteInput): Promise<QuoteResult> {
       medicine: l.medicine ?? null,
       backordered: l.backordered ?? 0,
       backorderExpected: l.backorderExpected ?? null,
+      returnRule: l.returnRule ?? "standard",
+      returnNote: l.returnNote ?? null,
       unitPriceBeforeSubscribeMinor: l.unitPriceBeforeSubscribeMinor ?? null,
       variantOptions: l.variantOptions ?? [],
       lineSubtotalMinor: lineSubtotals[i]!,
@@ -387,8 +414,19 @@ export async function buildQuote(input: QuoteInput): Promise<QuoteResult> {
       }
     : null;
 
+  const wrapTax = taxById.get("__gift_wrap");
+  const giftWrap: Quote["giftWrap"] = input.giftWrap
+    ? {
+        amountMinor: wrapMinor,
+        taxMinor: wrapTax?.taxMinor ?? 0,
+        taxRateBp: wrapTax?.rateBp ?? 0,
+        taxJurisdiction: wrapTax?.jurisdiction ?? market,
+        taxType: wrapTax?.taxType ?? "vat",
+      }
+    : null;
+
   const taxMinor = tax.totalTaxMinor;
-  const totalMinor = merchandiseMinor + shippingMinor + (tax.inclusive ? 0 : taxMinor);
+  const totalMinor = merchandiseMinor + shippingMinor + wrapMinor + (tax.inclusive ? 0 : taxMinor);
 
   const quote: Quote = {
     version: 1,
@@ -404,6 +442,7 @@ export async function buildQuote(input: QuoteInput): Promise<QuoteResult> {
     discountMinor,
     discount,
     shipping,
+    giftWrap,
     taxMinor,
     totalMinor,
   };

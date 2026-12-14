@@ -16,6 +16,8 @@ export function LineDetails({
   backorder,
   subscription,
   renewal,
+  noReturns,
+  allergens,
 }: {
   /** "Size: M · Colour: Blue". Empty when the product has only one variant. */
   variantTitle: string;
@@ -30,8 +32,21 @@ export function LineDetails({
   subscription?: SubscriptionIntervalOption | null;
   /** When later deliveries cost more than this one (a sale price): "then €16.20 every 2 weeks". */
   renewal?: string | null;
+  /** "This item can't be returned: made to your design" (returnRuleText), when it can't. */
+  noReturns?: string | null;
+  /** Food: the allergens it contains and may contain (allergenSummary). */
+  allergens?: { contains: string[]; mayContain: string[] } | null;
 }) {
-  if (!variantTitle && answers.length === 0 && !preorder && !backorder && !subscription) return null;
+  if (
+    !variantTitle &&
+    answers.length === 0 &&
+    !preorder &&
+    !backorder &&
+    !subscription &&
+    !noReturns &&
+    !allergens
+  )
+    return null;
   return (
     <div className="flex flex-col gap-2">
       {subscription ? (
@@ -75,6 +90,23 @@ export function LineDetails({
           ))}
         </dl>
       ) : null}
+      {allergens ? (
+        <p className="text-[15px]">
+          {allergens.contains.length > 0 ? (
+            <>
+              Allergens: <strong className="font-semibold">{allergens.contains.join(", ")}</strong>
+            </>
+          ) : (
+            "No main allergens"
+          )}
+          {allergens.mayContain.length > 0 ? (
+            <>
+              . May contain: <strong className="font-semibold">{allergens.mayContain.join(", ")}</strong>
+            </>
+          ) : null}
+        </p>
+      ) : null}
+      {noReturns ? <p className="text-[15px] text-muted-foreground">{noReturns}</p> : null}
     </div>
   );
 }

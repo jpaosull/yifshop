@@ -19,6 +19,7 @@ import { type PrepareError, prepareCheckout } from "@/lib/checkout/start-payment
 import { collectionPointDetails } from "@/lib/collection/points";
 import { orderConfirmationEmail, orderLink } from "@/lib/email/order-confirmation";
 import { sendOrderEmail } from "@/lib/email/send";
+import type { GiftChoice } from "@/lib/gifts/rules";
 import { type NewsletterConfirmation, sendNewsletterConfirmation } from "@/lib/newsletter";
 import type { AgeAnswer } from "@/lib/restricted/checkout";
 import { shop } from "@/shop.config";
@@ -47,6 +48,7 @@ export async function placeOfflineOrder(
     /** Medicines' health-question fields (src/lib/medicines/questions.ts healthFieldsFromForm). */
     health?: Record<string, string> | null;
     fulfilment?: FulfilmentChoice | null;
+    gift?: GiftChoice | null;
   },
 ): Promise<OfflineOrderResult> {
   const now = deps.now ?? new Date();

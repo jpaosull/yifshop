@@ -110,6 +110,18 @@ The product itself also takes `maxPerOrder`, `maxPerCustomer` and `maxPerCustome
 
 For shops that let customers choose a delivery or collection day (`docs/delivery-dates.md`), the product also takes `noticeDays` (integer 0 to 365 or null: the days' notice it needs, e.g. `3` for "cakes need 3 days' notice"; the longest in a cart wins) and `dailyLimit` (integer or null: the most units of it, all variants and markets together, due on one day, e.g. `20`). Left out, each keeps its current value; `null` clears it.
 
+Returns, gift wrap and details (`docs/returns-gifts-details.md`), each optional; left out, each keeps its current value:
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `returnRule` | `"standard"`, `"perishable"`, `"personalised"`, `"hygiene"` or `"custom"` | Whether it can be returned. Anything but standard is shown before payment ("This item can't be returned: made to your design") and kept out of customer return requests. Suggest `"personalised"` for a product with `fields` made to each customer's design. |
+| `returnNote` | string or null | The reason for `"custom"` (up to 200 characters), read after "This item can't be returned:". |
+| `giftWrap` | boolean | `false` for items that can't be gift wrapped (large or awkward). Default `true`. |
+| `attributes` | `[{ "label", "value", "unit"? }]` | Details shown in a table and to search engines, in order: `[{ "label": "Metal", "value": "Sterling silver" }, { "label": "Weight", "value": "3", "unit": "g" }]`. Labels unique, up to 40. A variant can have its own `attributes` too: each replaces the product's with the same label. |
+| `faqs` | `[{ "question", "answer" }]` | Questions and answers shown on the product page, up to 30. |
+| `food` | object or null | Food or drink only: `{ "ingredients": "...", "contains": ["milk", "eggs"], "mayContain": ["tree_nuts"], "storage": "...", "shelfLife": "...", "nutrition": { "per": "100g", "energyKj": 1800, "energyKcal": 430, "fat": 21, "saturates": 13, "carbohydrate": 55, "sugars": 30, "protein": 6, "salt": 0.4 } }`. Allergen keys: `cereals_gluten`, `crustaceans`, `eggs`, `fish`, `peanuts`, `soya`, `milk`, `tree_nuts`, `celery`, `mustard`, `sesame`, `sulphites`, `lupin`, `molluscs`. `nutrition` is optional (all figures or none). `null`: not food. Ask the owner for the producer's information; never guess allergens. |
+| `downloads` | `[{ "src", "name" }]` | PDFs listed on the product page: a path under `public/` or an `https://` address ending `.pdf`, up to 10. On a live shop, upload them in the admin (Downloads card) instead. |
+
 What a left-out key does on an existing product:
 
 - Product keys left out keep their current value. On a new product they take the defaults.

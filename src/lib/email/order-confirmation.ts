@@ -9,6 +9,7 @@ import { hasPreorder, lineSaleSavingMinor } from "@/lib/checkout/quote";
 import type { CheckoutSnapshot } from "@/lib/checkout/start-payment";
 import { DEFAULT_MARKET, MARKETS, type Market, marketForKey } from "@/lib/markets";
 import { formatMoney, money } from "@/lib/money";
+import { returnRuleText } from "@/lib/returns/rules";
 import { dueLabel } from "@/lib/scheduling/time";
 import { env } from "@/lib/security/env";
 import { shop } from "@/shop.config";
@@ -87,6 +88,7 @@ export function orderConfirmationEmail(opts: {
         ...describeAnswers(l.fields as ProductField[], l.personalisation, m).map(
           (a) => `${a.label}: ${a.value}`,
         ),
+        ...(returnRuleText(l.returnRule, l.returnNote) ? [returnRuleText(l.returnRule, l.returnNote)!] : []),
       ],
       total: fmt(l.lineTotalMinor),
     };
@@ -99,6 +101,8 @@ export function orderConfirmationEmail(opts: {
       point ? "Collection" : "Delivery",
       q.shipping.amountMinor === 0 ? "Free" : fmt(q.shipping.amountMinor),
     ]);
+  if (q.giftWrap)
+    totals.push(["Gift wrap", q.giftWrap.amountMinor === 0 ? "Free" : fmt(q.giftWrap.amountMinor)]);
   if (!q.taxInclusive) totals.push(["Tax", fmt(q.taxMinor)]);
   totals.push(["Total", fmt(q.totalMinor)]);
   if (q.saleSavingsMinor > 0) totals.push(["You saved", fmt(q.saleSavingsMinor + q.discountMinor)]);
@@ -129,6 +133,15 @@ export function orderConfirmationEmail(opts: {
       }, and email you when it is on its way.`
     : null;
 
+  // Gift options (src/lib/gifts): the message is the customer's own text, escaped below like everything else.
+  const gift = opts.snapshot.gift;
+  const giftLines = gift
+    ? [
+        `Sent as a gift${[gift.wrap ? ", gift wrapped" : "", gift.receipt ? ", with a gift receipt (no prices on the packing slip)" : ""].join("")}.`,
+        ...(gift.message ? [`Your message: ${gift.message}`] : []),
+      ]
+    : [];
+
   const subject = `Your ${shop.name} order ${opts.number}`;
   const text = [
     `Thank you${firstName ? `, ${firstName}` : ""}. We have your order ${opts.number}.`,
@@ -139,6 +152,7 @@ export function orderConfirmationEmail(opts: {
     vatNote,
     "",
     ...(arrival.length > 0 ? [...arrival, ""] : []),
+    ...(giftLines.length > 0 ? [...giftLines, ""] : []),
     ...(preorderLine ? [preorderLine, ""] : []),
     ...(offline ? [...payLines, "", "Your order:"] : changeLine ? [changeLine] : ["Your order:"]),
     opts.link,
@@ -160,6 +174,7 @@ ${totals.map(([k, v]) => `<tr><td style="padding:4px 0">${escapeHtml(k)}</td><td
 </table>
 ${vatNote ? `<p style="color:#666;font-size:14px">${escapeHtml(vatNote)}</p>` : ""}
 ${arrival.map((l) => `<p>${escapeHtml(l)}</p>`).join("\n")}
+${giftLines.map((l) => `<p style="white-space:pre-line">${escapeHtml(l)}</p>`).join("\n")}
 ${preorderLine ? `<p><strong>${escapeHtml(preorderLine)}</strong></p>` : ""}
 ${offline ? payLines.map((l) => `<p>${escapeHtml(l)}</p>`).join("\n") : changeLine ? `<p>${escapeHtml(changeLine)}</p>` : ""}
 ${button(opts.link, changeLine ? "View or change your order" : "View your order")}

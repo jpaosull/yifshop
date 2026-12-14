@@ -9,6 +9,7 @@ import { can } from "@/lib/auth/admin/roles";
 import { requireAdmin } from "@/lib/auth/admin/session";
 import { getProductAdmin, MAX_PRODUCT_PHOTOS } from "@/lib/catalog/admin";
 import { AVAILABILITIES, AVAILABILITY_LABELS, MAX_EXPECTED_LENGTH } from "@/lib/catalog/availability";
+import { getCategoryTemplate } from "@/lib/catalog/knowledge-admin";
 import {
   combinationKey,
   getProductOptionsAdmin,
@@ -30,6 +31,13 @@ import { notifyWaitlistAction, updateProductAction } from "../actions";
 import { OptionSelect } from "../option-select";
 import { DatesSection } from "./dates-section";
 import type { Combination } from "./generate-dialog";
+import {
+  AttributesSection,
+  DownloadsSection,
+  FaqsSection,
+  FoodSection,
+  ReturnsSection,
+} from "./knowledge-section";
 import { MedicineSection } from "./medicine-section";
 import { OptionsEditor } from "./options-editor";
 import { PhotosEditor } from "./photos-editor";
@@ -264,9 +272,19 @@ export default async function ProductPage({ params }: PageProps<"/admin/catalogu
         dailyLimit={product.dailyLimit}
         canWrite={canWrite}
       />
+      <ReturnsSection
+        productId={product.id}
+        returnRule={product.returnRule}
+        returnNote={product.returnNote}
+        giftWrap={product.giftWrap}
+        hasFields={product.fields.length > 0}
+        canWrite={canWrite}
+      />
       {restrictionCard}
     </div>
   );
+  const suggestedAttributes = await getCategoryTemplate(getDb(), product.category);
+  const canUpload = env.mediaDriver() !== "none";
   const onSaleNow = variants.some((v) => v.prices.some((p) => saleIsOn(p, new Date())));
 
   return (
@@ -477,6 +495,21 @@ export default async function ProductPage({ params }: PageProps<"/admin/catalogu
         {optionsCard}
         {variantsCard}
         {medicineCard}
+        <AttributesSection
+          productId={product.id}
+          attributes={product.attributes}
+          suggested={suggestedAttributes}
+          category={product.category}
+          canWrite={canWrite}
+        />
+        <FoodSection productId={product.id} food={product.food} canWrite={canWrite} />
+        <FaqsSection productId={product.id} faqs={product.faqs} canWrite={canWrite} />
+        <DownloadsSection
+          productId={product.id}
+          downloads={product.downloads}
+          canUpload={canUpload}
+          canWrite={canWrite}
+        />
       </PageColumns>
     </Page>
   );

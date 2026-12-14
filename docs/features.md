@@ -64,6 +64,14 @@ Subscriptions: a subscription line counts every delivery that can fall in a per-
 
 Customers can collect from one of your stock locations, choose the day (and time) their order is delivered or collected, and you can limit how many orders, or how many of a product, are due on one day. A printable **Orders due** list adds up what to make each day. All off until switched on: see `docs/delivery-dates.md`.
 
+## Returns rules, gift options and product details
+
+A product can be marked as not returnable (perishable, made to the customer's design, sealed for hygiene, or
+your own reason), shown before payment and kept on the order. Checkout can offer "This is a gift" with a
+message, a gift receipt and gift wrap at a price per market. Product pages can show details (attributes,
+per variant too), questions and answers, food information with the 14 allergens, and PDF downloads. All off
+or empty until set up: see `docs/returns-gifts-details.md`.
+
 ## Subscriptions
 
 Any product can offer **Subscribe & save**: switch it on in the admin on the product's page, set the percentage off and the intervals customers choose from (every 2 weeks, every month, ...). Stripe Billing runs the schedule and charges the card; every paid renewal becomes an ordinary order in the admin.

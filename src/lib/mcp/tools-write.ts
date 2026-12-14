@@ -76,7 +76,7 @@ const upsertProduct = defineTool({
   name: "upsert_product",
   title: "Add or update a product",
   description:
-    "Add a product or update one (matched on slug), exactly as `pnpm product add` does: the same file format (the add-product skill: slug, title, summary, description, category, photos, fields, availability, options, and variants with sku, prices per market in minor units, sale, stock, cost), the same checks, the stock ledger for stock figures and price history for prices. Variants are matched on SKU; SKUs the file leaves out are kept. Preview first (confirm false) to see what would be created or changed.",
+    "Add a product or update one (matched on slug), exactly as `pnpm product add` does: the same file format (the add-product skill: slug, title, summary, description, category, photos, fields, availability, options, returnRule and returnNote, giftWrap, attributes, faqs, food, downloads, and variants with sku, prices per market in minor units, sale, stock, cost, attributes), the same checks, the stock ledger for stock figures and price history for prices. Variants are matched on SKU; SKUs the file leaves out are kept. Preview first (confirm false) to see what would be created or changed.",
   scope: "catalogue:write",
   permission: "catalogue:write",
   input: z.object({

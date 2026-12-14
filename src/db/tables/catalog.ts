@@ -94,6 +94,74 @@ export type ProductField = {
   help?: string;
 };
 
+/**
+ * Whether a product can be sent back for a change of mind (src/lib/returns/rules.ts). `standard` follows the
+ * shop's returns policy; the others are the usual exemptions from the 14-day right to cancel in EU and UK
+ * consumer law, each with the reason the customer is shown: perishable goods, goods made to the customer's
+ * design, sealed goods unsealed after delivery (hygiene), or the shop's own note (`custom`).
+ */
+export const returnRule = pgEnum("return_rule", [
+  "standard",
+  "perishable",
+  "personalised",
+  "hygiene",
+  "custom",
+]);
+export type ReturnRule = (typeof returnRule.enumValues)[number];
+
+/** A product fact: "Metal" "Sterling silver", "Weight" "12" "g". Ordered as staff list them. */
+export type ProductAttribute = { label: string; value: string; unit?: string };
+
+/** A question and its answer, written by the shop, shown on the product page. */
+export type ProductFaq = { question: string; answer: string };
+
+/** The 14 allergens EU regulation 1169/2011 (and UK law) requires food sellers to declare. */
+export type AllergenKey =
+  | "celery"
+  | "cereals_gluten"
+  | "crustaceans"
+  | "eggs"
+  | "fish"
+  | "lupin"
+  | "milk"
+  | "molluscs"
+  | "mustard"
+  | "tree_nuts"
+  | "peanuts"
+  | "sesame"
+  | "soya"
+  | "sulphites";
+
+/** Nutrition per 100 g (or 100 ml): energy in kJ and kcal, the rest in grams (decimals allowed). */
+export type NutritionPer100 = {
+  energyKj: number;
+  energyKcal: number;
+  fat: number;
+  saturates: number;
+  carbohydrate: number;
+  sugars: number;
+  protein: number;
+  salt: number;
+  /** "100 g" (default) or "100 ml". */
+  per?: "100g" | "100ml";
+};
+
+/** Food information (src/lib/catalog/knowledge.ts). Only set when the owner marks a product as food. */
+export type FoodInfo = {
+  ingredients: string;
+  /** Allergens it contains, and ones it may contain (cross-contamination, "made in a kitchen that..."). */
+  contains: AllergenKey[];
+  mayContain: AllergenKey[];
+  /** How to keep it: "Keep refrigerated below 5°C". */
+  storage: string;
+  /** "Best within 3 days of delivery". */
+  shelfLife: string;
+  nutrition?: NutritionPer100 | null;
+};
+
+/** A file to download from the product page (a PDF): a certificate, care guide or manual. */
+export type ProductDownload = { src: string; name: string; bytes?: number };
+
 /** One option value of a variant as it was sold: { name: "Size", value: "M" }. */
 export type VariantOptionSnapshot = { name: string; value: string };
 
@@ -147,6 +215,23 @@ export const products = pgTable(
      * celebration cakes a day"). Full days disappear from the date picker. Null: no limit.
      */
     dailyLimit: integer("daily_limit"),
+    /**
+     * Returns (src/lib/returns/rules.ts): `standard`, or why it can't be returned for a change of mind. The
+     * customer sees the reason before paying; order lines keep it; customers can't ask to return it (staff can).
+     * `return_note`: the shop's own wording for `custom`.
+     */
+    returnRule: returnRule("return_rule").notNull().default("standard"),
+    returnNote: text("return_note"),
+    /** Gift wrap may be chosen at checkout for an order with this product (src/lib/gifts). False: too big to wrap. */
+    giftWrap: boolean("gift_wrap").notNull().default(true),
+    /**
+     * Product knowledge (src/lib/catalog/knowledge.ts): facts as label and value, questions and answers, food
+     * information (null: not food) and files to download. Shown on the product page and in structured data.
+     */
+    attributes: jsonb("attributes").$type<ProductAttribute[]>().notNull().default([]),
+    faqs: jsonb("faqs").$type<ProductFaq[]>().notNull().default([]),
+    food: jsonb("food").$type<FoodInfo>(),
+    downloads: jsonb("downloads").$type<ProductDownload[]>().notNull().default([]),
     /** Order on the home page, lowest first. */
     sortOrder: integer("sort_order").notNull().default(0),
     /**
@@ -166,6 +251,10 @@ export const products = pgTable(
     check("products_max_per_order_positive", sql`${t.maxPerOrder} IS NULL OR ${t.maxPerOrder} > 0`),
     check("products_notice_days_range", sql`${t.noticeDays} IS NULL OR ${t.noticeDays} BETWEEN 0 AND 365`),
     check("products_daily_limit_positive", sql`${t.dailyLimit} IS NULL OR ${t.dailyLimit} > 0`),
+    check(
+      "products_return_note",
+      sql`${t.returnRule} <> 'custom' OR (${t.returnNote} IS NOT NULL AND char_length(${t.returnNote}) BETWEEN 1 AND 200)`,
+    ),
     check(
       "products_max_per_customer_period",
       sql`(${t.maxPerCustomer} IS NULL AND ${t.maxPerCustomerDays} IS NULL) OR (${t.maxPerCustomer} > 0 AND ${t.maxPerCustomerDays} BETWEEN 1 AND 3650)`,
@@ -260,6 +349,11 @@ export const productVariants = pgTable(
     backorderExpected: text("backorder_expected"),
     /** "Only 3 left" from this many available or fewer. Null: the shop's default (shop.config.ts); 0: never. */
     lowStockAt: integer("low_stock_at"),
+    /**
+     * Facts that differ for this variant (ring size, weight), by label: each replaces the product's attribute
+     * with the same label, or adds one. Empty: the product's attributes as they are.
+     */
+    attributes: jsonb("attributes").$type<ProductAttribute[]>().notNull().default([]),
     position: integer("position").notNull().default(0),
     active: boolean("active").notNull().default(true),
     createdAt: timestamp("created_at", tz).notNull().defaultNow(),
@@ -301,6 +395,17 @@ export const productVariants = pgTable(
     ),
   ],
 );
+
+/**
+ * Suggested attributes per product category ("jewellery": Metal, Stone, Carat, Weight g). The admin shows
+ * them as ready-to-fill rows on a product of that category; nothing is required.
+ */
+export const categoryTemplates = pgTable("category_templates", {
+  /** products.category, as typed (lower-case match). */
+  category: text("category").primaryKey(),
+  attributes: jsonb("attributes").$type<{ label: string; unit?: string }[]>().notNull().default([]),
+  updatedAt: timestamp("updated_at", tz).notNull().defaultNow(),
+});
 
 // ---------- Options ----------
 

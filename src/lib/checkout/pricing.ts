@@ -8,6 +8,8 @@ import { type CartRow, listLines } from "@/lib/cart/cart";
 import { personalisationStillValid } from "@/lib/cart/personalisation";
 import { getEffectivePrices, lineTitle } from "@/lib/catalog";
 import { type CollectionPoint, freeAt, getCollectionPoint } from "@/lib/collection/points";
+import { giftBlockedReason } from "@/lib/gifts/rules";
+import { getGiftSettings } from "@/lib/gifts/settings";
 import { type MarketKey, marketForKey } from "@/lib/markets";
 import { evaluateMedicines, loadMedicines } from "@/lib/medicines/data";
 import { medicineSaleCheck } from "@/lib/medicines/rules";
@@ -85,6 +87,8 @@ export type PriceCartOptions = {
    * delivery charge, and tax follows the point's country (where the goods are collected).
    */
   collectionPointId?: string | null;
+  /** Gift wrap asked for (src/lib/gifts): priced at the market's rate when offered for everything in the cart. */
+  giftWrap?: boolean;
   now?: Date;
 };
 
@@ -104,6 +108,7 @@ export type PriceCartResult =
     }
   | { ok: false; reason: "empty" }
   | { ok: false; reason: "collection_point" }
+  | { ok: false; reason: "gift_wrap"; message: string }
   | { ok: false; reason: "lines"; problems: LineProblem[] }
   | { ok: false; reason: "no_shipping" | "unknown_shipping_method" };
 
@@ -315,6 +320,8 @@ export async function priceCart(
       expected: r.availability === "preorder" ? r.expected : null,
       backordered,
       backorderExpected: backordered > 0 ? r.backorderExpected : null,
+      returnRule: r.returnRule,
+      returnNote: r.returnRule === "custom" ? r.returnNote : null,
       medicine: medicineOf(medicines.get(r.productId)),
     });
   }
@@ -370,6 +377,27 @@ export async function priceCart(
     if (!shipping && opts.shippingMethod) return { ok: false, reason: "unknown_shipping_method" };
   }
 
+  // Gift wrap: only where the market offers it, for a cart whose every product can be wrapped, and never with
+  // age-restricted items or medicines (src/lib/gifts/rules.ts).
+  let giftWrap: { amountMinor: number } | null = null;
+  if (opts.giftWrap) {
+    const blocked = giftBlockedReason(rows);
+    if (blocked) return { ok: false, reason: "gift_wrap", message: blocked };
+    const settings = await getGiftSettings(db, market);
+    if (!settings.enabled || settings.wrapMinor === null) {
+      return { ok: false, reason: "gift_wrap", message: "Gift wrap isn't offered here" };
+    }
+    const unwrappable = rows.find((r) => !r.giftWrap);
+    if (unwrappable) {
+      return {
+        ok: false,
+        reason: "gift_wrap",
+        message: `${unwrappable.title} can't be gift wrapped. Untick gift wrap or order it separately`,
+      };
+    }
+    giftWrap = { amountMinor: settings.wrapMinor };
+  }
+
   let discountError: DiscountRejection | "unknown" | null = null;
   let discount: Parameters<typeof buildQuote>[0]["discount"] = null;
   const code = opts.discountCode !== undefined ? opts.discountCode : cart.discountCode;
@@ -395,6 +423,7 @@ export async function priceCart(
     taxRegion: point ? null : (opts.taxRegion ?? cart.shippingAddress?.region ?? null),
     destinationCountry,
     euSales: market === "EU" ? await euCrossBorderSales(db, now) : undefined,
+    giftWrap,
     now,
   });
   return {

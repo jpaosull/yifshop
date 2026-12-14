@@ -34,6 +34,7 @@ import {
   setVariantAlcoholSpec,
 } from "@/lib/restricted/admin";
 import { MIN_AGE_CEILING, MIN_AGE_FLOOR, RESTRICTED_CATEGORIES } from "@/lib/restricted/categories";
+import { RETURN_RULES } from "@/lib/returns/rules";
 import {
   MAX_NOTICE_DAYS,
   setProductSchedulingAction,
@@ -68,6 +69,21 @@ import {
   updateProductSpec,
 } from "./admin";
 import { AVAILABILITIES, MAX_EXPECTED_LENGTH } from "./availability";
+import { foodSchema, NUTRITION_ROWS } from "./knowledge";
+import {
+  setProductAttributes,
+  setProductAttributesSpec,
+  setProductDownloads,
+  setProductDownloadsSpec,
+  setProductFaqs,
+  setProductFaqsSpec,
+  setProductFood,
+  setProductFoodSpec,
+  setProductReturns,
+  setProductReturnsSpec,
+  setVariantAttributes,
+  setVariantAttributesSpec,
+} from "./knowledge-admin";
 import {
   checkOptionRules,
   loadOptions,
@@ -213,6 +229,8 @@ const variantSchema = z.strictObject({
   lowStockAt: z.number().int().min(0).max(MAX_STOCK).nullable().optional(),
   /** Units kept back from sale at the default location (needs a stock figure). */
   heldBack: z.number().int().min(0).max(MAX_STOCK).optional(),
+  /** This variant's own details (ring size, weight): each replaces the product's with the same label. */
+  attributes: z.array(z.unknown()).optional(),
 });
 
 /**
@@ -279,6 +297,18 @@ export const productFileSchema = z
      */
     noticeDays: z.number().int().min(0).max(MAX_NOTICE_DAYS).nullable().optional(),
     dailyLimit: z.number().int().min(1).max(MAX_STOCK).nullable().optional(),
+    /**
+     * Returns and gift wrap (docs/returns-gifts-details.md): "standard", "perishable", "personalised",
+     * "hygiene" or "custom" (with returnNote), and whether it can be gift wrapped. Left out: kept.
+     */
+    returnRule: z.enum(RETURN_RULES).optional(),
+    returnNote: z.string().nullable().optional(),
+    giftWrap: z.boolean().optional(),
+    /** Details, questions and answers, food information (null: not food) and PDF downloads. Left out: kept. */
+    attributes: z.array(z.unknown()).optional(),
+    faqs: z.array(z.unknown()).optional(),
+    food: z.record(z.string(), z.unknown()).nullable().optional(),
+    downloads: z.array(z.unknown()).optional(),
   })
   .refine((p) => new Set(p.variants.map((v) => v.sku.toUpperCase())).size === p.variants.length, {
     error: "Each variant needs its own SKU",
@@ -660,6 +690,51 @@ async function placeholderValues(
   return out;
 }
 
+/**
+ * Food information from a product file: checked against the same schema as the admin (foodSchema), then
+ * saved through the admin's spec so the audit row is the same. null: not food.
+ */
+async function applyFood(
+  tx: StoreTx,
+  actor: AuditActor,
+  productId: string,
+  food: Record<string, unknown> | null,
+): Promise<void> {
+  if (food === null) {
+    await apply(tx, actor, "food", setProductFoodSpec, { productId, isFood: "false" }, setProductFood);
+    return;
+  }
+  const parsed = foodSchema.safeParse(food);
+  if (!parsed.success) {
+    const i = parsed.error.issues[0];
+    throw new ProductFileError(`food.${i?.path.join(".") ?? ""}: ${i?.message ?? "check it"}`);
+  }
+  const f = parsed.data;
+  const n = f.nutrition ?? null;
+  await apply(
+    tx,
+    actor,
+    "food",
+    setProductFoodSpec,
+    {
+      productId,
+      isFood: "true",
+      ingredients: f.ingredients,
+      contains: f.contains,
+      mayContain: f.mayContain,
+      storage: f.storage,
+      shelfLife: f.shelfLife,
+      ...(n
+        ? {
+            nutritionPer: n.per,
+            ...Object.fromEntries(NUTRITION_ROWS.map((r) => [`n_${r.key}`, String(n[r.key])])),
+          }
+        : {}),
+    },
+    setProductFood,
+  );
+}
+
 /** Validate with an admin spec, run its function, and write its audit row, inside the caller's transaction. */
 async function apply<S extends z.ZodType, R>(
   tx: StoreTx,
@@ -892,6 +967,16 @@ export async function importProduct(
           priceForm(v, variantId),
           setVariantPrices,
         );
+        if (v.attributes !== undefined) {
+          await apply(
+            tx,
+            actor,
+            `attributes of ${sku}`,
+            setVariantAttributesSpec,
+            { variantId, attributes: JSON.stringify(v.attributes) },
+            setVariantAttributes,
+          );
+        }
         variants.push({ sku, created: !before });
         savedIds.push(variantId);
       }
@@ -1054,6 +1139,56 @@ export async function importProduct(
             dailyLimit: str(keep(data.dailyLimit, row.dailyLimit)),
           },
           setProductSchedulingAction,
+        );
+      }
+
+      if (data.returnRule !== undefined || data.returnNote !== undefined || data.giftWrap !== undefined) {
+        const rule = data.returnRule ?? row.returnRule;
+        await apply(
+          tx,
+          actor,
+          "returnRule",
+          setProductReturnsSpec,
+          {
+            productId,
+            returnRule: rule,
+            returnNote: (data.returnNote === undefined ? row.returnNote : data.returnNote) ?? "",
+            giftWrap: (data.giftWrap ?? row.giftWrap) ? "true" : "false",
+          },
+          setProductReturns,
+        );
+      }
+      if (data.attributes !== undefined) {
+        await apply(
+          tx,
+          actor,
+          "attributes",
+          setProductAttributesSpec,
+          { productId, attributes: JSON.stringify(data.attributes) },
+          setProductAttributes,
+        );
+      }
+      if (data.faqs !== undefined) {
+        await apply(
+          tx,
+          actor,
+          "faqs",
+          setProductFaqsSpec,
+          { productId, faqs: JSON.stringify(data.faqs) },
+          setProductFaqs,
+        );
+      }
+      if (data.food !== undefined) {
+        await applyFood(tx, actor, productId, data.food);
+      }
+      if (data.downloads !== undefined) {
+        await apply(
+          tx,
+          actor,
+          "downloads",
+          setProductDownloadsSpec,
+          { productId, downloads: JSON.stringify(data.downloads) },
+          setProductDownloads,
         );
       }
 

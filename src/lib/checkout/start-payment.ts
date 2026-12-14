@@ -10,6 +10,8 @@ import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { carts, type PostalAddress, payments, type StoreDb } from "@/db";
 import { type CartRow, saveCheckoutDetails } from "@/lib/cart/cart";
+import { type GiftChoice, giftBlockedReason, giftMessageSchema } from "@/lib/gifts/rules";
+import { getGiftSettings } from "@/lib/gifts/settings";
 import { getInteractionProvider } from "@/lib/medicines/interactions/registry";
 import { runInteractionCheck } from "@/lib/medicines/interactions/run";
 import type { InteractionProvider } from "@/lib/medicines/interactions/types";
@@ -105,6 +107,11 @@ export const snapshotSchema = z.object({
       slotEnd: z.string().nullable(),
     })
     .optional(),
+  /**
+   * Gift options (src/lib/gifts): the message (customer text, already checked), gift wrap (priced in
+   * quote.giftWrap) and a gift receipt (no prices on the packing slip). Absent: not a gift.
+   */
+  gift: z.object({ message: z.string(), wrap: z.boolean(), receipt: z.boolean() }).optional(),
 });
 export type CheckoutSnapshot = z.infer<typeof snapshotSchema>;
 
@@ -132,6 +139,7 @@ export type StartPaymentResult =
         | "collection";
       message: string;
     }
+  | { ok: false; error: "gift"; message: string; fieldErrors: Record<string, string[]> }
   | { ok: false; error: "due_date"; message: string; fieldErrors: Record<string, string[]> }
   | { ok: false; error: "age"; message: string; fieldErrors: Record<string, string[]> }
   | { ok: false; error: "health"; message: string; fieldErrors: Record<string, string[]> }
@@ -166,10 +174,13 @@ export async function prepareCheckout(
     health?: Record<string, string> | null;
     /** Delivery or collection (and where), and the date and slot chosen. Left out: delivery, no date. */
     fulfilment?: FulfilmentChoice | null;
+    /** Gift options (giftChoiceFromForm). Left out: not a gift. */
+    gift?: GiftChoice | null;
   },
 ): Promise<{ ok: true; snapshot: CheckoutSnapshot; quote: Quote } | PrepareError> {
   const { db } = deps;
   const { cart, details } = args;
+  const gift = args.gift?.gift ? args.gift : null;
   const choice = args.fulfilment ?? null;
   const collecting = choice?.method === "collection";
   if (collecting && !choice.collectionPoint) {
@@ -206,11 +217,19 @@ export async function prepareCheckout(
       destinationCountry: collecting ? null : shippingAddress.country,
       customerId: args.customer?.id ?? null,
       collectionPointId: collecting ? choice.collectionPoint : null,
+      giftWrap: gift?.wrap ?? false,
       now: deps.now,
     },
   );
   if (!priced.ok) {
     switch (priced.reason) {
+      case "gift_wrap":
+        return {
+          ok: false,
+          error: "gift",
+          message: priced.message,
+          fieldErrors: { giftWrap: [priced.message] },
+        };
       case "collection_point":
         return {
           ok: false,
@@ -265,6 +284,23 @@ export async function prepareCheckout(
   });
   if (!due.ok) {
     return { ok: false, error: "due_date", message: due.message, fieldErrors: { dueDate: [due.message] } };
+  }
+  // Gift options: only where the market offers them, never with age-restricted items or medicines, and the
+  // message checked again here whatever the form did (length, characters, the abuse filter).
+  if (gift) {
+    const blocked = giftBlockedReason(quote.lines);
+    const settings = await getGiftSettings(db, quote.market);
+    const message = giftMessageSchema.safeParse(gift.message);
+    const problem = blocked
+      ? blocked
+      : !settings.enabled
+        ? "Gift options aren't offered here"
+        : !message.success
+          ? (message.error.issues[0]?.message ?? "Check the gift message")
+          : null;
+    if (problem) {
+      return { ok: false, error: "gift", message: problem, fieldErrors: { giftMessage: [problem] } };
+    }
   }
   if (quote.totalMinor < MIN_CHARGE_MINOR) {
     return { ok: false, error: "too_small", message: "The order total is too small to charge" };
@@ -365,6 +401,15 @@ export async function prepareCheckout(
     newsletter: details.newsletter,
     ...(age ? { age } : {}),
     ...(medicine ? { medicine } : {}),
+    ...(gift
+      ? {
+          gift: {
+            message: giftMessageSchema.parse(gift.message),
+            wrap: quote.giftWrap !== null,
+            receipt: gift.receipt,
+          },
+        }
+      : {}),
     ...(point || due.due
       ? {
           fulfilment: {
@@ -394,6 +439,7 @@ export async function startPayment(
     age?: AgeAnswer | null;
     health?: Record<string, string> | null;
     fulfilment?: FulfilmentChoice | null;
+    gift?: GiftChoice | null;
   },
 ): Promise<StartPaymentResult> {
   const { db, gateway } = deps;

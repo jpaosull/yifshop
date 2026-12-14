@@ -8,6 +8,7 @@ import {
   orders,
   type Personalisation,
   type ProductField,
+  type ReturnRule,
   type StoreExecutor,
 } from "@/db";
 import { writeAudit } from "@/lib/audit";
@@ -45,6 +46,12 @@ export type OrderDetail = OrderSummary & {
   dueSlotEnd: string | null;
   /** Where a collection order is collected: the point's name, address, hours and instructions. */
   collection: { name: string; addressLines: string[]; hours: string; instructions: string } | null;
+  /** Sent as a gift (src/lib/gifts): the buyer's message, gift wrap and a gift receipt. */
+  gift: boolean;
+  giftMessage: string | null;
+  giftWrap: boolean;
+  giftWrapMinor: number;
+  giftReceipt: boolean;
   lines: {
     id: string;
     title: string;
@@ -67,6 +74,9 @@ export type OrderDetail = OrderSummary & {
     backorderExpected: string | null;
     /** Set when the line is (a delivery of) a subscription: how often it comes. */
     subscription: SubscriptionIntervalOption | null;
+    /** Whether it can be returned (src/lib/returns/rules.ts), as the customer was told. */
+    returnRule: ReturnRule;
+    returnNote: string | null;
   }[];
   history: { status: string; at: Date }[];
 };
@@ -125,6 +135,11 @@ const detailCols = {
   dueSlotStart: orders.dueSlotStart,
   dueSlotEnd: orders.dueSlotEnd,
   collectionLocationId: orders.collectionLocationId,
+  gift: orders.gift,
+  giftMessage: orders.giftMessage,
+  giftWrap: orders.giftWrap,
+  giftWrapMinor: orders.giftWrapMinor,
+  giftReceipt: orders.giftReceipt,
 };
 
 /** Loads lines and history for an order row that the caller has ALREADY authorised. Keep private. */
@@ -153,6 +168,8 @@ async function withLines(
       backorderExpected: orderLines.backorderExpected,
       subscriptionIntervalUnit: orderLines.subscriptionIntervalUnit,
       subscriptionIntervalCount: orderLines.subscriptionIntervalCount,
+      returnRule: orderLines.returnRule,
+      returnNote: orderLines.returnNote,
     })
     .from(orderLines)
     .where(eq(orderLines.orderId, row.id))

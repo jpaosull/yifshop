@@ -10,12 +10,14 @@ import { defaultVariant, photoIndexFor, selectionOf, variantById } from "@/lib/c
 import { HOLD_MINUTES } from "@/lib/checkout/config";
 import type { Market } from "@/lib/markets";
 import type { MedicineDetails } from "@/lib/medicines/data";
+import { returnRuleText } from "@/lib/returns/rules";
 import { env } from "@/lib/security/env";
 import type { SubscribeOffer } from "@/lib/subscriptions/plan";
 import { shop } from "@/shop.config";
 import { Gallery } from "./Gallery";
 import { MedicineNotice, medicineNotSoldHere } from "./MedicineNotice";
 import { Price } from "./Price";
+import { FoodAllergens, ProductDetails } from "./ProductDetails";
 import { ProductImage } from "./ProductImage";
 import { notSoldHere, RestrictedNotice } from "./RestrictedNotice";
 import { type PickableProduct, VariantProvider } from "./VariantContext";
@@ -63,6 +65,7 @@ export function ProductView({
   // Alcohol, tobacco or nicotine where the shop doesn't sell it: shown, never addable.
   // Medicines the same, where the shop doesn't sell their category.
   const blocked = notSoldHere(market, product) || medicineNotSoldHere(market, product);
+  const noReturns = returnRuleText(product.returnRule, product.returnNote);
   const initial = variantById(product, variantId) ?? defaultVariant(product);
   const firstPhoto = (initial && photoIndexFor(product, selectionOf(product, initial))) ?? 0;
   const slides = (product.photos.length > 0 ? product.photos : [undefined]).map((photo, i) => ({
@@ -129,6 +132,7 @@ export function ProductView({
                   </AlertDescription>
                 </Alert>
               ) : null}
+              {product.food ? <FoodAllergens food={product.food} /> : null}
               <AddToCartForm
                 market={market.code}
                 turnstileSiteKey={env.turnstileSiteKey()}
@@ -142,6 +146,7 @@ export function ProductView({
               />
               <Separator />
               <ul className="-mt-1 flex flex-col gap-1.5 text-sm text-muted-foreground">
+                {noReturns ? <li className="font-medium text-foreground">{noReturns}.</li> : null}
                 <li>{market.taxNote}.</li>
                 <li>Delivery is worked out at checkout.</li>
                 {HOLD_MINUTES > 0 ? (
@@ -162,6 +167,7 @@ export function ProductView({
               </div>
             </>
           ) : null}
+          <ProductDetails product={product} />
         </div>
         <ProductJsonLd product={product} market={market} open={open} />
       </article>

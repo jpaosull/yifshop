@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { OrderReturns } from "@/app/account/_returns/order-returns";
 import { LineDetails } from "@/components/cart/LineDetails";
 import { LineSaving } from "@/components/catalog/Price";
+import { GiftNote } from "@/components/checkout/GiftNote";
 import { OrderStatus } from "@/components/checkout/OrderStatus";
 import { PreorderNote } from "@/components/checkout/PreorderNote";
 import { CancelForm, EditAddressForm, EditLineForm } from "@/components/checkout/SelfServiceForms";
@@ -22,6 +23,7 @@ import { formatMoney, money } from "@/lib/money";
 import { formatTimestamp } from "@/lib/orders/format";
 import { getSelfServiceOrder } from "@/lib/orders/self-service";
 import { customerReturnsView } from "@/lib/returns/customer";
+import { returnRuleText } from "@/lib/returns/rules";
 import { dueLabel } from "@/lib/scheduling/time";
 import { RATE_LIMITS, rateLimit } from "@/lib/security/rate-limit";
 import { clientIp } from "@/lib/security/request";
@@ -228,6 +230,7 @@ export default async function GuestOrderPage({
                         : null
                     }
                     subscription={l.subscription}
+                    noReturns={returnRuleText(l.returnRule, l.returnNote)}
                   />
                 </li>
               ))}
@@ -241,10 +244,13 @@ export default async function GuestOrderPage({
                 saleSavingsMinor={orderSaleSavings(order.lines)}
                 discountMinor={order.discountMinor}
                 shippingMinor={order.shippingMinor}
+                giftWrapMinor={order.giftWrapMinor}
+                giftWrap={order.giftWrap}
                 taxMinor={order.taxMinor}
                 taxInclusive={order.taxInclusive}
                 totalMinor={order.totalMinor}
               />
+              <GiftNote order={order} />
             </div>
           </CardContent>
         </Card>

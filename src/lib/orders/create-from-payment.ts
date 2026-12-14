@@ -253,6 +253,12 @@ export async function insertOrderFromSnapshot(
       dueSlotId: f?.dueDate ? f.slotId : null,
       dueSlotStart: f?.dueDate ? f.slotStart : null,
       dueSlotEnd: f?.dueDate ? f.slotEnd : null,
+      // Gift options (src/lib/gifts): checked and priced before payment.
+      gift: snap.gift !== undefined,
+      giftMessage: snap.gift?.message || null,
+      giftWrap: q.giftWrap !== null,
+      giftWrapMinor: q.giftWrap?.amountMinor ?? 0,
+      giftReceipt: snap.gift?.receipt ?? false,
       // Tax follows where the goods are handed over: the delivery country (for the EU market, the member
       // state delivered to), or the collection point's country.
       taxCountry: q.destinationCountry,
@@ -312,6 +318,8 @@ export async function insertOrderFromSnapshot(
         backorderExpected: l.backorderExpected,
         restricted: l.restricted,
         minAge: l.minimumAge,
+        returnRule: l.returnRule,
+        returnNote: l.returnNote,
         ...medicineLineValues(l, snap),
         subscriptionIntervalUnit: l.subscription?.unit ?? null,
         subscriptionIntervalCount: l.subscription?.count ?? null,
@@ -362,6 +370,20 @@ export async function insertOrderFromSnapshot(
       rateBp: q.shipping.taxRateBp,
       taxableMinor: q.taxInclusive ? q.shipping.amountMinor - q.shipping.taxMinor : q.shipping.amountMinor,
       amountMinor: q.shipping.taxMinor,
+      currency: q.currency,
+      inclusive: q.taxInclusive,
+    });
+  }
+
+  if (q.giftWrap) {
+    await tx.insert(taxLines).values({
+      orderId,
+      orderLineId: null,
+      jurisdiction: q.giftWrap.taxJurisdiction,
+      taxType: q.giftWrap.taxType,
+      rateBp: q.giftWrap.taxRateBp,
+      taxableMinor: q.taxInclusive ? q.giftWrap.amountMinor - q.giftWrap.taxMinor : q.giftWrap.amountMinor,
+      amountMinor: q.giftWrap.taxMinor,
       currency: q.currency,
       inclusive: q.taxInclusive,
     });

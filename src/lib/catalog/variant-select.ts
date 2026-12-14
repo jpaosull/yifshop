@@ -3,7 +3,16 @@
 // Pure: safe to import from client components (the picker runs these in the browser). The server never
 // trusts what they decide: the cart takes a variant id and checks everything again (src/lib/cart/cart.ts).
 
-import type { ProductAvailability, ProductField, ProductPhoto } from "@/db/tables/catalog";
+import type {
+  FoodInfo,
+  ProductAttribute,
+  ProductAvailability,
+  ProductDownload,
+  ProductFaq,
+  ProductField,
+  ProductPhoto,
+  ReturnRule,
+} from "@/db/tables/catalog";
 import type { MedicineCategory } from "@/lib/medicines/categories";
 import type { RestrictedCategory } from "@/lib/restricted/categories";
 import type { EffectivePrice } from "./pricing";
@@ -69,6 +78,8 @@ export type ShopVariant = {
   maxPerOrder?: number | null;
   /** GTIN, for structured data. */
   barcode: string | null;
+  /** Facts that differ for this variant (ring size, weight); see mergeAttributes. Empty: the product's. */
+  attributes?: ProductAttribute[];
   /** The photo (index into product.photos) to show for it: its own, else its values'. Null: none. */
   photoIndex: number | null;
 };
@@ -98,6 +109,14 @@ export type ShopProduct = {
   availability: ProductAvailability;
   /** When a pre-order or coming-soon product is expected, in the shop's words. Null: no date promised. */
   expected: string | null;
+  /** Whether it can be returned (src/lib/returns/rules.ts) and the shop's wording for `custom`. */
+  returnRule: ReturnRule;
+  returnNote: string | null;
+  /** Product knowledge (src/lib/catalog/knowledge.ts): facts, questions, food information, downloads. */
+  attributes: ProductAttribute[];
+  faqs: ProductFaq[];
+  food: FoodInfo | null;
+  downloads: ProductDownload[];
   /**
    * What the customer chooses between, in order. Empty when there is nothing to choose (one variant). A
    * product with several variants but no options (made before options, or written straight to the

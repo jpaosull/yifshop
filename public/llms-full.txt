@@ -613,10 +613,10 @@ Each tool needs a scope on the token **and** the permission in your role that th
 | `shop_overview` | Markets and currencies, whether checkout is open (and why not), card payments set up, stock locations, orders needing action, who the token acts as | `dashboard:view` |
 | `sales_summary` | Orders and takings for a date range: revenue per currency with tax, shipping and discounts, orders per status, refunds, best sellers | `orders:read` |
 | `search_orders` | Find orders by number or email, status, market, dates or pre-orders. Emails are masked | `orders:read` |
-| `get_order` | One order in full: lines, answers, status history, shipments and tracking, payments and refunds (amounts only), open exceptions, internal notes, delivery or collection and the day it is due | `orders:read` |
+| `get_order` | One order in full: lines, answers, status history, shipments and tracking, payments and refunds (amounts only), open exceptions, internal notes, delivery or collection and the day it is due, gift options (the gift message inside `customer_provided`), and which lines can't be returned | `orders:read` |
 | `orders_due` | Orders by the day they are due (delivery or collection), with how many of each product to make per day | `orders:read` |
 | `list_products` | Products with status, availability, stock and price range | `catalogue:read` |
-| `get_product` | One product: variants, each variant's price per market (regular, sale, and what a customer pays right now), stock by location, the days' notice it needs and its daily limit | `catalogue:read` |
+| `get_product` | One product: variants, each variant's price per market (regular, sale, and what a customer pays right now), stock by location, the days' notice it needs and its daily limit, its returns rule and gift wrap, details (per variant too), questions and answers, food information and downloads | `catalogue:read` |
 | `low_stock` | Variants at or below their reorder point; with purchasing access, grouped by supplier with a suggested order | `inventory:read` |
 | `find_customer` | One customer by exact email: account, name, join date, their orders (guest orders too) | `customers:read` |
 | `subscriptions_summary` | Subscriptions per status and the next renewals | `subscriptions:read` |
@@ -1294,6 +1294,14 @@ Subscriptions: a subscription line counts every delivery that can fall in a per-
 ## Delivery dates, click and collect, and capacity
 
 Customers can collect from one of your stock locations, choose the day (and time) their order is delivered or collected, and you can limit how many orders, or how many of a product, are due on one day. A printable **Orders due** list adds up what to make each day. All off until switched on: see `docs/delivery-dates.md`.
+
+## Returns rules, gift options and product details
+
+A product can be marked as not returnable (perishable, made to the customer's design, sealed for hygiene, or
+your own reason), shown before payment and kept on the order. Checkout can offer "This is a gift" with a
+message, a gift receipt and gift wrap at a price per market. Product pages can show details (attributes,
+per variant too), questions and answers, food information with the 14 allergens, and PDF downloads. All off
+or empty until set up: see `docs/returns-gifts-details.md`.
 
 ## Subscriptions
 
@@ -2207,6 +2215,113 @@ Run `pnpm launch:check` after switching a category on. It lists what it can see;
 
 ---
 
+<!-- source: https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/returns-gifts-details.md -->
+
+# Returns rules, gift options and product details
+
+Three things a shop can add to its products and checkout. All of them are off or neutral until the owner
+sets them up: a product can be returned as usual, nothing is offered as a gift, and a product page shows
+only its description until it is given details.
+
+## Items that can't be returned
+
+Each product has a return rule (admin: the product's page, **Returns and gift wrap**; `returnRule` in
+`pnpm product add`):
+
+| Rule | What customers read |
+| --- | --- |
+| `standard` (default) | Nothing: the shop's returns policy applies. |
+| `perishable` | This item can't be returned: it's perishable |
+| `personalised` | This item can't be returned: made to your design |
+| `hygiene` | This item can't be returned once opened: it's sealed for hygiene |
+| `custom` | This item can't be returned: *your own reason* (`returnNote`, up to 200 characters) |
+
+When a product has fields the customer fills in, the admin suggests "personalised".
+
+Where it shows: on the product page next to delivery and returns, on the cart line, in the order summary at
+checkout before payment, on the order pages and in the order confirmation email. The rule is copied onto the
+order line when the order is made, so changing the product later never changes what a past customer was
+told.
+
+Returns: a customer asking for a return doesn't see those lines (they are listed with the reason instead),
+and the server refuses them even if a browser sends one. Staff can still accept one in the admin (Returns >
+New return): they must write a staff note saying why, and the audit row records that a non-returnable item
+was accepted.
+
+The returns policy page (`/legal/returns`) gets a short "Items marked as not returnable" section as soon as
+any live product uses a rule other than standard.
+
+Background (not legal advice): under EU and UK consumer law the 14-day right to cancel a distance sale
+usually doesn't cover goods made to the customer's specifications or clearly personalised, goods that go off
+quickly, and sealed goods that aren't suitable for return for health or hygiene reasons once unsealed. These
+rules are for those cases. Faulty goods are a different matter: customers keep their rights for those
+whatever the rule. Check with an adviser which of your products the exemptions really cover.
+
+Code: `src/lib/returns/rules.ts` (rules and wording), `src/lib/returns/core.ts` (the refusal and the staff
+note), `src/components/legal/NonReturnableNote.tsx`.
+
+## Gift options
+
+Per market, in the admin under **Gift options** (`/admin/gifts`, `shipping:write`):
+
+- **Offer "This is a gift" at checkout.** The customer can add a message (up to 300 characters, line breaks
+  kept, checked like personalisation by `src/lib/cart/abuse.ts`) and ask for a gift receipt (ticked by
+  default): the packing slip then says "Gift receipt" and shows the message. A packing slip never shows
+  prices.
+- **Gift wrap price** (minor units; empty: no gift wrap; 0: free). It is added to the order like delivery,
+  taxed at the market's standard rate through the same tax code (its own tax line on the order), and shows
+  as "Gift wrap" in the totals, the order pages, the email and the admin. A product can be left out of gift
+  wrap (large items): untick **Can be gift wrapped** on its page, or `"giftWrap": false` in
+  `pnpm product add`. A cart with such a product isn't offered wrap. Gift wrap is not refunded by a return
+  (like delivery); refund it by hand if you want to.
+
+**Not with age-restricted items or medicines.** Gift options are not offered, and are refused by the server,
+when the cart holds anything age-restricted (alcohol, tobacco, nicotine) or a medicine. Those are sold to the
+buyer whose age or health answers were checked, and an age-restricted delivery may need ID at the door; a
+gift hands them to someone nobody checked.
+
+Where the choices are stored: `orders.gift`, `gift_message`, `gift_wrap`, `gift_wrap_minor`,
+`gift_receipt`. They show on the customer's order pages, the confirmation email (message escaped), the admin
+order page (Gift card), the packing slip, and the MCP `get_order` tool (the message inside
+`customer_provided`).
+
+Code: `src/lib/gifts/` (rules and settings), `src/components/checkout/GiftFields.tsx`.
+
+## Product details
+
+A product page shows a **Details** section (an accordion) built from what the owner fills in on the
+product's page in the admin, or with `pnpm product add`:
+
+- **Details (attributes):** an ordered list of label, value and optional unit (Metal: Sterling silver;
+  Weight: 3 g). A variant can have its own values (admin: open the variant, **Details for this variant**;
+  `attributes` on a variant in the file): each replaces the product's detail with the same label, or adds
+  one. The table follows the variant the customer picks. Search engines get them as `additionalProperty`
+  in the product's structured data.
+- **Detail templates** (admin: Products > **Detail templates**): a category can list the details its products
+  usually need (jewellery: metal, stone, carat, weight | g). They show as empty rows ready to fill in on each
+  product of that category; rows left empty aren't saved.
+- **Questions and answers:** written by the shop, shown on the product page. They are not sent as FAQ
+  structured data: Google shows FAQ results only for well-known government and health sites since 2023.
+- **Food information** (only when ticked as food or drink): ingredients, the 14 allergens of EU regulation
+  1169/2011 (and the UK's retained version) as "contains" and "may contain", storage, shelf life and optional
+  nutrition per 100 g or 100 ml. Food sold online must show this before purchase: the allergens are shown
+  in a box above the add-to-cart button, in the Ingredients and allergens panel, and on the cart line. Get
+  the information from the producer and check it; the shop only shows what is entered.
+- **Downloads:** PDFs such as a certificate, care guide or manual, up to 10 per product and 10 MB each.
+  Uploaded in the admin (the same storage as photos: Cloudflare R2, or `public/uploads/` in development) or
+  given as a path under `public/` or an `https://` address. The server checks an upload is really a PDF by
+  its bytes, whatever its name, and stores it to be downloaded rather than opened in the page. Like photos,
+  an upload no product lists any more is deleted by the daily cleanup after a week.
+
+Product file keys (`pnpm product add`, MCP `upsert_product`): `returnRule`, `returnNote`, `giftWrap`,
+`attributes`, `faqs`, `food` (`null`: not food), `downloads`, and `attributes` on a variant. Left out, each
+keeps its current value. The `add-product` skill has the format.
+
+Code: `src/lib/catalog/knowledge.ts` (schemas and helpers), `src/lib/catalog/knowledge-admin.ts` (admin
+changes), `src/components/catalog/ProductDetails.tsx`, `src/lib/media/document.ts` (PDF uploads).
+
+---
+
 <!-- source: https://raw.githubusercontent.com/jpaosull/yifshop/main/docs/updating.md -->
 
 # Updating your shop
@@ -2390,6 +2505,18 @@ The product itself also takes `maxPerOrder`, `maxPerCustomer` and `maxPerCustome
 
 For shops that let customers choose a delivery or collection day (`docs/delivery-dates.md`), the product also takes `noticeDays` (integer 0 to 365 or null: the days' notice it needs, e.g. `3` for "cakes need 3 days' notice"; the longest in a cart wins) and `dailyLimit` (integer or null: the most units of it, all variants and markets together, due on one day, e.g. `20`). Left out, each keeps its current value; `null` clears it.
 
+Returns, gift wrap and details (`docs/returns-gifts-details.md`), each optional; left out, each keeps its current value:
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `returnRule` | `"standard"`, `"perishable"`, `"personalised"`, `"hygiene"` or `"custom"` | Whether it can be returned. Anything but standard is shown before payment ("This item can't be returned: made to your design") and kept out of customer return requests. Suggest `"personalised"` for a product with `fields` made to each customer's design. |
+| `returnNote` | string or null | The reason for `"custom"` (up to 200 characters), read after "This item can't be returned:". |
+| `giftWrap` | boolean | `false` for items that can't be gift wrapped (large or awkward). Default `true`. |
+| `attributes` | `[{ "label", "value", "unit"? }]` | Details shown in a table and to search engines, in order: `[{ "label": "Metal", "value": "Sterling silver" }, { "label": "Weight", "value": "3", "unit": "g" }]`. Labels unique, up to 40. A variant can have its own `attributes` too: each replaces the product's with the same label. |
+| `faqs` | `[{ "question", "answer" }]` | Questions and answers shown on the product page, up to 30. |
+| `food` | object or null | Food or drink only: `{ "ingredients": "...", "contains": ["milk", "eggs"], "mayContain": ["tree_nuts"], "storage": "...", "shelfLife": "...", "nutrition": { "per": "100g", "energyKj": 1800, "energyKcal": 430, "fat": 21, "saturates": 13, "carbohydrate": 55, "sugars": 30, "protein": 6, "salt": 0.4 } }`. Allergen keys: `cereals_gluten`, `crustaceans`, `eggs`, `fish`, `peanuts`, `soya`, `milk`, `tree_nuts`, `celery`, `mustard`, `sesame`, `sulphites`, `lupin`, `molluscs`. `nutrition` is optional (all figures or none). `null`: not food. Ask the owner for the producer's information; never guess allergens. |
+| `downloads` | `[{ "src", "name" }]` | PDFs listed on the product page: a path under `public/` or an `https://` address ending `.pdf`, up to 10. On a live shop, upload them in the admin (Downloads card) instead. |
+
 What a left-out key does on an existing product:
 
 - Product keys left out keep their current value. On a new product they take the defaults.
@@ -2540,6 +2667,9 @@ After any code change, run `pnpm check`. For anything visible, also run `pnpm de
 | Newsletter | `src/lib/newsletter/text.ts` (consent wording); `src/components/layout/NewsletterSignup.tsx` (the footer form); `/admin/newsletter` (subscribers) | Change the wording in `text.ts` only: each consent stores the text shown. | code and admin | The footer form; `/admin/newsletter` |
 | Click and collect | `/admin/locations`, open a location: "Click and collect" | Tick "Customers can collect here", give opening hours, instructions, how long orders take to get ready and a fee per market (0 free, blank not offered). The location needs "Sells online" and a country. `docs/delivery-dates.md`. | admin | Checkout shows "Delivery or collection" |
 | Delivery or collection days, time slots, cut-off, closed dates, daily capacity | `/admin/delivery-dates`; a product's notice and daily limit on its page ("Dates and capacity") or `noticeDays` / `dailyLimit` with `pnpm product add` | Per market and per method; "Not offered" by default. Times use `timeZone` in `src/shop.config.ts`. `docs/delivery-dates.md`. | admin | Checkout shows "When to deliver"; `/admin/due` lists orders by day |
+| Gift options, gift wrap, gift receipt | `/admin/gifts` | Per market: tick "Offer This is a gift", set the gift wrap price (minor units; empty no wrap, 0 free). Never offered with age-restricted items or medicines. Leave a product out of gift wrap on its page. `docs/returns-gifts-details.md`. | admin | Checkout shows "Gift" |
+| Items that can't be returned | The product's page in `/admin/catalogue`: "Returns and gift wrap"; or `returnRule` with `pnpm product add` | Perishable, personalised, sealed for hygiene or your own reason. Shown before payment; the returns policy page then mentions it. `docs/returns-gifts-details.md`. | admin | The product page and cart line |
+| Product details, Q&A, food and allergens, downloads | The product's page in `/admin/catalogue`; suggested details per category in Products > Detail templates | See the `add-product` skill for the file keys. | admin or code | The product page's Details section |
 | Discount codes | `/admin/discounts` | Percent, fixed amount or free delivery, with markets, dates and limits. | admin | Apply the code in the cart |
 | A sale | The product's page in `/admin/catalogue` ("Put on sale") | Rules in `README.md`, "Sales". | admin | Product card shows the sale badge |
 | Stock | `/admin/inventory` | Counts, adjustments, transfers. Changes go through the stock ledger; never update levels in SQL. Flows: `docs/operations.md`. | admin | `/admin/inventory/<variant>` |
@@ -2746,6 +2876,7 @@ We appreciate responsible disclosure. If you report a valid vulnerability, we ar
 
 ## Unreleased
 
+- Returns rules, gift options and product details (`docs/returns-gifts-details.md`), all off or empty by default. A product can be marked as not returnable (perishable, personalised, sealed for hygiene or a custom reason): shown on the product page, cart, checkout, order pages and email, copied onto the order line, left out of customer return requests (staff can accept one with a note, audited), and mentioned on the returns policy page. Gift options per market (`/admin/gifts`): "This is a gift" with a message (length-limited, abuse-checked, escaped), a gift receipt (the packing slip shows the message), and gift wrap at a price per market taxed at the standard rate; a product can be left out of gift wrap; never with age-restricted items or medicines. Product details: attributes with per-variant values and category templates (Products > Detail templates), questions and answers, food information with the 14 allergens (shown above the buy button and on the cart line), and PDF downloads (checked by content, cleaned up like photos). Attributes go into the product JSON-LD as `additionalProperty`. New `pnpm product add` keys, and in MCP `get_product`, `upsert_product` and `get_order`. Migration `0022_returns_gifts_details`.
 - Delivery and collection dates, click and collect, and capacity (`docs/delivery-dates.md`), all off by default. A stock location can be a collection point (opening hours, instructions, preparation time, a fee per market): checkout offers Delivery or Collect, a collection order needs no address, takes its stock from the point, is taxed in the point's country, and goes through fulfilment as "Ready for collection" (with its own email) then "Collected". Per market and method, customers can choose a day and time slot (open days, closed dates, cut-off time, notice with a per-product override, how far ahead), with optional capacity per day, per slot and per product ("20 cakes a day"), checked again under a lock when the order is made (an `over_capacity` exception if a day filled while paying). Dates aren't offered for subscriptions, pre-orders or backorders. New admin screens Delivery dates and Orders due (with a printable production list); the MCP tool `orders_due`, the due day in `get_order`, and `noticeDays` / `dailyLimit` in `pnpm product add`. Migration `0021_dates_and_collection`.
 - Choose how much of your stock is offered for sale (`docs/features.md`, "How much is offered for sale"): hold back units per location, a "Sells online" switch per location, limited runs ("only sell 50", with "38 of 50 sold" in the admin), purchase limits per order and per customer over a period, keep selling when out of stock (backorder, marked on the order line), and the "Only N left" figure (`lowStockShown` in `src/shop.config.ts`, or per variant). Checked at add to cart, cart, checkout and again inside order creation under a lock. Admin variant, product, stock, bulk editor and location screens, `pnpm product add` and the MCP tools (`set_held_back`, `set_selling_limits`) set them. Migration `0020_inventory_controls`. The buyer-matching code moved from `src/lib/medicines/identity.ts` to `src/lib/buyers/identity.ts`.
 

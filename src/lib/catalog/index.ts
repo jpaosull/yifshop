@@ -106,6 +106,12 @@ async function loadProducts(
       maxPerOrder: products.maxPerOrder,
       maxPerCustomer: products.maxPerCustomer,
       maxPerCustomerDays: products.maxPerCustomerDays,
+      returnRule: products.returnRule,
+      returnNote: products.returnNote,
+      attributes: products.attributes,
+      faqs: products.faqs,
+      food: products.food,
+      downloads: products.downloads,
     })
     .from(products)
     .where(
@@ -134,6 +140,7 @@ async function loadProducts(
       maxPerOrder: productVariants.maxPerOrder,
       maxPerCustomer: productVariants.maxPerCustomer,
       maxPerCustomerDays: productVariants.maxPerCustomerDays,
+      attributes: productVariants.attributes,
     })
     .from(productVariants)
     // Only sellable variants: switched on and on no archived value (./sellable.ts).
@@ -198,6 +205,7 @@ async function loadProducts(
           limitPerCustomer: perCustomerText(limits),
           maxPerOrder: limits.maxPerOrder,
           barcode: v.barcode,
+          ...(v.attributes.length > 0 ? { attributes: v.attributes } : {}),
           photoIndex:
             photoIndexOf(r.photos, v.imageSrc) ??
             values.map((x) => photoIndexOf(r.photos, x!.imageSrc)).find((i) => i !== null) ??

@@ -73,6 +73,8 @@ export const ADMIN_SECTIONS = [
   { slug: "discounts", title: "Discounts", permission: "discounts:write" },
   { slug: "shipping", title: "Shipping", permission: "shipping:write" },
   { slug: "delivery-dates", title: "Delivery dates", permission: "shipping:write" },
+  // "This is a gift", gift wrap and gift receipts per market (src/lib/gifts).
+  { slug: "gifts", title: "Gift options", permission: "shipping:write" },
   { slug: "markets", title: "Markets", permission: "markets:write" },
   { slug: "exceptions", title: "Exceptions", permission: "exceptions:resolve" },
   { slug: "fulfilment", title: "Fulfilment", permission: "orders:read" },

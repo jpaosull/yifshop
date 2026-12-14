@@ -17,6 +17,22 @@ import {
   updateProduct,
   updateProductSpec,
 } from "@/lib/catalog/admin";
+import {
+  saveCategoryTemplate,
+  saveCategoryTemplateSpec,
+  setProductAttributes,
+  setProductAttributesSpec,
+  setProductDownloads,
+  setProductDownloadsSpec,
+  setProductFaqs,
+  setProductFaqsSpec,
+  setProductFood,
+  setProductFoodSpec,
+  setProductReturns,
+  setProductReturnsSpec,
+  setVariantAttributes,
+  setVariantAttributesSpec,
+} from "@/lib/catalog/knowledge-admin";
 import { notifyProductWaitlist } from "@/lib/checkout/waitlist";
 import { getDb } from "@/lib/db";
 import {
@@ -126,4 +142,39 @@ export async function endProductSaleAction(prev: S, form: FormData): Promise<S> 
 }
 export async function saveSubscriptionSettingsAction(prev: S, form: FormData): Promise<S> {
   return saveSubscriptionRun(prev, form);
+}
+
+// Returns, gift wrap and product knowledge (src/lib/catalog/knowledge-admin.ts).
+const setReturnsRun = adminAction(setProductReturnsSpec, setProductReturns, async () => "Saved.");
+const setAttributesRun = adminAction(setProductAttributesSpec, setProductAttributes, async () => "Saved.");
+const setVariantAttributesRun = adminAction(
+  setVariantAttributesSpec,
+  setVariantAttributes,
+  async () => "Saved.",
+);
+const setFaqsRun = adminAction(setProductFaqsSpec, setProductFaqs, async () => "Saved.");
+const setFoodRun = adminAction(setProductFoodSpec, setProductFood, async () => "Saved.");
+const setDownloadsRun = adminAction(setProductDownloadsSpec, setProductDownloads, async () => "Saved.");
+const saveTemplateRun = adminAction(saveCategoryTemplateSpec, saveCategoryTemplate, async () => "Saved.");
+
+export async function setProductReturnsAction(prev: S, form: FormData): Promise<S> {
+  return setReturnsRun(prev, form);
+}
+export async function setProductAttributesAction(prev: S, form: FormData): Promise<S> {
+  return setAttributesRun(prev, form);
+}
+export async function setVariantAttributesAction(prev: S, form: FormData): Promise<S> {
+  return setVariantAttributesRun(prev, form);
+}
+export async function setProductFaqsAction(prev: S, form: FormData): Promise<S> {
+  return setFaqsRun(prev, form);
+}
+export async function setProductFoodAction(prev: S, form: FormData): Promise<S> {
+  return setFoodRun(prev, form);
+}
+export async function setProductDownloadsAction(prev: S, form: FormData): Promise<S> {
+  return setDownloadsRun(prev, form);
+}
+export async function saveCategoryTemplateAction(prev: S, form: FormData): Promise<S> {
+  return saveTemplateRun(prev, form);
 }

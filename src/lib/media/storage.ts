@@ -4,7 +4,12 @@
 import "server-only";
 import { env } from "@/lib/security/env";
 
-export type PutOptions = { contentType: string; cacheControl: string };
+export type PutOptions = {
+  contentType: string;
+  cacheControl: string;
+  /** e.g. `attachment; filename="care-guide.pdf"`: served as a download (R2 keeps it with the file). */
+  contentDisposition?: string;
+};
 
 export type MediaStorage = {
   /** "r2" or "local" (tests: "fake"); stored on each media_assets row. */

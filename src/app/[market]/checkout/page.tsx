@@ -23,10 +23,13 @@ import { priceCart } from "@/lib/checkout/pricing";
 import { hasPreorder, hasRestricted, hasSubscription, orderMinimumAge } from "@/lib/checkout/quote";
 import { UK_OVER_LIMIT_MESSAGE, ukConsignmentAllowed, ukVatNumber } from "@/lib/checkout/uk";
 import { getDb } from "@/lib/db";
+import { giftBlockedReason } from "@/lib/gifts/rules";
+import { getGiftSettings, unwrappableTitle } from "@/lib/gifts/settings";
 import { EU_COUNTRY_NAMES, type EuCountry, getMarket, marketPath } from "@/lib/markets";
 import { formatMoney, money } from "@/lib/money";
 import { paymentsConfigured } from "@/lib/payments";
 import { getRestrictedPaymentProvider } from "@/lib/payments/restricted/registry";
+import { returnRuleText } from "@/lib/returns/rules";
 import { env } from "@/lib/security/env";
 import { renewalPhrase } from "@/lib/subscriptions/plan";
 import { cn } from "@/lib/utils";
@@ -127,6 +130,21 @@ export default async function CheckoutPage({ params }: PageProps<"/[market]/chec
     customerId: signedIn?.id ?? null,
   });
   const count = q.lines.reduce((n, l) => n + l.quantity, 0);
+  // Gift options (src/lib/gifts): when the market offers them and nothing in the cart rules them out.
+  const giftSettings = await getGiftSettings(db, q.market);
+  const unwrappable = giftSettings.wrapMinor !== null ? await unwrappableTitle(db, cart.id) : null;
+  const gift =
+    giftSettings.enabled && !giftBlockedReason(q.lines)
+      ? {
+          wrapPrice:
+            giftSettings.wrapMinor === null || unwrappable
+              ? null
+              : giftSettings.wrapMinor === 0
+                ? "free"
+                : fmt(giftSettings.wrapMinor),
+          wrapNote: unwrappable ? `${unwrappable} can't be gift wrapped, so gift wrap isn't offered.` : null,
+        }
+      : null;
   const subscriber = hasSubscription(q) ? Boolean((await getCurrentCustomer())?.emailVerified) : false;
   const summary = (
     <>
@@ -163,6 +181,7 @@ export default async function CheckoutPage({ params }: PageProps<"/[market]/chec
                 }
                 subscription={l.subscription}
                 renewal={renewalPhrase(l, fmt)}
+                noReturns={returnRuleText(l.returnRule, l.returnNote)}
               />
             </div>
           </li>
@@ -283,6 +302,7 @@ export default async function CheckoutPage({ params }: PageProps<"/[market]/chec
             healthQuestions={healthQuestions}
             restrictedPayment={restricted ? { provider: getRestrictedPaymentProvider() !== null } : null}
             fulfilment={fulfilment}
+            gift={gift}
           />
         </div>
         <aside aria-labelledby="checkout-summary" className="hidden lg:sticky lg:top-6 lg:block">
