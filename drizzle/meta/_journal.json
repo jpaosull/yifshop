@@ -169,6 +169,13 @@
       "when": 1797209679786,
       "tag": "0023_discoverability",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797212064607,
+      "tag": "0024_assistant_cart_links",
+      "breakpoints": true
     }
   ]
 }

@@ -110,6 +110,13 @@ export const carts = pgTable(
     shippingAddress: jsonb("shipping_address").$type<PostalAddress>(),
     shippingMethod: text("shipping_method"),
     convertedOrderId: uuid("converted_order_id"),
+    /**
+     * A cart a shopper's AI assistant made (src/lib/cart/link.ts): the hash of the checkout link's token,
+     * and when the link stops working. The link hands the cart to whoever opens it, until checkout details
+     * are typed into it; null for carts made on the website.
+     */
+    linkTokenHash: text("link_token_hash").unique(),
+    linkExpiresAt: timestamp("link_expires_at", tz),
     expiresAt: timestamp("expires_at", tz).notNull(),
     createdAt: timestamp("created_at", tz).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", tz).notNull().defaultNow(),

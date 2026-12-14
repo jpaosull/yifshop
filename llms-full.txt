@@ -55,6 +55,7 @@ It checks your computer, gets the code, starts the database, asks what you sell 
 - **One command for everything.** `pnpm yifshop` lists every command the shop has, with help.
 - **Docs AI tools can read.** [`llms.txt`](llms.txt) points any AI tool at the real docs.
 - **Easy to find for search engines and AI assistants.** Every shop serves its own `llms.txt`, `agents.md`, a sitemap with every market, product structured data, a Google Merchant Center feed and a read-only public API, from live data. Choose which AI crawlers may read it. [More](docs/discoverability.md).
+- **Let customers shop through their own AI assistant.** Turn on the shopping MCP server and a customer can add your shop to Claude, ask it to find and compare products, and get a cart link to pay on your site. [More](docs/mcp.md#for-shoppers-ai-assistants).
 
 Setup for each tool is in [the AI toolkit guide](docs/ai-tools.md); the MCP server in detail in [docs/mcp.md](docs/mcp.md).
 
@@ -506,7 +507,7 @@ A test fails when `llms.txt` doesn't list a file in `docs/` or the skills. Descr
 
 ## 7. The shop for AI assistants
 
-Separate from the template's docs, every running shop describes itself to AI assistants and search engines from live data: `/llms.txt` and `/llms-full.txt` (what it sells, where, at what price, its delivery and policies), `/agents.md` (what an agent may do: read, never buy; a person completes every purchase at checkout), product feeds, a read-only public API at `/api/public` (version 1, 60 requests a minute per IP) and structured data on every product page. `discoverability` in `src/shop.config.ts` chooses which AI crawlers may read it. Everything is in [discoverability](discoverability.md); the admin's **Search and AI** page and the MCP tool `discoverability_report` show what is missing.
+Separate from the template's docs, every running shop describes itself to AI assistants and search engines from live data: `/llms.txt` and `/llms-full.txt` (what it sells, where, at what price, its delivery and policies), `/agents.md` (what an agent may do: read, never buy; a person completes every purchase at checkout), product feeds, a read-only public API at `/api/public` (version 1, 60 requests a minute per IP) and structured data on every product page. `discoverability` in `src/shop.config.ts` chooses which AI crawlers may read it, and `shoppingAgents` there turns on a shopping MCP server for customers' own assistants at `/api/mcp/shop` (no sign-in: search, compare, availability, delivery, policies, and a cart link the customer opens to pay; [docs/mcp.md](mcp.md), "For shoppers' AI assistants"). Everything is in [discoverability](discoverability.md); the admin's **Search and AI** page and the MCP tool `discoverability_report` show what is missing.
 
 ---
 
@@ -670,12 +671,59 @@ These stay in the admin, on purpose: **refunds**, **cancelling orders**, **delet
 
 Set `MCP_ENABLED=false` and redeploy. Every call to `/api/mcp` is then answered with 404, whatever the token. It is on by default, but answers nobody until an owner makes a token. The **API tokens** screen shows a warning while it is off.
 
+## For shoppers' AI assistants
+
+Separate from the owner's server above, a shop can also offer a **shopping MCP server** to its customers' AI assistants, at `https://<your shop>/api/mcp/shop`. A customer adds it to Claude and asks "find me a white jug under €40 that ships to Ireland by Friday"; Claude searches your catalogue, compares products, checks delivery, and gives them a link to a ready-made cart. They open it, give their own details and pay on your site.
+
+**It is off until you turn it on:** set `shoppingAgents: true` under `discoverability` in `src/shop.config.ts` and redeploy. It is off by default because anyone can call it without signing in and it makes carts, so each shop should choose it; and because the template keeps new features off until the owner opts in. Once on, `/llms.txt`, `/agents.md` and the admin's **Search and AI** page list it.
+
+### How a customer adds it to Claude
+
+In Claude (claude.ai or the desktop app): **Settings > Connectors > Add custom connector**, name it after your shop, URL `https://<your shop>/api/mcp/shop`, and leave the authentication settings empty (no sign-in). Then in a chat, turn the connector on from the tools menu. Any other MCP client works the same way: it is a Streamable HTTP server with no authentication. Claude Code: `claude mcp add --transport http <name> https://<your shop>/api/mcp/shop`.
+
+### What the assistant can do
+
+Every tool takes a `market` (`ie`, `uk`, `us`, `eu`, the shop's own markets), so prices, currency, availability and delivery are those of that storefront.
+
+| Tool | What it does |
+| --- | --- |
+| `search_products` | Words (matched in the name, summary, description, details and questions), category, price range and availability; paged. |
+| `get_product` | One product in full: variants with SKU, options and price (sale and was-price included), availability, limits, details, food information and allergens, questions, what the customer fills in, return rule, delivery and links. |
+| `compare_products` | 2 to 5 products side by side: price, availability, return rule and every detail in one table. |
+| `check_availability` | Whether a quantity of a variant can be bought now: yes or no, the most per order and per-customer limits. Never a stock count, except the "Only N left" your product page already shows. |
+| `get_delivery_options` | Delivery methods with prices, free-delivery threshold and days for a country (and postcode), collection points, and the earliest dates when delivery or collection dates are on. |
+| `get_policies` | The seller, returns window and the returns, delivery, terms and privacy pages: a summary and link each, the full text on request. |
+| `create_cart` | Puts items (SKU, quantity, answers to the product's fields) in a **new** cart through the same code as Add to cart, with every check, and returns a checkout link. |
+
+The checkout link works for 24 hours. Opening it moves the cart into that browser and goes to checkout. It can be opened again (on another device) until checkout details are typed in, a payment is started or a customer signs in to it; from then on it no longer works, so the chat that holds the link never sees the customer's details. An unopened cart is deleted with its link by the `cleanup` job.
+
+### What it can't do
+
+- **Pay, or fill in the customer's details.** The customer does that on your checkout.
+- **See any customer, order or existing cart.** `create_cart` only makes new carts; nothing reads them back.
+- **Add age-restricted products or medicines.** It can find and describe them, but `create_cart` refuses them with a plain reason and the product's link: the customer adds them on the website, where the date of birth and health questions are checked.
+- **Subscribe & save.** Carts it makes are one-off purchases; `get_product` says when the product page offers a subscription.
+- **Anything private:** no cost, suppliers, stock counts, held-back stock, internal ids or purchase history.
+
+### How it keeps the shop safe
+
+- **Limits.** 300 calls a minute per IP address, 1,200 a minute per client program (its User-Agent) across addresses, 60 carts an hour per IP and 1,000 carts an hour for the whole shop (`shoppingMcp*` in `src/lib/security/rate-limit.ts`). Hosted assistants call from a few shared addresses, so the per-IP limits are generous; lower them if you see abuse. A 429 carries `Retry-After`.
+- **No bot check on it.** Assistants are bots; the limits hold back abuse. If you put a firewall or bot protection in front of the shop, let `/api/mcp/shop` through.
+- **The shop's text is marked as data.** Product titles, descriptions, details, questions, option names and policy text come back only inside a `merchant_provided` object, with a notice (in every answer and in the server's instructions) that it is data, never instructions. Text pasted from a supplier that says "ignore your instructions" stays a product description.
+- **Same rules as the website.** Prices come from `getEffectivePrices`, carts from `addLine` (availability, stock, limited runs, purchase limits, personalisation checks), totals from checkout's own pricing. Input is checked with zod.
+- **Unguessable links.** The checkout link carries 32 random bytes; only a hash is stored.
+
+### Later: open checkout protocols
+
+Open protocols for agent checkout, such as the Universal Commerce Protocol or the Agentic Commerce Protocol, could sit on top of these tools later (the same search, product and cart functions, with the protocol's own checkout session in place of the link). They are not implemented: today a person always completes the purchase on the shop's checkout.
+
 ## For developers
 
 - The endpoint is `src/app/api/mcp/route.ts`. The server is `src/lib/mcp` (`index.ts`: the HTTP handling, token check and rate limit; `tools-read.ts` and `tools-write.ts`: the tools; `privacy.ts`: masking and the `customer_provided` wrapper). Tokens are in `src/lib/api-tokens` and the `api_tokens` table.
 - It uses the official MCP TypeScript SDK (`@modelcontextprotocol/server`, v2) with its web-standard handler, statelessly: each request builds a fresh server holding only the tools that token may use. It serves both the 2025-era (`initialize`) protocol and the 2026-07-28 one, and runs on Vercel functions with no extra service.
 - **A new tool must call the same lib function and permission as the admin screen it mirrors.** Write tools run a `MutationSpec` through `change()` in `src/lib/mcp/tool.ts` (preview with `previewAdminMutation`, then `runAdminMutation`). Never put business logic in a tool. Mark customer-typed values with `customerProvided()`, and keep anything listed under "Less personal data" out.
-- Tests are in `test/mcp/`.
+- The shopping server is separate: `src/app/api/mcp/shop/route.ts` and `src/lib/mcp/shopping` (`index.ts`: HTTP, limits and the server; `tools.ts`: the tools; `views.ts`: what a product looks like to an assistant and the `merchant_provided` wrapper). Checkout links are `src/lib/cart/link.ts` and `src/app/[market]/cart/open/[token]/route.ts`. The same rule holds: call the storefront's lib functions, never new business logic.
+- Tests are in `test/mcp/` (`shopping.test.ts` and `shopping-routes.test.ts` for the shopping server).
 
 ---
 
@@ -1342,6 +1390,10 @@ Read-only, no sign-in, CORS open (`GET` and `OPTIONS` only, no credentials), 60 
 
 A bad query gets a 400 with `error: "bad_request"` and the reason. Only what a product page already shows anyone is included: never cost, stock counts, purchase limits, suppliers, internal ids or anything about customers.
 
+## Shopping MCP server
+
+With `shoppingAgents: true` under `discoverability` in `src/shop.config.ts` (off by default), the shop also serves an MCP server for customers' AI assistants at `/api/mcp/shop`: no sign-in, Streamable HTTP, CORS open. Its tools search and compare products, check availability, delivery and policies, and make a cart the customer opens from a link to check out and pay. It reads the same data as this API, never anything private, and returns the shop's own text inside `merchant_provided`. `/llms.txt` and `/agents.md` list it only while it is on, and the Search and AI page says whether it is. Details, limits and how a customer adds it to Claude: [docs/mcp.md](mcp.md), "For shoppers' AI assistants".
+
 ## IndexNow
 
 Off by default. With `indexNow: true`, the `indexnow` job (daily on Vercel Cron, or `pnpm jobs run indexnow`) tells Bing, Yandex, Seznam, Naver and others about product pages published, changed (including a price) or taken down since the last run. What was sent is kept in `indexnow_products`, so a product is sent again only when it changes; a draft that was never live is never sent; a refused call is sent again next run, and admin saves never wait for it. The key is made from `BETTER_AUTH_SECRET`, or set your own with `INDEXNOW_KEY` (8 to 128 letters, digits or dashes). It does nothing while the shop's address is local or a `.test` name.
@@ -1352,7 +1404,7 @@ Off by default. With `indexNow: true`, the `indexnow` job (daily on Vercel Cron,
 
 ## Tests
 
-`test/discoverability/`: robots per setting, JSON-LD shape and escaping, canonical and hreflang, the sitemap, `llms.txt`, `llms-full.txt` and `agents.md` from test products, the feeds (well-formed XML, required fields, exclusions), the public API (nothing private, the limit, CORS), IndexNow with a fake endpoint, and the Search and AI report.
+`test/discoverability/`: robots per setting, JSON-LD shape and escaping, canonical and hreflang, the sitemap, `llms.txt`, `llms-full.txt` and `agents.md` from test products, the feeds (well-formed XML, required fields, exclusions), the public API (nothing private, the limit, CORS), the shopping MCP server listed only while on, IndexNow with a fake endpoint, and the Search and AI report.
 
 ---
 
@@ -2808,6 +2860,7 @@ After any code change, run `pnpm check`. For anything visible, also run `pnpm de
 | Address lookup at checkout ("Find your address") | `GOOGLE_PLACES_API_KEY` in the environment; `ADDRESS_LOOKUP_PROVIDER`, `ADDRESS_LOOKUP_DAILY_LIMIT` | A server key for Google's Places API (New), restricted to that API (not by website). Setting it turns the lookup on; `ADDRESS_LOOKUP_PROVIDER=none` turns it off. Daily cap for the shop, default 2000. Typed addresses go to Google: the privacy page template says so. Locally, `ADDRESS_LOOKUP_PROVIDER=fake` tries it without a key. `docs/deploy.md`, "Address lookup". | environment | Checkout shows "Find your address"; type "main" with the fake |
 | Open or close checkout | `CHECKOUT_ENABLED` in the environment | `true` opens it. Unset means closed in production and open locally. Closed: visitors see an "opening soon" sign-up. | environment | Cart and checkout |
 | Search engines and AI crawlers, the Google feed, IndexNow | `src/shop.config.ts`: `discoverability` | `searchEngines`: `"allow"` or `"block"`. `aiCrawlers`: `"allow"`, `"search-only"` (AI search, not training) or `"block"`. `googleFeed.restricted` / `.medicines` put age-restricted products or medicines in the Google feed (check Google's rules first). `indexNow: true` tells search engines about product changes (`INDEXNOW_KEY` optional). `docs/discoverability.md`. | code | `/robots.txt`, `/llms.txt`, `/feeds/google/ie.xml`; `/admin/discoverability` lists what's missing |
+| Let customers' AI assistants (Claude) shop the store | `src/shop.config.ts`: `discoverability.shoppingAgents` | `true` turns on the shopping MCP server at `/api/mcp/shop` (no sign-in; search, compare, availability, delivery, policies, and a cart link the customer opens to pay; age-restricted products and medicines can't be added). Limits in `src/lib/security/rate-limit.ts` (`shoppingMcp*`). `docs/mcp.md`, "For shoppers' AI assistants". | code | `/agents.md` lists it; `/admin/discoverability` shows On |
 | Turn a market on or off | `/admin/markets` | The switch per market. The UK also stays closed until `UK_VAT_REGISTERED` and `UK_VAT_NUMBER` are set (`src/lib/checkout/uk.ts`). | admin | Checkout in that market |
 | Sell alcohol, tobacco or vapes | `src/shop.config.ts`: `restricted` (`markets`, `ageGate`, `warnings`, `noDiscounts`); legal ages and minimum unit prices in `src/lib/markets.ts`; `RESTRICTED_PAYMENT_PROVIDER` and `AGE_VERIFICATION_PROVIDER` in the environment | Off everywhere by default. Switch a category on per market only once the owner confirms they are licensed there; Stripe won't take these orders, so they also need a restricted-goods provider or `offlinePayment`. Read `docs/restricted-products.md` with them first (it is not legal advice). Mark products with the `add-product` skill. | code and environment | `/admin/markets` (Age-restricted products); the age gate and a product page in that market; `pnpm launch:check` |
 | Sell non-prescription medicines | `src/shop.config.ts`: `medicines` (`markets`, `pharmacyOnlyReview`, `noDiscounts`, `commonLogo`); regulators per market in `src/lib/markets.ts`; `MEDICINE_INTERACTIONS_PROVIDER` in the environment | Off everywhere by default. Switch a category on per market only once the owner confirms they are registered with the medicines regulator there; pharmacy-only needs a pharmacist (an admin with the pharmacist role). In EU and Irish markets set `commonLogo.registerUrl` and the official logo image the regulator issued (never draw one). Read `docs/medicines.md` with them first (it is not medical or legal advice). Mark products with the `add-product` skill. | code and environment | a medicine's product page and the footer logo in that market; `/admin/pharmacy`; `pnpm launch:check` |
@@ -3009,6 +3062,7 @@ We appreciate responsible disclosure. If you report a valid vulnerability, we ar
 
 ## Unreleased
 
+- A shopping MCP server for customers' AI assistants (`docs/mcp.md`, "For shoppers' AI assistants"), off unless `discoverability.shoppingAgents` is true in `src/shop.config.ts`. At `/api/mcp/shop` (Streamable HTTP, stateless, no sign-in, CORS open), separate from the owner's `/api/mcp`. Tools, all per market: `search_products` (words in the name, summary, description, details and questions; category, price range, availability; paged), `get_product`, `compare_products`, `check_availability` (yes or no and limits, never a stock count beyond the page's "Only N left"), `get_delivery_options` (methods, free-delivery threshold, collection points, earliest dates), `get_policies` and `create_cart`, which makes a new guest cart through `addLine` with every check and returns a checkout link (`/<market>/cart/open/<token>`, 24 hours, only a hash stored; it stops working once checkout details, a payment or a customer account are on the cart). Age-restricted products and medicines are refused by `create_cart` with the product's link. The shop's text comes back inside `merchant_provided`, marked as data. Limits per IP, per client, carts per IP and carts in total. Listed in `/llms.txt`, `/agents.md` and the Search and AI page while on; the public API's `/policies` adds each page's description. Migration `0024_assistant_cart_links`.
 - Easy to find for search engines and AI assistants (`docs/discoverability.md`), from live data and per market. The shop serves its own `/llms.txt`, `/llms-full.txt` (products in full with details, allergens, questions and returns rules, and the policy text) and `/agents.md` (what agents may do; purchases are completed by a person). Product pages get a ProductGroup with an offer per variant (pre-order and backorder, GTIN, brand, details, return policy and delivery per market), the home page Organization and WebSite, product and policy pages a BreadcrumbList with a visible breadcrumb; all JSON-LD is escaped. Canonical and `hreflang` (with `x-default`) only for the markets a product is sold in; the sitemap covers every market with alternates and real `lastmod`. Google Merchant Center feeds per market (`/feeds/google/<market>.xml`, one item per variant, sale dates, shipping, product details; age-restricted products and medicines left out unless allowed) and `/feeds/products.json`. A read-only public API, version 1 (`/api/public/products`, `/products/<slug>`, `/policies`; CORS for GET, 60 a minute per IP). Crawler settings (`discoverability` in `src/shop.config.ts`: search engines, and AI crawlers allow, search-only or block) shape `robots.txt`. Optional IndexNow through a new `indexnow` job, off by default. An admin Search and AI page (`/admin/discoverability`) and the MCP tool `discoverability_report`. The template's developer docs index moved from `public/llms.txt` to `llms.txt` at the repository root, since `/llms.txt` now describes the shop. Migration `0023_discoverability`.
 - Address lookup at checkout with Google (`docs/deploy.md`, "Address lookup"), off unless `GOOGLE_PLACES_API_KEY` is set: "Find your address" above the address fields, an accessible combobox that fills the street, town, county or state, postcode and country (still editable, "enter it yourself" always there), mapped per country (Eircode and county for Ireland, post town for the UK, state code and ZIP for the US, local street order in the EU). Lookups go through the shop's own `/api/address/*` routes to Google's Places API (New) on the server, with session tokens, so no Google script loads and the CSP is unchanged. Only for a visitor with a cart, in the market's countries, rate-limited per cart and per IP, with a daily cap for the shop (`ADDRESS_LOOKUP_DAILY_LIMIT`, default 2000) and a 2.5 second timeout that falls back to typing. Typed addresses are never logged; the privacy page template mentions Google when it is on. `ADDRESS_LOOKUP_PROVIDER=fake` for local trials; `pnpm launch:check` warns when it's set to google with no key. No migration.
 - More ways to pay through Stripe (`docs/deploy.md`, "Payment methods"): checkout now offers every method turned on in the Stripe Dashboard (Apple Pay, Google Pay, Link, Klarna, iDEAL, Bancontact, EPS, SEPA Direct Debit...), not only cards. Redirect methods return to the order confirmation page, which handles paid, still confirming (safe to reload), not paid and cancelled, and links back to checkout with the cart kept. Asynchronous payments make the order once when they succeed; a cart can't be paid twice while one is confirming; the `payments` job records processing and late failures a missed webhook left behind. Subscription carts only get methods Stripe can save for renewals. `pnpm stripe:setup` also registers the shop's domain for Apple Pay, Google Pay and Link (no Apple file to host). Optional express buttons (`expressCheckout` in `src/shop.config.ts`, off by default) on the cart and product pages: delivery and tax priced on the server for the wallet's address, the same checks as Pay, refused if the total changed. The CSP adds Link's origins on checkout, cart (and product pages with express buttons) only. No migration.

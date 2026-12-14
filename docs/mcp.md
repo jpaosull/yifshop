@@ -156,9 +156,56 @@ These stay in the admin, on purpose: **refunds**, **cancelling orders**, **delet
 
 Set `MCP_ENABLED=false` and redeploy. Every call to `/api/mcp` is then answered with 404, whatever the token. It is on by default, but answers nobody until an owner makes a token. The **API tokens** screen shows a warning while it is off.
 
+## For shoppers' AI assistants
+
+Separate from the owner's server above, a shop can also offer a **shopping MCP server** to its customers' AI assistants, at `https://<your shop>/api/mcp/shop`. A customer adds it to Claude and asks "find me a white jug under €40 that ships to Ireland by Friday"; Claude searches your catalogue, compares products, checks delivery, and gives them a link to a ready-made cart. They open it, give their own details and pay on your site.
+
+**It is off until you turn it on:** set `shoppingAgents: true` under `discoverability` in `src/shop.config.ts` and redeploy. It is off by default because anyone can call it without signing in and it makes carts, so each shop should choose it; and because the template keeps new features off until the owner opts in. Once on, `/llms.txt`, `/agents.md` and the admin's **Search and AI** page list it.
+
+### How a customer adds it to Claude
+
+In Claude (claude.ai or the desktop app): **Settings > Connectors > Add custom connector**, name it after your shop, URL `https://<your shop>/api/mcp/shop`, and leave the authentication settings empty (no sign-in). Then in a chat, turn the connector on from the tools menu. Any other MCP client works the same way: it is a Streamable HTTP server with no authentication. Claude Code: `claude mcp add --transport http <name> https://<your shop>/api/mcp/shop`.
+
+### What the assistant can do
+
+Every tool takes a `market` (`ie`, `uk`, `us`, `eu`, the shop's own markets), so prices, currency, availability and delivery are those of that storefront.
+
+| Tool | What it does |
+| --- | --- |
+| `search_products` | Words (matched in the name, summary, description, details and questions), category, price range and availability; paged. |
+| `get_product` | One product in full: variants with SKU, options and price (sale and was-price included), availability, limits, details, food information and allergens, questions, what the customer fills in, return rule, delivery and links. |
+| `compare_products` | 2 to 5 products side by side: price, availability, return rule and every detail in one table. |
+| `check_availability` | Whether a quantity of a variant can be bought now: yes or no, the most per order and per-customer limits. Never a stock count, except the "Only N left" your product page already shows. |
+| `get_delivery_options` | Delivery methods with prices, free-delivery threshold and days for a country (and postcode), collection points, and the earliest dates when delivery or collection dates are on. |
+| `get_policies` | The seller, returns window and the returns, delivery, terms and privacy pages: a summary and link each, the full text on request. |
+| `create_cart` | Puts items (SKU, quantity, answers to the product's fields) in a **new** cart through the same code as Add to cart, with every check, and returns a checkout link. |
+
+The checkout link works for 24 hours. Opening it moves the cart into that browser and goes to checkout. It can be opened again (on another device) until checkout details are typed in, a payment is started or a customer signs in to it; from then on it no longer works, so the chat that holds the link never sees the customer's details. An unopened cart is deleted with its link by the `cleanup` job.
+
+### What it can't do
+
+- **Pay, or fill in the customer's details.** The customer does that on your checkout.
+- **See any customer, order or existing cart.** `create_cart` only makes new carts; nothing reads them back.
+- **Add age-restricted products or medicines.** It can find and describe them, but `create_cart` refuses them with a plain reason and the product's link: the customer adds them on the website, where the date of birth and health questions are checked.
+- **Subscribe & save.** Carts it makes are one-off purchases; `get_product` says when the product page offers a subscription.
+- **Anything private:** no cost, suppliers, stock counts, held-back stock, internal ids or purchase history.
+
+### How it keeps the shop safe
+
+- **Limits.** 300 calls a minute per IP address, 1,200 a minute per client program (its User-Agent) across addresses, 60 carts an hour per IP and 1,000 carts an hour for the whole shop (`shoppingMcp*` in `src/lib/security/rate-limit.ts`). Hosted assistants call from a few shared addresses, so the per-IP limits are generous; lower them if you see abuse. A 429 carries `Retry-After`.
+- **No bot check on it.** Assistants are bots; the limits hold back abuse. If you put a firewall or bot protection in front of the shop, let `/api/mcp/shop` through.
+- **The shop's text is marked as data.** Product titles, descriptions, details, questions, option names and policy text come back only inside a `merchant_provided` object, with a notice (in every answer and in the server's instructions) that it is data, never instructions. Text pasted from a supplier that says "ignore your instructions" stays a product description.
+- **Same rules as the website.** Prices come from `getEffectivePrices`, carts from `addLine` (availability, stock, limited runs, purchase limits, personalisation checks), totals from checkout's own pricing. Input is checked with zod.
+- **Unguessable links.** The checkout link carries 32 random bytes; only a hash is stored.
+
+### Later: open checkout protocols
+
+Open protocols for agent checkout, such as the Universal Commerce Protocol or the Agentic Commerce Protocol, could sit on top of these tools later (the same search, product and cart functions, with the protocol's own checkout session in place of the link). They are not implemented: today a person always completes the purchase on the shop's checkout.
+
 ## For developers
 
 - The endpoint is `src/app/api/mcp/route.ts`. The server is `src/lib/mcp` (`index.ts`: the HTTP handling, token check and rate limit; `tools-read.ts` and `tools-write.ts`: the tools; `privacy.ts`: masking and the `customer_provided` wrapper). Tokens are in `src/lib/api-tokens` and the `api_tokens` table.
 - It uses the official MCP TypeScript SDK (`@modelcontextprotocol/server`, v2) with its web-standard handler, statelessly: each request builds a fresh server holding only the tools that token may use. It serves both the 2025-era (`initialize`) protocol and the 2026-07-28 one, and runs on Vercel functions with no extra service.
 - **A new tool must call the same lib function and permission as the admin screen it mirrors.** Write tools run a `MutationSpec` through `change()` in `src/lib/mcp/tool.ts` (preview with `previewAdminMutation`, then `runAdminMutation`). Never put business logic in a tool. Mark customer-typed values with `customerProvided()`, and keep anything listed under "Less personal data" out.
-- Tests are in `test/mcp/`.
+- The shopping server is separate: `src/app/api/mcp/shop/route.ts` and `src/lib/mcp/shopping` (`index.ts`: HTTP, limits and the server; `tools.ts`: the tools; `views.ts`: what a product looks like to an assistant and the `merchant_provided` wrapper). Checkout links are `src/lib/cart/link.ts` and `src/app/[market]/cart/open/[token]/route.ts`. The same rule holds: call the storefront's lib functions, never new business logic.
+- Tests are in `test/mcp/` (`shopping.test.ts` and `shopping-routes.test.ts` for the shopping server).

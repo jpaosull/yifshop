@@ -18,6 +18,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { getCurrentCustomer } from "@/lib/auth/customer";
 import { listLines } from "@/lib/cart/cart";
+import { CART_LINK_MESSAGES } from "@/lib/cart/link";
 import { describeAnswers } from "@/lib/cart/personalisation";
 import { currentCart } from "@/lib/cart/session";
 import { lineTitle } from "@/lib/catalog";
@@ -53,8 +54,19 @@ function itemsText(n: number): string {
 }
 
 /** The visitor's cart, from the server-side cart its cookie points to. Prices are read fresh every time. */
-export default async function CartPage({ params }: PageProps<"/[market]/cart">) {
+export default async function CartPage({ params, searchParams }: PageProps<"/[market]/cart">) {
   const { market } = await params;
+  // A checkout link from an AI assistant that didn't work (./open/[token]/route.ts) says why here.
+  const linkParam = (await searchParams).link;
+  const linkNote =
+    typeof linkParam === "string" && Object.hasOwn(CART_LINK_MESSAGES, linkParam)
+      ? CART_LINK_MESSAGES[linkParam as keyof typeof CART_LINK_MESSAGES]
+      : null;
+  const linkAlert = linkNote ? (
+    <Alert className="mb-6 rounded-xl p-4">
+      <AlertDescription className="text-base text-foreground">{linkNote}</AlertDescription>
+    </Alert>
+  ) : null;
   const m = getMarket(market);
   if (!m) notFound();
   const db = getDb();
@@ -69,6 +81,7 @@ export default async function CartPage({ params }: PageProps<"/[market]/cart">) 
     return (
       <main id="main" className="mx-auto w-full max-w-[1200px] px-4 py-12 sm:px-6 sm:py-20">
         <CartCountSync market={m.code} count={0} />
+        {linkAlert}
         <div className="mx-auto flex max-w-[560px] flex-col items-center text-center">
           <h1 className="text-[clamp(32px,4.5vw,48px)] leading-none">Your cart is empty</h1>
           <p className="mt-4 text-lg leading-snug text-muted-foreground">
@@ -132,6 +145,7 @@ export default async function CartPage({ params }: PageProps<"/[market]/cart">) 
   return (
     <main id="main" className="mx-auto w-full max-w-[1200px] px-4 pt-8 pb-28 sm:px-6 lg:pt-12 lg:pb-20">
       <CartCountSync market={m.code} count={count} />
+      {linkAlert}
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
         <div>
           <h1 className="text-[clamp(32px,4.5vw,52px)] leading-none">Your cart</h1>

@@ -108,4 +108,17 @@ describe("agents.md", () => {
     expect(md).toContain("All AI crawlers may read the shop");
     expect(buildAgentsMd(BASE, { ...discoverability(), aiCrawlers: "block" })).toContain("No AI crawlers");
   });
+
+  it("lists the shopping MCP server only while it is on", async () => {
+    expect(buildAgentsMd(BASE, discoverability())).not.toContain("/api/mcp/shop");
+    const on = buildAgentsMd(BASE, { ...discoverability(), shoppingAgents: true });
+    expect(on).toContain(`\`${BASE}/api/mcp/shop\``);
+    expect(on).toContain("create_cart");
+    expect(on).toContain(`${RATE_LIMITS.shoppingMcpCartsPerIp.limit} carts an hour`);
+    const data = await loadShopData(db, BASE, { scope: { slugs: [] } });
+    expect(buildShopLlmsTxt(data, [])).not.toContain("/api/mcp/shop");
+    expect(buildShopLlmsTxt(data, [], { shoppingAgents: true })).toContain(
+      `[Shopping MCP server](${BASE}/api/mcp/shop)`,
+    );
+  });
 });

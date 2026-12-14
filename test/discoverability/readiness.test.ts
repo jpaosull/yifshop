@@ -38,6 +38,7 @@ describe("readiness report", () => {
     expect(check("feed-ie")).toBeDefined();
     expect(check("crawlers").status).toBe("info");
     expect(check("indexnow").detail).toMatch(/off/i);
+    expect(check("shopping-agents").detail).toMatch(/^Off\..*shoppingAgents.*\/api\/mcp\/shop/);
     // Example values left in shop.config.ts show as to do.
     expect(check("site-url")).toBeDefined();
     expect(percentText(0, 0)).toBe("nothing to check");

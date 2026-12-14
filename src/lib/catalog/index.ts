@@ -85,11 +85,31 @@ export type ProductScope = {
   category?: string;
   availability?: "available" | "preorder" | "coming_soon";
   search?: string;
+  /**
+   * Search more deeply (the shopping MCP server's search_products): every word of `search` must appear in the
+   * title, summary, search text, description, category, details or questions and answers.
+   */
+  searchDetails?: boolean;
   listedOnly?: boolean;
 };
 
 /** "50%_off" matches itself, not anything: LIKE's wildcards escaped. */
 const likeEscape = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+/** Every word (up to 8) somewhere in the product's text, its details or its questions and answers. */
+function detailSearch(search: string) {
+  const words = search.split(/\s+/).filter(Boolean).slice(0, 8);
+  const haystack = [
+    products.title,
+    products.summary,
+    products.searchText,
+    products.description,
+    products.category,
+    sql`${products.attributes}::text`,
+    sql`${products.faqs}::text`,
+  ];
+  return and(...words.map((w) => or(...haystack.map((c) => ilike(c, `%${likeEscape(w)}%`)))));
+}
 
 /**
  * Build the storefront shape of the live products in scope. A fixed number of queries whatever the size of
@@ -136,13 +156,14 @@ async function loadProducts(
         scope.slugs ? inArray(products.slug, [...new Set(scope.slugs)]) : undefined,
         scope.category ? eq(sql`lower(${products.category})`, scope.category.toLowerCase()) : undefined,
         scope.availability ? eq(products.availability, scope.availability) : undefined,
-        scope.search
+        scope.search && !scope.searchDetails
           ? or(
               ...[products.title, products.summary, products.searchText].map((c) =>
                 ilike(c, `%${likeEscape(scope.search!)}%`),
               ),
             )
           : undefined,
+        scope.search && scope.searchDetails ? detailSearch(scope.search) : undefined,
         scope.listedOnly
           ? or(
               eq(products.availability, "coming_soon"),

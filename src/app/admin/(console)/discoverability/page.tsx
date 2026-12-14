@@ -6,6 +6,7 @@ import { siteUrl } from "@/app/_brand/site";
 import { Progress } from "@/components/ui/progress";
 import { requireAdmin } from "@/lib/auth/admin/session";
 import { getDb } from "@/lib/db";
+import { SHOPPING_MCP_PATH, shoppingAgentsEnabled } from "@/lib/discoverability/config";
 import { type ReadinessCheck, readinessReport } from "@/lib/discoverability/readiness";
 import { MARKET_CODES, MARKETS } from "@/lib/markets";
 import { Badge, linkCls, Page, Section } from "../_components/ui";
@@ -74,6 +75,15 @@ export default async function DiscoverabilityPage() {
       note: `Google Merchant Center feed, ${MARKETS[c].name}`,
     })),
     { href: "/api/public/products", label: "Public API", note: "Read-only product search, version 1" },
+    ...(shoppingAgentsEnabled()
+      ? [
+          {
+            href: SHOPPING_MCP_PATH,
+            label: "Shopping MCP server",
+            note: "For customers' AI assistants: add it to Claude as a custom connector",
+          },
+        ]
+      : []),
     { href: "/sitemap.xml", label: "sitemap.xml", note: "Every public page, with its market versions" },
     { href: "/robots.txt", label: "robots.txt", note: "Which crawlers may read what" },
   ];

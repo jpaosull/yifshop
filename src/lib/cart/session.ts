@@ -38,6 +38,12 @@ export async function ensureCart(db: StoreDb, market: Market): Promise<CartRow> 
     currency: market.currency,
     customerId: owner.customerId,
   });
+  await setCartCookie(market, token);
+  return cart;
+}
+
+/** Point this browser's cart cookie for a market at a cart token (a new cart, or an opened checkout link). */
+export async function setCartCookie(market: Market, token: string): Promise<void> {
   (await cookies()).set(cartCookieName(market), token, {
     httpOnly: true,
     secure: isProd(),
@@ -45,5 +51,4 @@ export async function ensureCart(db: StoreDb, market: Market): Promise<CartRow> 
     path: "/",
     maxAge: CART_TTL_DAYS * 86_400,
   });
-  return cart;
 }

@@ -9,6 +9,7 @@ export const DISCOVERABILITY_DEFAULTS: DiscoverabilitySettings = {
   aiCrawlers: "allow",
   googleFeed: { restricted: false, medicines: false },
   indexNow: false,
+  shoppingAgents: false,
 };
 
 export function discoverability(config: Pick<ShopConfig, "discoverability"> = shop): DiscoverabilitySettings {
@@ -18,6 +19,14 @@ export function discoverability(config: Pick<ShopConfig, "discoverability"> = sh
     ...d,
     googleFeed: { ...DISCOVERABILITY_DEFAULTS.googleFeed, ...d?.googleFeed },
   };
+}
+
+/** The path of the shopping MCP server for customers' AI assistants (src/lib/mcp/shopping). */
+export const SHOPPING_MCP_PATH = "/api/mcp/shop";
+
+/** True when the owner turned on the shopping MCP server (discoverability.shoppingAgents; off by default). */
+export function shoppingAgentsEnabled(config: Pick<ShopConfig, "discoverability"> = shop): boolean {
+  return discoverability(config).shoppingAgents === true;
 }
 
 /**

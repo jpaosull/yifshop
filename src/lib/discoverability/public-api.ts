@@ -113,15 +113,21 @@ export async function getProductApi(
 export async function policiesApi(db: StoreExecutor, url: URL, origin: string): Promise<Response> {
   const parsed = marketQuery.safeParse(query(url));
   if (!parsed.success) return badRequest(parsed.error);
-  const m = parsed.data.market;
+  return apiJson({ version: PUBLIC_API_VERSION, ...(await shopPolicies(db, parsed.data.market, origin)) });
+}
+
+/**
+ * The seller, returns, delivery options, collection points and policy pages of one market: what the public
+ * API's /policies answers and the shopping MCP server's get_policies and get_delivery_options read.
+ */
+export async function shopPolicies(db: StoreExecutor, m: Market, origin: string) {
   const [avail, delivery, collection, texts] = await Promise.all([
     checkoutAvailability(db, m.code),
     listShippingOptions(db, m.key, m.currency),
     listCollectionPoints(db, m),
     policyTexts(m, origin),
   ]);
-  return apiJson({
-    version: PUBLIC_API_VERSION,
+  return {
     market: { ...marketInfo(m), takingOrders: avail.open, deliversTo: [...m.shipTo] },
     seller: {
       name: shop.name,
@@ -154,8 +160,9 @@ export async function policiesApi(db: StoreExecutor, url: URL, origin: string): 
     policies: texts.map((t) => ({
       slug: t.slug,
       title: t.title,
+      description: t.description,
       url: `${origin}${t.path}`,
       markdown: t.markdown,
     })),
-  });
+  };
 }

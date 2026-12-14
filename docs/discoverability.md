@@ -67,6 +67,10 @@ Read-only, no sign-in, CORS open (`GET` and `OPTIONS` only, no credentials), 60 
 
 A bad query gets a 400 with `error: "bad_request"` and the reason. Only what a product page already shows anyone is included: never cost, stock counts, purchase limits, suppliers, internal ids or anything about customers.
 
+## Shopping MCP server
+
+With `shoppingAgents: true` under `discoverability` in `src/shop.config.ts` (off by default), the shop also serves an MCP server for customers' AI assistants at `/api/mcp/shop`: no sign-in, Streamable HTTP, CORS open. Its tools search and compare products, check availability, delivery and policies, and make a cart the customer opens from a link to check out and pay. It reads the same data as this API, never anything private, and returns the shop's own text inside `merchant_provided`. `/llms.txt` and `/agents.md` list it only while it is on, and the Search and AI page says whether it is. Details, limits and how a customer adds it to Claude: [docs/mcp.md](mcp.md), "For shoppers' AI assistants".
+
 ## IndexNow
 
 Off by default. With `indexNow: true`, the `indexnow` job (daily on Vercel Cron, or `pnpm jobs run indexnow`) tells Bing, Yandex, Seznam, Naver and others about product pages published, changed (including a price) or taken down since the last run. What was sent is kept in `indexnow_products`, so a product is sent again only when it changes; a draft that was never live is never sent; a refused call is sent again next run, and admin saves never wait for it. The key is made from `BETTER_AUTH_SECRET`, or set your own with `INDEXNOW_KEY` (8 to 128 letters, digits or dashes). It does nothing while the shop's address is local or a `.test` name.
@@ -77,4 +81,4 @@ Off by default. With `indexNow: true`, the `indexnow` job (daily on Vercel Cron,
 
 ## Tests
 
-`test/discoverability/`: robots per setting, JSON-LD shape and escaping, canonical and hreflang, the sitemap, `llms.txt`, `llms-full.txt` and `agents.md` from test products, the feeds (well-formed XML, required fields, exclusions), the public API (nothing private, the limit, CORS), IndexNow with a fake endpoint, and the Search and AI report.
+`test/discoverability/`: robots per setting, JSON-LD shape and escaping, canonical and hreflang, the sitemap, `llms.txt`, `llms-full.txt` and `agents.md` from test products, the feeds (well-formed XML, required fields, exclusions), the public API (nothing private, the limit, CORS), the shopping MCP server listed only while on, IndexNow with a fake endpoint, and the Search and AI report.

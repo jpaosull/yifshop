@@ -8,7 +8,7 @@ import { listCategoryTemplates } from "@/lib/catalog/knowledge-admin";
 import { variantSellable } from "@/lib/catalog/sellable";
 import { MARKET_CODES, MARKETS } from "@/lib/markets";
 import { shop } from "@/shop.config";
-import { AI_CRAWLER_LABELS, discoverability } from "./config";
+import { AI_CRAWLER_LABELS, discoverability, SHOPPING_MCP_PATH } from "./config";
 import { loadGoogleFeed } from "./feeds";
 import { googleFeedProblems, validGtin } from "./google-feed";
 import { indexNowStatus } from "./indexnow";
@@ -288,6 +288,15 @@ export async function readinessReport(
     status: settings.searchEngines === "allow" ? "info" : "todo",
     detail: `Search engines: ${settings.searchEngines === "allow" ? "allowed" : "asked not to crawl (the shop won't appear in search)"}. AI crawlers: ${AI_CRAWLER_LABELS[settings.aiCrawlers].toLowerCase()}. Change discoverability in src/shop.config.ts.`,
     fix: { label: "robots.txt", href: "/robots.txt" },
+  });
+  checks.push({
+    key: "shopping-agents",
+    title: "Shopping assistants (MCP)",
+    status: "info",
+    detail: settings.shoppingAgents
+      ? `On. Customers can add ${shop.name} to Claude or another AI assistant as a connector at ${opts.origin}${SHOPPING_MCP_PATH}, to search, compare and check products and get a cart link to pay on your site. Age-restricted products and medicines are never put in a cart this way. Turn off with discoverability.shoppingAgents in src/shop.config.ts.`
+      : `Off. Turn on discoverability.shoppingAgents in src/shop.config.ts to let customers' AI assistants (Claude and others) search your products and make a cart for them to pay on your site, through ${opts.origin}${SHOPPING_MCP_PATH}. No sign-in, nothing private, rate limited.`,
+    fix: { label: "What agents may do (agents.md)", href: "/agents.md" },
   });
   const sent = await indexNowStatus(db);
   checks.push({

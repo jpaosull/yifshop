@@ -182,6 +182,12 @@ export interface ShopConfig {
      * down, through the `indexnow` job. Off by default; the key is made for you (INDEXNOW_KEY sets your own).
      */
     indexNow: boolean;
+    /**
+     * The shopping MCP server at /api/mcp/shop (docs/mcp.md, "For shoppers' AI assistants"): lets a
+     * customer's AI assistant search the catalogue, read products, delivery and policies, and make a cart
+     * the customer opens to check out and pay themselves. No sign-in. Off unless set to true.
+     */
+    shoppingAgents?: boolean;
   };
 }
 
@@ -244,5 +250,6 @@ export const shop: ShopConfig = {
     aiCrawlers: "allow",
     googleFeed: { restricted: false, medicines: false },
     indexNow: false,
+    shoppingAgents: false,
   },
 };

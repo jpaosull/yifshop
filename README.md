@@ -47,6 +47,7 @@ It checks your computer, gets the code, starts the database, asks what you sell 
 - **One command for everything.** `pnpm yifshop` lists every command the shop has, with help.
 - **Docs AI tools can read.** [`llms.txt`](llms.txt) points any AI tool at the real docs.
 - **Easy to find for search engines and AI assistants.** Every shop serves its own `llms.txt`, `agents.md`, a sitemap with every market, product structured data, a Google Merchant Center feed and a read-only public API, from live data. Choose which AI crawlers may read it. [More](docs/discoverability.md).
+- **Let customers shop through their own AI assistant.** Turn on the shopping MCP server and a customer can add your shop to Claude, ask it to find and compare products, and get a cart link to pay on your site. [More](docs/mcp.md#for-shoppers-ai-assistants).
 
 Setup for each tool is in [the AI toolkit guide](docs/ai-tools.md); the MCP server in detail in [docs/mcp.md](docs/mcp.md).
 
