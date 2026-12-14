@@ -75,6 +75,15 @@ export interface ShopConfig {
    */
   expressCheckout: { cart: boolean; product: boolean };
   /**
+   * Which ways to pay Stripe offers at checkout (src/lib/payments/methods.ts).
+   * - "cards" (the default): cards, plus Apple Pay, Google Pay and Link, which pay by card and confirm at
+   *   once. No redirects, no bank debits: an order is always paid when it is made.
+   * - "all": every method turned on in the Stripe Dashboard, including Klarna, iDEAL, Bancontact, EPS and
+   *   SEPA Direct Debit. Some leave the shop for the bank's page and some take days to confirm (the order is
+   *   made when they do; docs/deploy.md, "Payment methods").
+   */
+  paymentMethods: "cards" | "all";
+  /**
    * The parcel used for carrier labels when a shipment's weight isn't known (some variant has no weight), and
    * its size. Staff can change the weight when buying a label.
    */
@@ -217,6 +226,7 @@ export const shop: ShopConfig = {
     ],
   },
   expressCheckout: { cart: false, product: false },
+  paymentMethods: "cards",
   parcel: { weightGrams: 500, lengthCm: 30, widthCm: 20, heightCm: 10 },
   legal: {
     reviewed: false,

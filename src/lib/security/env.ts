@@ -11,12 +11,23 @@
 //    is also bundled for the browser, where this file (node:crypto, secrets) must never go.
 // Changing R2_PUBLIC_URL therefore needs a redeploy. NODE_ENV checks elsewhere are Next's build mode, not a
 // setting.
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { chooseMediaDriver, mediaPublicOrigin, r2ConfigFrom, r2Problems } from "@/lib/media/config";
 import { shop } from "@/shop.config";
 import { resolveDatabaseUrl } from "./database-url";
 
 const isProd = () => process.env.NODE_ENV === "production";
+
+/** What IndexNow accepts as a key: 8 to 128 letters, digits or dashes. */
+export const INDEXNOW_KEY_RE = /^[A-Za-z0-9-]{8,128}$/;
+
+/**
+ * The IndexNow key made from the auth secret when INDEXNOW_KEY isn't set: an HMAC with a fixed label, so the
+ * key (public, served at /indexnow-key.txt) says nothing about the secret and is used for nothing else.
+ */
+export function deriveIndexNowKey(authSecret: string): string {
+  return createHmac("sha256", authSecret).update("yifshop:indexnow-key:v1").digest("hex").slice(0, 32);
+}
 
 /** The photo storage settings (R2_*), as read here and nowhere else. */
 const r2Vars = () => ({
@@ -204,12 +215,11 @@ export const env = {
    */
   indexNowKey: () => {
     const own = optional("INDEXNOW_KEY")?.trim();
-    if (own && /^[A-Za-z0-9-]{8,128}$/.test(own)) return own;
-    return createHash("sha256")
-      .update(`indexnow:${secret("BETTER_AUTH_SECRET", "better-auth")}`)
-      .digest("hex")
-      .slice(0, 32);
+    if (own && INDEXNOW_KEY_RE.test(own)) return own;
+    return deriveIndexNowKey(secret("BETTER_AUTH_SECRET", "better-auth"));
   },
+  /** INDEXNOW_KEY as set (trimmed), or null: for `pnpm launch:check` to say when it is malformed. */
+  indexNowKeySetting: () => optional("INDEXNOW_KEY")?.trim() || null,
   /** Passkey relying party id: the bare host, e.g. example.com. */
   passkeyRpId: () => new URL(requiredInProd("BETTER_AUTH_URL", "http://localhost:3000")).hostname,
 };

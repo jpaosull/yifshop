@@ -9,6 +9,8 @@ export type LocationInput = {
   name: string;
   addressLines: string[];
   country: string | null;
+  /** State or region; a US collection point needs its state (where its sales are taxed and counted). */
+  region?: string | null;
   active: boolean;
   fulfilsOrders: boolean;
   /** Its stock counts towards what the website sells (needs fulfilsOrders). */
@@ -24,6 +26,7 @@ export async function listLocations(db: StoreExecutor) {
       name: locations.name,
       addressLines: locations.addressLines,
       country: locations.country,
+      region: locations.region,
       active: locations.active,
       fulfilsOrders: locations.fulfilsOrders,
       sellsOnline: locations.sellsOnline,
@@ -96,6 +99,15 @@ export async function updateLocation(
   if (before.collectionPoint && (!input.sellsOnline || !input.country)) {
     throw new InventoryError(
       "This location is a collection point, which must sell online and have a country. Stop collection here first.",
+    );
+  }
+  if (
+    before.collectionPoint &&
+    input.country === "US" &&
+    !(input.region === undefined ? before.region : input.region)
+  ) {
+    throw new InventoryError(
+      "This location is a US collection point, which needs its state: orders collected here are taxed there.",
     );
   }
   const losing = (before.active && !input.active) || (before.fulfilsOrders && !input.fulfilsOrders);

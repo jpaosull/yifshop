@@ -11,6 +11,7 @@ export type LocationDefaults = {
   name: string;
   addressLines: string[];
   country: string | null;
+  region?: string | null;
   active: boolean;
   fulfilsOrders: boolean;
   sellsOnline: boolean;
@@ -58,6 +59,21 @@ export function LocationForm({
             className="w-24 uppercase"
           />
           <FieldDescription>Two-letter code. Optional.</FieldDescription>
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="region">State or region</FieldLabel>
+          <Input
+            id="region"
+            name="region"
+            defaultValue={location.region ?? ""}
+            maxLength={40}
+            placeholder="CA"
+            className="w-32"
+          />
+          <FieldDescription>
+            For a US location, its two-letter state: orders collected here are taxed and counted there.
+            Optional elsewhere.
+          </FieldDescription>
         </Field>
         <Field>
           <FieldLabel htmlFor="priority">Priority</FieldLabel>

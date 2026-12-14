@@ -14,7 +14,7 @@ import { useEffect, useRef, useState } from "react";
 import { Separator } from "@/components/ui/separator";
 import type { ExpressLineItem, ExpressRate } from "@/lib/checkout/express";
 import { expressPayAction, expressQuoteAction } from "@/lib/checkout/express-actions";
-import { returnPath } from "@/lib/payments/methods";
+import { elementsMethodOptions, returnPath } from "@/lib/payments/methods";
 import { cn } from "@/lib/utils";
 
 export type ExpressSource =
@@ -82,6 +82,8 @@ export function ExpressCheckout({
         mode: "payment",
         amount: latest.current.initial.amountMinor,
         currency: currency.toLowerCase(),
+        // The same method types as the intent the server makes (src/lib/payments/methods.ts).
+        ...elementsMethodOptions(false),
       });
       elementsRef.current = elements;
       const ece = elements.create("expressCheckout", {

@@ -96,6 +96,28 @@ export async function findCart(
   return row;
 }
 
+/** The open cart a cookie token points at in this market, whoever owns it (callers check the owner). */
+export async function findOpenCartByToken(
+  db: StoreExecutor,
+  country: MarketKey,
+  token: string | null,
+): Promise<{ id: string } | null> {
+  if (!token || !TOKEN_SHAPE.test(token)) return null;
+  const [row] = await db
+    .select({ id: carts.id })
+    .from(carts)
+    .where(
+      and(
+        eq(carts.guestTokenHash, hashCartToken(token)),
+        eq(carts.market, country),
+        isNull(carts.convertedOrderId),
+        gt(carts.expiresAt, sql`now()`),
+      ),
+    )
+    .limit(1);
+  return row ?? null;
+}
+
 export async function createCart(
   db: StoreExecutor,
   opts: { country: MarketKey; currency: Currency; customerId: string | null },
@@ -112,6 +134,19 @@ export async function createCart(
     })
     .returning(cartCols);
   return { cart: row!, token };
+}
+
+/**
+ * Take a cart away from the visitor whose cookie points at it: its token is replaced by one nobody holds, so
+ * their next visit starts a fresh cart. Used when a payment for it moves to processing (a bank debit can take
+ * days): the order will be built from the payment's snapshot, and the visitor can keep shopping meanwhile
+ * instead of finding a cart that can't be paid and swallows what they add.
+ */
+export async function detachCart(db: StoreExecutor, cartId: string): Promise<void> {
+  await db
+    .update(carts)
+    .set({ guestTokenHash: hashCartToken(randomToken()), updatedAt: new Date() })
+    .where(eq(carts.id, cartId));
 }
 
 async function touch(db: StoreExecutor, cartId: string) {

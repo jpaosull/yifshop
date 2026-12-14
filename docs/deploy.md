@@ -109,9 +109,14 @@ The same command registers the shop's domain for Apple Pay, Google Pay and Link 
 
 ## Payment methods
 
-Checkout shows every way to pay you turn on in Stripe, not only cards. Stripe picks the ones that suit the customer's country, currency and amount.
+`paymentMethods` in `src/shop.config.ts` picks what checkout offers:
 
-- **Turn methods on** in the Stripe Dashboard: Settings, Payment methods. Cards, Apple Pay, Google Pay and Link are usually on already. Klarna, iDEAL, Bancontact, EPS, SEPA Direct Debit and others are one switch each (some ask for details first). Nothing changes in the shop's code.
+- `"cards"` (the default): cards, plus Apple Pay, Google Pay and Link, which are card payments and confirm at once. Nothing leaves the shop's page and nothing is still being confirmed days later.
+- `"all"`: every way to pay you turn on in Stripe. Stripe picks the ones that suit the customer's country, currency and amount.
+
+- **Turn methods on** (with `"all"`) in the Stripe Dashboard: Settings, Payment methods. Cards, Apple Pay, Google Pay and Link are usually on already. Klarna, iDEAL, Bancontact, EPS, SEPA Direct Debit and others are one switch each (some ask for details first). Nothing changes in the shop's code.
+- **While a payment is still being confirmed** (a bank debit), the cart can't be paid another way (card, offline, the age-checked checkout), and the visitor gets a fresh cart for anything else they add: the order is made from what they paid for. If the same cart still ends up paid twice, the second order is written (the money was taken) and a `duplicate_payment` exception asks staff to refund it.
+- **A delivery or collection date and a slow payment**: a bank debit can clear after the chosen day, or inside its notice. The order is still written, with a `due_date_passed` exception so someone contacts the customer. If your shop takes dated orders, `"cards"` avoids this.
 - **Methods that leave the shop** (a bank's page, Klarna) bring the customer back to the order confirmation page, which handles every outcome: paid (the order is shown), still confirming (bank debits can take a few days: the customer is told, and gets the confirmation email when it clears), and not paid or cancelled (back to checkout, cart kept, nothing charged). The webhook makes the order once, whichever comes first; the `payments` job catches anything a missed webhook left behind. A cart can't be paid twice while a payment is still being confirmed.
 - **Subscriptions** only offer methods Stripe can charge again for renewals: cards, Apple Pay, Google Pay, Link and SEPA Direct Debit (iDEAL and Bancontact are saved as SEPA Direct Debit). Pay-later methods such as Klarna, and EPS, are hidden for a cart with a subscription.
 - **Apple Pay** shows only on a registered domain served over HTTPS. `pnpm stripe:setup --url https://myshop.example` registers it (run it again with `https://www.myshop.example` if you use www too). Stripe handles Apple's merchant validation: there is no Apple file to host. Registering in live mode registers the domain in test mode as well.

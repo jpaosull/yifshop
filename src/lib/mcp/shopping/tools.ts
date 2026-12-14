@@ -24,7 +24,8 @@ import { publicMoney } from "@/lib/discoverability/public-product";
 import { DEFAULT_MARKET, getMarket, MARKET_CODES, MARKETS, type Market, marketPath } from "@/lib/markets";
 import { isCurrency, parseDecimal } from "@/lib/money";
 import { dueOptions } from "@/lib/scheduling/data";
-import { RATE_LIMITS, rateLimit } from "@/lib/security/rate-limit";
+import { isRateLimited, RATE_LIMITS, rateLimit } from "@/lib/security/rate-limit";
+import { rateLimitSubject } from "@/lib/security/request";
 import { sellLimits } from "@/lib/selling/data";
 import { sellableNow } from "@/lib/selling/rules";
 import { getSubscribeOffer } from "@/lib/subscriptions/settings";
@@ -110,7 +111,8 @@ const marketInfo = (m: Market) => ({
 
 /** A delivery method as the public API shows it (src/lib/discoverability/public-api.ts). */
 const deliveryMethod = (m: Market) => (o: ShippingOption) => ({
-  method: o.method,
+  // The method's name is the shop's own text.
+  ...merchantProvided({ method: o.method }),
   price: publicMoney(o.amountMinor, m),
   freeOver: o.freeOverMinor === null ? null : publicMoney(o.freeOverMinor, m),
   minDays: o.minDays,
@@ -498,7 +500,9 @@ const cartItem = z.object({
 
 /** Rolls the cart back with what went wrong for each item. */
 class CartRefused extends Error {
-  constructor(readonly problems: { sku: string; message: string; fields?: unknown }[]) {
+  constructor(
+    readonly problems: { sku: string; message: string; merchant_provided?: { fields: unknown } }[],
+  ) {
     super("cart refused");
   }
 }
@@ -521,16 +525,14 @@ const createCartTool = defineTool({
     if (!(await takingOrders(ctx.db, m)))
       throw new ShoppingError(`The shop isn't taking orders in ${m.name} at the moment.`);
 
-    // Carts strangers can make are limited per address and in total.
-    const ip = ctx.ip ?? "unknown";
+    // Carts strangers can make are limited per address and in total. The shop-wide ceiling counts only
+    // carts actually made (below), so refused attempts can't use it up for everyone; it is best effort.
     const perIp = await rateLimit(ctx.db, {
-      key: `shop-mcp:carts:ip:${ip}`,
+      key: `shop-mcp:carts:ip:${rateLimitSubject(ctx.ip)}`,
       ...RATE_LIMITS.shoppingMcpCartsPerIp,
     });
-    const total = perIp.ok
-      ? await rateLimit(ctx.db, { key: "shop-mcp:carts:all", ...RATE_LIMITS.shoppingMcpCartsTotal })
-      : null;
-    if (!perIp.ok || !total?.ok)
+    const totalRule = { key: "shop-mcp:carts:all", ...RATE_LIMITS.shoppingMcpCartsTotal };
+    if (!perIp.ok || (await isRateLimited(ctx.db, totalRule)))
       throw new ShoppingError(
         "Too many carts have been made through assistants just now. The customer can add the items on the website instead, or try again later.",
       );
@@ -562,9 +564,9 @@ const createCartTool = defineTool({
       );
 
     try {
-      return await ctx.db.transaction(async (tx) => {
+      const made = await ctx.db.transaction(async (tx) => {
         const { cart } = await createCart(tx, { country: m.key, currency: m.currency, customerId: null });
-        const problems: { sku: string; message: string; fields?: unknown }[] = [];
+        const problems: { sku: string; message: string; merchant_provided?: { fields: unknown } }[] = [];
         for (const r of resolved) {
           const added = await addLine(tx, cart, {
             productSlug: r.slug,
@@ -579,9 +581,10 @@ const createCartTool = defineTool({
               sku: r.sku,
               message:
                 added.error === "fields_invalid"
-                  ? "Some answers are missing or not valid: see fields, and the product's customerFields."
+                  ? "Some answers are missing or not valid: see merchant_provided.fields, and the product's customerFields."
                   : addLineMessage(added),
-              ...(added.fieldErrors ? { fields: added.fieldErrors } : {}),
+              // The errors quote the product's field labels: the shop's own text.
+              ...(added.fieldErrors ? merchantProvided({ fields: added.fieldErrors }) : {}),
             });
         }
         if (problems.length > 0) throw new CartRefused(problems);
@@ -599,7 +602,7 @@ const createCartTool = defineTool({
         return {
           checkoutUrl: `${ctx.origin}${marketPath(m.code, `/cart/open/${link.token}`)}`,
           linkExpiresAt: link.expiresAt.toISOString(),
-          instructions: `Give the customer this link. Opening it shows the cart at checkout, where they give their details, choose delivery and pay. It works for ${CART_LINK_HOURS} hours and only in one browser at a time; once they start checkout it stops working for anyone else.`,
+          instructions: `Give the customer this link. Opening it shows the cart at checkout, where they give their details, choose delivery and pay. It works for ${CART_LINK_HOURS} hours and only in one browser at a time; once they change the cart or start checkout it stops working for anyone else.`,
           market: marketInfo(m),
           cart: {
             lines: q.lines.map((l) => ({
@@ -618,6 +621,8 @@ const createCartTool = defineTool({
           },
         };
       });
+      await rateLimit(ctx.db, totalRule);
+      return made;
     } catch (err) {
       if (err instanceof CartRefused)
         throw new ShoppingError("Nothing was put in a cart: some items couldn't be added.", err.problems);

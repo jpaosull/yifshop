@@ -54,6 +54,32 @@ describe("Google feed", () => {
     expect(xml).not.toContain("identifier_exists");
   });
 
+  it("strips characters XML can't hold from every value, not only titles and descriptions", async () => {
+    const t = await richProduct(db);
+    const feed = await loadGoogleFeed(db, MARKETS.ie, BASE, { scope: { slugs: [t.slug] } });
+    const bad = "\u0001\u000b\ufffe\ud800";
+    // Shop text that reaches the feed as it is: the category, option values, a part number.
+    const item = {
+      ...feed.items[0]!,
+      productType: `Kitchen${bad}ware`,
+      color: `Bl${bad}ue`,
+      size: `L${bad}`,
+      mpn: `MPN${bad}-1`,
+    };
+    const xml = googleFeedXml([item], MARKETS.ie, BASE);
+    // No character XML 1.0 can't hold (controls other than tab and newlines, U+FFFE/U+FFFF, lone surrogates).
+    expect(xml.isWellFormed()).toBe(true);
+    expect([...xml].some((c) => /[\p{Cc}\uFFFE\uFFFF]/u.test(c) && !"\t\n\r".includes(c))).toBe(false);
+    expect(xml).toContain("<g:product_type>Kitchenware</g:product_type>");
+    expect(xml).toContain("<g:color>Blue</g:color>");
+    expect(xml).toContain("<g:mpn>MPN-1</g:mpn>");
+    expect(wellFormedXml(xml)).toBeNull();
+    // A character outside the basic plane is kept whole.
+    expect(googleFeedXml([{ ...item, color: "Teal 🌊" }], MARKETS.ie, BASE)).toContain(
+      "<g:color>Teal 🌊</g:color>",
+    );
+  });
+
   it("gives the regular price, the sale price and the sale's dates while a sale is on", async () => {
     const t = await richProduct(db);
     const startsAt = new Date(Date.now() - 86_400_000);

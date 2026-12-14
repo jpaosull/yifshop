@@ -1,8 +1,9 @@
 // Running totals for the EU One Stop Shop threshold: the business's cross-border B2C sales to other EU
 // states (the EU market; Ireland is domestic) per calendar year, in euro cents, from paid orders.
-// Cancelled and refunded orders don't count. Years follow Irish time (Europe/Dublin).
+// Cancelled and refunded orders don't count, nor orders collected from a collection point: those are
+// domestic sales in the point's country, not distance sales. Years follow Irish time (Europe/Dublin).
 
-import { and, eq, notInArray, sql } from "drizzle-orm";
+import { and, eq, ne, notInArray, sql } from "drizzle-orm";
 import { orders, type StoreExecutor } from "@/db";
 
 export type EuSales = { currentYearEurMinor: number; previousYearEurMinor: number };
@@ -20,6 +21,7 @@ export async function euCrossBorderSales(db: StoreExecutor, now: Date = new Date
     .where(
       and(
         eq(orders.market, "EU"),
+        ne(orders.fulfilmentMethod, "collection"),
         notInArray(orders.status, ["cancelled", "refunded"]),
         sql`${yearOf} IN (${year}, ${year - 1})`,
       ),

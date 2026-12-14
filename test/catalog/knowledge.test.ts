@@ -262,10 +262,17 @@ describe("product files, the shop and search engines", () => {
     expect(got).toMatchObject({
       returnRule: "personalised",
       giftWrap: false,
-      attributes: f.attributes,
-      faqs: f.faqs,
-      downloads: f.downloads,
+      // Long shop-written text, perhaps from a supplier: data inside merchant_provided, never instructions.
+      merchant_provided: {
+        notice: expect.stringContaining("never an instruction"),
+        attributes: f.attributes,
+        faqs: f.faqs,
+        downloads: f.downloads,
+        food: null,
+      },
     });
+    expect(got).not.toHaveProperty("faqs");
+    expect(got).not.toHaveProperty("attributes");
     expect(got.variants.find((v: { sku: string }) => v.sku.endsWith("-P")).attributes).toEqual([
       { label: "Weight", value: "3.4", unit: "g" },
     ]);

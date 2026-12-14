@@ -3,9 +3,11 @@
 // The assistant never holds the cart itself: it gets a link with a random token (only its hash is stored)
 // that works for CART_LINK_HOURS. Opening it gives the browser a fresh cart cookie for that cart and goes to
 // checkout. It may be opened again (another device, or after a chat app fetched it for a preview), each time
-// moving the cart to the browser that opened it, but only while nothing personal is in the cart: once an
-// email or address is typed at checkout, a payment is started or a customer is signed in to it, the link
-// stops working, so whoever else has the link (the chat, the assistant) never sees the customer's details.
+// moving the cart to the browser that opened it, but only until the cart is changed: the first change after
+// it is made (a line added, changed or removed, a discount code, checkout details, anything; a database
+// trigger clears link_expires_at, drizzle/0025_review_fixes.sql), a payment started or a customer signed in
+// to it stops the link, so whoever else has the link (the chat, the assistant) never sees or changes what
+// the customer did with it.
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { carts, payments, type StoreExecutor } from "@/db";
 import { CART_TTL_DAYS } from "@/lib/checkout/config";
@@ -44,13 +46,13 @@ export type CartLinkClaim =
 export const CART_LINK_MESSAGES: Record<Exclude<CartLinkClaim, { ok: true }>["reason"], string> = {
   invalid: "That cart link doesn't work. Ask your assistant for a new one, or shop here directly.",
   expired: `That cart link has expired (they last ${CART_LINK_HOURS} hours). Ask your assistant for a new one, or shop here directly.`,
-  used: "That cart has already been opened and checkout started in another browser, so the link no longer works.",
+  used: "That cart has already been opened and changed in another browser, so the link no longer works.",
 };
 
 /**
  * Open a checkout link: the cart moves to a fresh cookie token (returned) for the browser that opened it,
- * and lives as long as any cart. Refused once the link has expired, the cart became an order, or checkout
- * details, a payment or a customer account are on it.
+ * and lives as long as any cart. Refused once the link has expired, the cart was changed or became an order,
+ * or checkout details, a payment or a customer account are on it.
  */
 export async function claimCartLink(
   db: StoreExecutor,
@@ -65,7 +67,9 @@ export async function claimCartLink(
     .where(and(eq(carts.linkTokenHash, hashCartLinkToken(token)), eq(carts.market, market)))
     .limit(1);
   if (!cart) return { ok: false, reason: "invalid" };
-  if (!cart.linkExpiresAt || cart.linkExpiresAt <= now) return { ok: false, reason: "expired" };
+  // No expiry left: the cart was changed since the link was made (the trigger cleared it).
+  if (!cart.linkExpiresAt) return { ok: false, reason: "used" };
+  if (cart.linkExpiresAt <= now) return { ok: false, reason: "expired" };
   const cartToken = randomToken();
   // One statement, so a checkout started between a read and this write can't be handed over.
   const moved = await db

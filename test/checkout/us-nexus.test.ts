@@ -11,7 +11,7 @@ import {
   usSalesByState,
 } from "@/lib/tax/us-nexus";
 import { testDb } from "../support/db";
-import { isolatedYear, makePaidOrder, midYear } from "./helpers";
+import { makePaidOrder, midYear, unusedYear } from "./helpers";
 
 const db = testDb();
 const zero = { salesMinor: 0, orders: 0 };
@@ -64,7 +64,7 @@ describe("evaluateNexus", () => {
 
 describe("nexus report and alert", () => {
   it("sums paid US orders per state and raises one alert per state at 80%", async () => {
-    const year = isolatedYear();
+    const year = await unusedYear(db);
     const now = midYear(year, 6);
     // Georgia: $100k or 200 transactions. $85k this year → 85% (warning).
     await makePaidOrder(db, {

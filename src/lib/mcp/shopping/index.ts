@@ -10,8 +10,7 @@
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import type { StoreDb } from "@/db";
 import { RATE_LIMITS, type RateLimitRule, rateLimit } from "@/lib/security/rate-limit";
-import { clientIp, userAgent } from "@/lib/security/request";
-import { sha256Hex } from "@/lib/security/tokens";
+import { clientIp, clientIpKey } from "@/lib/security/request";
 import { TEMPLATE_VERSION } from "@/lib/template/version";
 import { shop } from "@/shop.config";
 import { SHOPPING_TOOLS, type ShoppingContext, ShoppingError } from "./tools";
@@ -108,14 +107,12 @@ export function shoppingMcpPreflight(): Response {
 
 export type ShoppingMcpDeps = { db: StoreDb; enabled: boolean; origin: string; now?: Date };
 
-/** The limits one request counts against: its IP, and its client software across IPs. */
+/**
+ * The limits one request counts against: its IP (an IPv6 address by its /64). Not its User-Agent: anyone can
+ * send any, so a bucket keyed on it only lets a stranger use up a real assistant's share.
+ */
 function requestLimits(request: Request): RateLimitRule[] {
-  const ip = clientIp(request.headers) ?? "unknown";
-  const ua = userAgent(request.headers) ?? "none";
-  return [
-    { key: `shop-mcp:ip:${ip}`, ...RATE_LIMITS.shoppingMcpPerIp },
-    { key: `shop-mcp:client:${sha256Hex(ua).slice(0, 32)}`, ...RATE_LIMITS.shoppingMcpPerClient },
-  ];
+  return [{ key: `shop-mcp:ip:${clientIpKey(request.headers)}`, ...RATE_LIMITS.shoppingMcpPerIp }];
 }
 
 /**

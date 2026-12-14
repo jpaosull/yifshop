@@ -45,7 +45,7 @@ discoverability: {
 
 - `aiCrawlers: "search-only"` keeps out crawlers that collect pages to train models (GPTBot, ClaudeBot, CCBot, Google-Extended, Applebot-Extended, Bytespider, meta-externalagent, Amazonbot, cohere-training-data-crawler) and lets in the ones that fetch pages to answer a question with a link back (OAI-SearchBot, ChatGPT-User, Claude-SearchBot, Claude-User, PerplexityBot, Perplexity-User). `"block"` keeps out both lists. The lists are in `src/lib/discoverability/config.ts`.
 - Every crawler let in gets the same rules: the shop, feeds, `llms.txt`, `agents.md` and `/api/public/`, never `/admin`, `/account`, `/api/` (other than the public API), carts, checkout or order pages.
-- Turnstile only guards forms (POST), and no rate limit applies to page, feed or text-file GETs, so crawlers are never blocked. Only the public API has a per-IP limit.
+- Turnstile only guards forms (POST), and no rate limit applies to pages or the small text files, so crawlers are never blocked. The public API has a per-IP limit, and so do the heavy files built from the whole catalogue (`products.json`, the Google feeds, `llms-full.txt`): 20 a minute per IP (`publicFilePerIp`), far more than any crawler needs from a file the CDN caches. Those files ignore any query they don't use by redirecting to the clean address (`?market=` stays on `products.json`), so `?x=1` can't get round the cache.
 
 ## The Google feed
 
@@ -73,7 +73,7 @@ With `shoppingAgents: true` under `discoverability` in `src/shop.config.ts` (off
 
 ## IndexNow
 
-Off by default. With `indexNow: true`, the `indexnow` job (daily on Vercel Cron, or `pnpm jobs run indexnow`) tells Bing, Yandex, Seznam, Naver and others about product pages published, changed (including a price) or taken down since the last run. What was sent is kept in `indexnow_products`, so a product is sent again only when it changes; a draft that was never live is never sent; a refused call is sent again next run, and admin saves never wait for it. The key is made from `BETTER_AUTH_SECRET`, or set your own with `INDEXNOW_KEY` (8 to 128 letters, digits or dashes). It does nothing while the shop's address is local or a `.test` name.
+Off by default. With `indexNow: true`, the `indexnow` job (daily on Vercel Cron, or `pnpm jobs run indexnow`) tells Bing, Yandex, Seznam, Naver and others about product pages published, changed (including a price) or taken down since the last run. What was sent is kept in `indexnow_products`, so a product is sent again only when it changes; a draft that was never live is never sent; a refused call is sent again next run, and admin saves never wait for it. The key is derived from `BETTER_AUTH_SECRET` with an HMAC and a fixed label (so the public key reveals nothing about the secret), or set your own with `INDEXNOW_KEY` (8 to 128 letters, digits or dashes; `pnpm launch:check` warns when it is set but isn't one, and it is then ignored). It does nothing while the shop's address is local or a `.test` name.
 
 ## The Search and AI page
 

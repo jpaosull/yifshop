@@ -13,6 +13,7 @@
 // its retrievePayment: a succeeded payment makes the order, a failed or cancelled one is recorded.
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lte } from "drizzle-orm";
 import { payments, type StoreDb } from "@/db";
+import { detachCart } from "@/lib/cart/cart";
 import { fulfilPayment } from "@/lib/orders/fulfil";
 import { PaymentGatewayError } from "@/lib/payments/gateway";
 import { getRestrictedPaymentProvider } from "@/lib/payments/restricted/registry";
@@ -133,7 +134,9 @@ async function moveOpen(
     .update(payments)
     .set({ status, updatedAt: new Date() })
     .where(and(eq(payments.id, id), isNull(payments.orderId), inArray(payments.status, [...from])))
-    .returning({ id: payments.id });
+    .returning({ id: payments.id, cartId: payments.cartId });
+  // Confirming can take days: the visitor gets a fresh cart meanwhile (the order comes from the snapshot).
+  if (status === "processing") for (const m of moved) if (m.cartId) await detachCart(db, m.cartId);
   return moved.length;
 }
 

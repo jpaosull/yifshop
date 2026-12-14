@@ -10,6 +10,7 @@ import { z } from "zod";
 import type { StoreExecutor } from "@/db";
 import type { Market } from "@/lib/markets";
 import { RATE_LIMITS, rateLimit } from "@/lib/security/rate-limit";
+import { rateLimitSubject } from "@/lib/security/request";
 import type { AddressLookupProvider, AddressSuggestion, FoundAddress } from "./types";
 
 /** Fewer characters than this return no matches without asking the provider. */
@@ -71,7 +72,7 @@ async function allowed(ctx: LookupContext): Promise<boolean> {
   if (!visitor.ok) return false;
   if (ctx.ip) {
     const ip = await rateLimit(ctx.db, {
-      key: `address-lookup:ip:${ctx.ip}`,
+      key: `address-lookup:ip:${rateLimitSubject(ctx.ip)}`,
       ...RATE_LIMITS.addressLookupPerIp,
     });
     if (!ip.ok) return false;

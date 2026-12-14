@@ -11,7 +11,12 @@ import type { CartRow } from "@/lib/cart/cart";
 import type { CheckoutDetails } from "@/lib/checkout/details";
 import type { FulfilmentChoice } from "@/lib/checkout/fulfilment-choice";
 import { hasRestricted, hasSubscription } from "@/lib/checkout/quote";
-import { type PrepareError, prepareCheckout } from "@/lib/checkout/start-payment";
+import {
+  hasProcessingPayment,
+  PROCESSING_MESSAGE,
+  type PrepareError,
+  prepareCheckout,
+} from "@/lib/checkout/start-payment";
 import { type ConfirmationState, loadAuthorisedOrder } from "@/lib/orders/confirmation";
 import { fulfilPayment, type NotifyDeps } from "@/lib/orders/fulfil";
 import type { AgeAnswer } from "@/lib/restricted/checkout";
@@ -66,6 +71,10 @@ export async function startRestrictedPayment(
     .transaction(async (tx): Promise<RestrictedStartResult> => {
       // Serialise Pay presses for this cart while the provider is called.
       await tx.execute(sql`SELECT id FROM ${carts} WHERE id = ${cart.id} FOR UPDATE`);
+      // A card payment for this cart is still being confirmed (a bank debit): never take a second one.
+      if (await hasProcessingPayment(tx, cart.id)) {
+        return { ok: false, error: "processing", message: PROCESSING_MESSAGE };
+      }
       const [open] = await tx
         .select({ id: payments.id, ref: payments.stripePaymentIntentId, amountMinor: payments.amountMinor })
         .from(payments)

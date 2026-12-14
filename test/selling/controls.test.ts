@@ -3,7 +3,7 @@
 // its own products, locations and buyers.
 import { and, eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { exceptions, inventoryLevels, orderLines, payments, productVariants } from "@/db";
+import { exceptions, inventoryLevels, orderLines, orders, payments, productVariants } from "@/db";
 import { cancelOrder, cancelOrderSpec } from "@/lib/admin-data/orders";
 import { ForbiddenError } from "@/lib/auth/admin/mutations";
 import { addLine, type CartRow } from "@/lib/cart/cart";
@@ -11,6 +11,7 @@ import { getShopProduct } from "@/lib/catalog";
 import { checkoutDetailsSchema } from "@/lib/checkout/details";
 import { priceCart } from "@/lib/checkout/pricing";
 import { startPayment } from "@/lib/checkout/start-payment";
+import { createAndShip } from "@/lib/fulfilment/core";
 import { allocateOrder, setHeldBack } from "@/lib/inventory";
 import { setHeldBackAction, setHeldBackSpec } from "@/lib/inventory/admin";
 import { bulkCountAction, bulkCountSpec } from "@/lib/inventory/bulk";
@@ -295,6 +296,48 @@ describe("a limited run", () => {
   });
 });
 
+describe("a refunded order", () => {
+  /** Pay for `quantity`, send `sent` of them, then refund the order in full. */
+  async function refundedAfterSending(p: TestProduct, quantity: number, sent: number, email?: string) {
+    const orderId = await pay(await cartWith(p, quantity), email);
+    await db.update(orders).set({ status: "processing" }).where(eq(orders.id, orderId));
+    const [line] = await db.select().from(orderLines).where(eq(orderLines.orderId, orderId));
+    if (sent > 0) {
+      await db.transaction((tx) =>
+        createAndShip(tx, {
+          orderId,
+          items: [{ orderLineId: line!.id, quantity: sent }],
+          tracking: { carrier: "An Post", trackingNumber: `RR${uid()}`, trackingUrl: null },
+          actor: SYSTEM,
+        }),
+      );
+    }
+    await db.update(orders).set({ status: "refunded" }).where(eq(orders.id, orderId));
+    return orderId;
+  }
+
+  it("frees in a limited run only the units that were never sent", async () => {
+    const p = await stocked(10);
+    await selling(p.variantId, { sellLimit: "5" });
+    await refundedAfterSending(p, 3, 2);
+    // 2 went out before the refund: they were sold, whatever came back.
+    expect((await sellLimits(db, [p.variantId])).get(p.variantId)).toMatchObject({ sold: 2, left: 3 });
+    // Refunded before anything was sent: all free again.
+    await refundedAfterSending(p, 2, 0);
+    expect((await sellLimits(db, [p.variantId])).get(p.variantId)).toMatchObject({ sold: 2, left: 3 });
+  });
+
+  it("still counts the units it sent against a limit per customer", async () => {
+    const p = await stocked(null);
+    await selling(p.variantId, { maxPerCustomer: "2", maxPerCustomerDays: "30" });
+    const email = `refunded-${uid()}@example.test`;
+    await refundedAfterSending(p, 2, 2, email);
+    // Sent, then refunded: the buyer had the two, so a third is still over the limit.
+    const again = await cartWith(p, 1);
+    expect(await priceCart(db, again, { email })).toMatchObject({ ok: false, reason: "lines" });
+  });
+});
+
 describe("purchase limits", () => {
   it("per order: refuses adding more than the limit, per variant and per product", async () => {
     const p = await stocked(null);
@@ -361,6 +404,32 @@ describe("purchase limits", () => {
 });
 
 describe("keep selling when out of stock", () => {
+  it("raises oversold when stock ran out between Pay and the order, even on a backorder variant", async () => {
+    const p = await stocked(1);
+    await selling(p.variantId, { backorder: "true", backorderExpected: "early March" });
+    // Priced with one in stock: the customer was told it's in stock, not on backorder.
+    const cart = await cartWith(p, 1);
+    const stripe = fakeGateway();
+    const started = await startPayment(
+      { db, gateway: stripe.gateway },
+      { cart, details: checkoutDetailsSchema(ie).parse({ ...ADDRESS.IE, email: `b-${uid()}@example.test` }) },
+    );
+    if (!started.ok) throw new Error(started.message);
+    expect(started.quote.lines[0]!.backordered).toBe(0);
+    // Someone else buys the last one meanwhile.
+    await pay(await cartWith(p, 1));
+    await handleStripeEvent(
+      { db, guestSecret: GUEST_SECRET, baseUrl: "http://localhost:3000", sendEmail: async () => {} },
+      intentEvent("payment_intent.succeeded", stripe.succeed(started.paymentIntentId)),
+    );
+    const [paid] = await db
+      .select({ orderId: payments.orderId })
+      .from(payments)
+      .where(eq(payments.stripePaymentIntentId, started.paymentIntentId));
+    const raised = await db.select().from(exceptions).where(eq(exceptions.orderId, paid!.orderId!));
+    expect(raised.map((e) => e.kind)).toEqual(["oversold"]);
+  });
+
   it("lets a variant at zero be bought, marks the line as a backorder and raises no oversold", async () => {
     const p = await stocked(1);
     const { cart: refused } = await makeCart(db, "IE");

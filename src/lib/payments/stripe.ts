@@ -92,8 +92,8 @@ export function createStripeGateway(secretKey: string): PaymentGateway {
             {
               amount: p.amountMinor,
               currency: p.currency.toLowerCase(),
-              // Every method the owner turned on in the Stripe Dashboard, redirect methods included
-              // (src/lib/payments/methods.ts). With setup_future_usage Stripe offers only methods it can save.
+              // Cards and wallets, or every method turned on in the Stripe Dashboard (shop.paymentMethods,
+              // src/lib/payments/methods.ts). With setup_future_usage Stripe offers only methods it can save.
               ...intentMethodParams(),
               metadata: p.metadata,
               description: p.description,

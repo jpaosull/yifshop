@@ -5,12 +5,13 @@
 // The order is built from the snapshot priced on the server when the intent amount was set (payments.quote),
 // never from the live cart. If Stripe's paid amount or currency differs from that snapshot, no order is made:
 // the payment is recorded and an exception is raised for support to refund or fix by hand.
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import {
   carts,
   discountRedemptions,
   discounts,
   exceptions,
+  locations,
   orderLines,
   orderStatusLog,
   orders,
@@ -41,7 +42,7 @@ import {
 import type { IntentInfo, PaymentGateway } from "@/lib/payments/gateway";
 import type { RestrictedPaymentProvider } from "@/lib/payments/restricted/types";
 import { dropSnapshotBirthDate } from "@/lib/restricted/erase";
-import { planCapacity, raiseOverCapacity } from "@/lib/scheduling/order";
+import { planCapacity, raiseDueDatePassed, raiseOverCapacity } from "@/lib/scheduling/order";
 import { planSellingOrder, raiseOverLimit } from "@/lib/selling/order";
 import { recordSubscriptionsForOrder, type SubscribedLine } from "@/lib/subscriptions/core";
 import { issueGuestAccessToken } from "./access";
@@ -134,13 +135,14 @@ export async function createOrderFromPayment(
     }
 
     const snap = parsed.data;
-    const { orderId, number, newsletterConfirmation } = await insertOrderFromSnapshot(tx, snap, {
-      status: "paid",
-      paymentId: pay.id,
-      actor: deps.actor,
-      reason: `Payment ${intent.id} succeeded`,
-      now,
-    });
+    const { orderId, number, newsletterConfirmation, otherOrderId } = await insertOrderFromSnapshot(
+      tx,
+      snap,
+      { status: "paid", paymentId: pay.id, actor: deps.actor, reason: `Payment ${intent.id} succeeded`, now },
+    );
+    // The cart was paid another way while this payment was confirming (offline, or another provider). The
+    // money was taken, so the order stands; staff refund one of the two.
+    if (otherOrderId) await raiseDuplicatePayment(tx, { id: orderId, number }, otherOrderId, intent.id);
     await tx
       .update(payments)
       .set({ status: "succeeded", stripeChargeId: intent.latestChargeId, updatedAt: now })
@@ -164,6 +166,27 @@ export async function createOrderFromPayment(
     await sendNewsletterConfirmation(newsletter, { sender: deps.sendEmail, baseUrl: deps.baseUrl });
   }
   return result;
+}
+
+/** A `duplicate_payment` exception: the cart this payment was for had already become another order. */
+async function raiseDuplicatePayment(
+  tx: StoreTx,
+  order: { id: string; number: string },
+  otherOrderId: string,
+  paymentIntentId: string,
+) {
+  const [other] = await tx.select({ number: orders.number }).from(orders).where(eq(orders.id, otherOrderId));
+  await tx
+    .insert(exceptions)
+    .values({
+      orderId: order.id,
+      stage: "payment",
+      kind: "duplicate_payment",
+      message: `Order ${order.number} was paid (${paymentIntentId}) for a cart that had already become order ${other?.number ?? otherOrderId}. The customer paid twice: refund one of the two orders.`,
+      details: { paymentIntentId, otherOrderId, otherOrderNumber: other?.number ?? null },
+      dedupeKey: `duplicate_payment:${order.id}`,
+    })
+    .onConflictDoNothing({ target: exceptions.dedupeKey });
 }
 
 /**
@@ -209,7 +232,13 @@ export async function insertOrderFromSnapshot(
     /** False for a subscription's renewal: its lines belong to the subscription that already exists. */
     recordSubscriptions?: boolean;
   },
-): Promise<{ orderId: string; number: string; newsletterConfirmation: NewsletterConfirmation | null }> {
+): Promise<{
+  orderId: string;
+  number: string;
+  newsletterConfirmation: NewsletterConfirmation | null;
+  /** The order the snapshot's cart had already become (paid another way), or null. */
+  otherOrderId: string | null;
+}> {
   const q = snap.quote;
   // Medicines: the buyer's keys for limits over time, re-checked under a lock (src/lib/medicines/order.ts).
   const med = await planMedicineOrder(tx, snap, opts.now);
@@ -219,6 +248,15 @@ export async function insertOrderFromSnapshot(
   const overCapacity = await planCapacity(tx, snap);
   const f = snap.fulfilment;
   const collection = f?.method === "collection" && f.locationId ? f : null;
+  // A collected sale is taxed and counted (the US nexus watcher) where it is handed over: the point's state.
+  const pointRegion = collection
+    ? ((
+        await tx
+          .select({ region: locations.region })
+          .from(locations)
+          .where(eq(locations.id, collection.locationId!))
+      )[0]?.region ?? null)
+    : null;
   const number = await nextOrderNumber(tx);
   const books = eurBooks(q.totalMinor, q.currency);
 
@@ -262,7 +300,7 @@ export async function insertOrderFromSnapshot(
       // Tax follows where the goods are handed over: the delivery country (for the EU market, the member
       // state delivered to), or the collection point's country.
       taxCountry: q.destinationCountry,
-      taxRegion: collection ? null : (snap.shippingAddress.region ?? null),
+      taxRegion: collection ? pointRegion : (snap.shippingAddress.region ?? null),
       sellerVatNumber: q.market === "GB" ? ukVatNumber() : null,
       taxScheme: q.taxScheme ?? null,
       // Age-restricted items: what the customer declared, and the checks the order must pass.
@@ -357,6 +395,8 @@ export async function insertOrderFromSnapshot(
   if (f?.dueDate && overCapacity.length > 0) {
     await raiseOverCapacity(tx, { id: orderId, number, dueDate: f.dueDate }, overCapacity);
   }
+  // A slow payment (a bank debit) can go through after the chosen day, or too close to it.
+  if (f?.dueDate) await raiseDueDatePassed(tx, { id: orderId, number }, snap, opts.now);
   // Subscribe & save lines: a pending subscription each, started in Stripe after the commit.
   if (subscribed.length > 0) {
     await recordSubscriptionsForOrder(tx, { orderId, snapshot: snap, lines: subscribed, now: opts.now });
@@ -409,12 +449,22 @@ export async function insertOrderFromSnapshot(
   if (med) await dropSnapshotAnswers(tx, opts.paymentId);
   // Likewise the date of birth: the order holds it now (erased with the account there).
   if (snap.age) await dropSnapshotBirthDate(tx, opts.paymentId);
-  // A subscription renewal has no cart (cartId "").
+  // A subscription renewal has no cart (cartId ""). A cart that already became another order keeps that
+  // one: this order then paid for the same cart twice (the caller raises it for a refund).
+  let cartOrderId: string | null = null;
   if (snap.cartId) {
-    await tx
+    const converted = await tx
       .update(carts)
       .set({ convertedOrderId: orderId, updatedAt: opts.now })
-      .where(eq(carts.id, snap.cartId));
+      .where(and(eq(carts.id, snap.cartId), isNull(carts.convertedOrderId)))
+      .returning({ id: carts.id });
+    if (converted.length === 0) {
+      const [c] = await tx
+        .select({ orderId: carts.convertedOrderId })
+        .from(carts)
+        .where(eq(carts.id, snap.cartId));
+      cartOrderId = c?.orderId ?? null;
+    }
   }
   // Newsletter consent given with this order: stored with the order, so it rolls back with it. Subscribes
   // only a signed-in customer's own verified address; anyone else gets a confirmation email (double opt-in).
@@ -429,7 +479,7 @@ export async function insertOrderFromSnapshot(
     });
     newsletterConfirmation = consent.confirmation;
   }
-  return { orderId, number, newsletterConfirmation };
+  return { orderId, number, newsletterConfirmation, otherOrderId: cartOrderId };
 }
 
 /**

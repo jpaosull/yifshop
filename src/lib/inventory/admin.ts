@@ -37,6 +37,11 @@ const locationFields = {
     .optional()
     .transform((v) => (v?.trim() ? v : undefined))
     .pipe(zCountry.optional()),
+  region: z
+    .string()
+    .max(40)
+    .optional()
+    .transform((v) => (v?.trim() ? v.trim() : null)),
   active: zBool,
   fulfilsOrders: zBool,
   sellsOnline: zBool,
@@ -48,6 +53,8 @@ const toLocation = (i: z.output<z.ZodObject<typeof locationFields>>) => ({
   name: i.name,
   addressLines: i.addressLines,
   country: i.country ?? null,
+  // A US state is stored as its upper-case code (the US nexus watcher groups by it).
+  region: i.region && i.country === "US" ? i.region.toUpperCase() : (i.region ?? null),
   active: i.active,
   fulfilsOrders: i.fulfilsOrders,
   sellsOnline: i.sellsOnline,
@@ -88,6 +95,7 @@ export async function updateLocationAction({
       name: before.name,
       addressLines: before.addressLines,
       country: before.country,
+      region: before.region,
       active: before.active,
       fulfilsOrders: before.fulfilsOrders,
       sellsOnline: before.sellsOnline,

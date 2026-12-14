@@ -331,6 +331,9 @@ export async function saveCollectionPoint(tx: StoreTx, locationId: string, input
     if (!before.country) {
       throw new UserError("Give the location its country first: collected orders are taxed there");
     }
+    if (before.country === "US" && !before.region) {
+      throw new UserError("Give the location its state first: collected orders are taxed there");
+    }
     if (Object.keys(input.collectionFees).length === 0) {
       throw new UserError("Give a collection fee (0 for free) for at least one market");
     }

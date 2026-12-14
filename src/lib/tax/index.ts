@@ -36,6 +36,11 @@ export type TaxInput = {
   euSales?: { currentYearEurMinor: number; previousYearEurMinor: number };
   /** EU market only: the value of this sale in euro cents (counts towards the threshold). */
   saleEurMinor?: number;
+  /**
+   * Collected from a collection point in `country` (click and collect): the goods are handed over there, so
+   * it is a domestic sale in that country, never a distance sale (no OSS threshold applies).
+   */
+  collection?: boolean;
 };
 
 /** Which VAT rules produced the result, recorded on the quote for the filing report. */
@@ -148,6 +153,17 @@ export class EuOssVatCalculator implements TaxCalculator {
     if (input.market !== "EU") throw new MoneyError(`EU calculator got ${input.market}`);
     const dest = input.country.toUpperCase();
     if (dest === "IE") throw new MoneyError("Irish deliveries use the IE market");
+    // Collected at a point in another member state: a domestic sale there, at that country's rate, and not
+    // part of the cross-border total (src/lib/tax/eu-oss.ts). Check with your accountant.
+    if (input.collection) {
+      const rate = EU_STANDARD_VAT_BP[dest];
+      if (rate === undefined) throw new MoneyError(`${dest} is not an EU member state`);
+      return {
+        ...inclusiveVat(input, dest, () => rate),
+        provisional: !EU_RATES_CONFIRMED_BY_ACCOUNTANT,
+        scheme: "domestic",
+      };
+    }
     if (!input.euSales || input.saleEurMinor === undefined) {
       throw new MoneyError("EU tax needs this year's cross-border sales (euSales) and the sale value");
     }

@@ -8,7 +8,7 @@ import { sql } from "drizzle-orm";
 import { exceptions, type StoreTx } from "@/db";
 import type { CheckoutSnapshot } from "@/lib/checkout/start-payment";
 import type { MarketKey } from "@/lib/markets";
-import { capacityProblems } from "./data";
+import { capacityProblems, dueDatePassed } from "./data";
 
 /** Lock the order's day and return what would be over capacity with it. Empty when it has no date. */
 export async function planCapacity(tx: StoreTx, snap: CheckoutSnapshot): Promise<string[]> {
@@ -21,6 +21,40 @@ export async function planCapacity(tx: StoreTx, snap: CheckoutSnapshot): Promise
     lines: snap.quote.lines,
     due: { date: f.dueDate, slotId: f.slotId, slotStart: f.slotStart, slotEnd: f.slotEnd },
   });
+}
+
+/**
+ * A `due_date_passed` exception when the order's day has gone by (or its notice can't be given any more) by
+ * the time the order is written: a slow payment (a bank debit) succeeded late. The order is kept (it is
+ * paid); a person agrees another day with the customer, or cancels and refunds it.
+ */
+export async function raiseDueDatePassed(
+  tx: StoreTx,
+  order: { id: string; number: string },
+  snap: CheckoutSnapshot,
+  now: Date,
+): Promise<void> {
+  const f = snap.fulfilment;
+  if (!f?.dueDate) return;
+  const why = await dueDatePassed(tx, {
+    market: snap.quote.market as MarketKey,
+    method: f.method,
+    lines: snap.quote.lines,
+    due: { date: f.dueDate, slotId: f.slotId, slotStart: f.slotStart, slotEnd: f.slotEnd },
+    now,
+  });
+  if (!why) return;
+  await tx
+    .insert(exceptions)
+    .values({
+      orderId: order.id,
+      stage: "capacity",
+      kind: "due_date_passed",
+      message: `Order ${order.number} is due ${f.dueDate}, but ${why}. Agree another day with the customer, or cancel and refund it.`,
+      details: { dueDate: f.dueDate, slotStart: f.slotStart, reason: why },
+      dedupeKey: `due_date_passed:${order.id}`,
+    })
+    .onConflictDoNothing({ target: exceptions.dedupeKey });
 }
 
 /** One `over_capacity` exception for the order, for a person to decide. */

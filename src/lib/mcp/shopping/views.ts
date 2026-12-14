@@ -129,7 +129,7 @@ export function productDetail(
       rule: p.returnRule,
       ...merchantProvided({ note: returnRuleText(p.returnRule, p.returnNote) }),
     },
-    downloads: pub.downloads ?? [],
+    downloads: (pub.downloads ?? []).map((d) => ({ url: d.url, ...merchantProvided({ name: d.name }) })),
     ...merchantProvided({
       title: p.title,
       summary: p.summary,

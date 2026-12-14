@@ -102,11 +102,11 @@ async function start(cart: CartRow, now: Date, fulfilment: FulfilmentChoice | nu
   return { stripe, started };
 }
 
-/** The webhook for a started payment: it makes the order. */
-async function complete(s: Awaited<ReturnType<typeof start>>) {
+/** The webhook for a started payment: it makes the order (`now`: when the payment went through). */
+async function complete(s: Awaited<ReturnType<typeof start>>, now?: Date) {
   if (!s.started.ok) throw new Error(s.started.message);
   await handleStripeEvent(
-    { db, guestSecret: GUEST_SECRET, baseUrl: "http://localhost:3000", sendEmail: async () => {} },
+    { db, guestSecret: GUEST_SECRET, baseUrl: "http://localhost:3000", sendEmail: async () => {}, now },
     intentEvent("payment_intent.succeeded", s.stripe.succeed(s.started.paymentIntentId)),
   );
   const [p] = await db
@@ -300,5 +300,33 @@ describe("capacity", () => {
     expect(raised).toHaveLength(1);
     expect(raised[0]).toMatchObject({ orderId: b.id, stage: "capacity" });
     expect(raised[0]?.message).toContain("fully booked");
+  });
+
+  it("a slow payment that goes through after the day (or inside its notice): kept, with an exception", async () => {
+    const p = await makeProduct(db, { fields: [] });
+    const { now, today } = freshNow();
+    await setDates({ minNoticeDays: "2" });
+    const day = addDays(today, 3);
+    const passed = async (paidAt: Date) => {
+      const o = await complete(
+        await start(await cartWith(p), now, { method: "delivery", dueDate: day }),
+        paidAt,
+      );
+      expect(o).toMatchObject({ dueDate: day, status: expect.any(String) });
+      return db
+        .select()
+        .from(exceptions)
+        .where(and(eq(exceptions.orderId, o.id), eq(exceptions.kind, "due_date_passed")));
+    };
+    // Paid at once: nothing to say.
+    expect(await passed(now)).toEqual([]);
+    // A bank debit that confirms two days later: the day is now inside its 2 days' notice.
+    const late = await passed(new Date(now.getTime() + 2 * 86_400_000));
+    expect(late).toHaveLength(1);
+    expect(late[0]).toMatchObject({ stage: "capacity", status: "open" });
+    expect(late[0]!.message).toContain("notice");
+    // One that confirms after the day itself.
+    const gone = await passed(new Date(now.getTime() + 5 * 86_400_000));
+    expect(gone[0]!.message).toContain("already gone by");
   });
 });

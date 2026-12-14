@@ -1,8 +1,9 @@
 // The database side of the selling rules (./rules.ts): units sold since a limited run started, a product's and
 // variant's purchase limits, and a buyer's earlier orders for limits per customer.
-import { and, eq, gt, inArray, isNotNull, notInArray, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, ne, or, type SQL, sql } from "drizzle-orm";
 import { orderLines, orders, products, productVariants, type StoreExecutor } from "@/db";
 import { type BuyerIdentity, identityKnown } from "@/lib/buyers/identity";
+import { sentUnits } from "@/lib/returns/core";
 import {
   checkPurchaseLimits,
   type LimitLine,
@@ -13,8 +14,19 @@ import {
   sellLimitLeft,
 } from "./rules";
 
-/** Orders in these states don't count: nothing was (or will be) sent, so their units are free again. */
-export const NOT_SOLD = ["cancelled", "refunded"] as const;
+/**
+ * Units of an order line (`ol`, joined to its order `o`) that count as sold: on a refunded order only what
+ * had already been sent (a refund doesn't bring those back; the returns code's sentUnits), else every unit
+ * not cancelled. Units sent back on a return still count, refunded or not, so a partial return and a full
+ * refund agree. A cancelled order counts nothing.
+ */
+function soldUnits(ol: SQL, o: SQL): SQL<number> {
+  return sql<number>`CASE
+    WHEN ${o}.status = 'cancelled' THEN 0
+    WHEN ${o}.status = 'refunded' THEN LEAST((${sentUnits(sql`${ol}.id`)}), ${ol}.quantity - ${ol}.quantity_cancelled)
+    ELSE ${ol}.quantity - ${ol}.quantity_cancelled
+  END`;
+}
 
 export type SellLimitState = {
   limit: number;
@@ -27,7 +39,8 @@ export type SellLimitState = {
 
 /**
  * Each variant's limited run, if it has one: units sold on orders placed since it was set or reset (not
- * cancelled or refunded; cancelled units of a line don't count), and what is left. Variants without a sell
+ * cancelled; on a refunded order only units already sent; cancelled units of a line don't count), and what
+ * is left. Variants without a sell
  * limit are left out. `excludeOrderId`: an order not to count (the one being checked).
  */
 export async function sellLimits(
@@ -44,11 +57,11 @@ export async function sellLimits(
       from: productVariants.sellLimitFrom,
       name: productVariants.sellLimitName,
       sold: sql<number>`(
-        SELECT coalesce(sum(ol.quantity - ol.quantity_cancelled), 0)::int
+        SELECT coalesce(sum(${soldUnits(sql`ol`, sql`o`)}), 0)::int
         FROM ${orderLines} ol JOIN ${orders} o ON o.id = ol.order_id
         WHERE ol.variant_id = ${productVariants}.id
           AND o.placed_at >= ${productVariants}.sell_limit_from
-          AND o.status NOT IN ('cancelled', 'refunded')
+          AND o.status <> 'cancelled'
           ${excludeOrderId ? sql`AND o.id <> ${excludeOrderId}` : sql``}
       )`,
     })
@@ -101,7 +114,8 @@ export async function loadPurchaseLimits(
 
 /**
  * The buyer's order lines of these products placed in the last `days` days, matched by account, email key or
- * address key (any one is enough), on orders not cancelled or refunded. Empty when the buyer isn't known.
+ * address key (any one is enough), on orders not cancelled (a refunded order counts only the units it had
+ * sent). Empty when the buyer isn't known.
  */
 export async function purchaseHistory(
   db: StoreExecutor,
@@ -121,8 +135,7 @@ export async function purchaseHistory(
       orderId: orders.id,
       productId: orderLines.productId,
       variantId: orderLines.variantId,
-      quantity: orderLines.quantity,
-      cancelled: orderLines.quantityCancelled,
+      sold: sql<number>`(${soldUnits(sql`order_lines`, sql`orders`)})::int`,
       placedAt: orders.placedAt,
     })
     .from(orderLines)
@@ -131,16 +144,16 @@ export async function purchaseHistory(
       and(
         inArray(orderLines.productId, [...new Set(productIds)]),
         gt(orders.placedAt, new Date(now.getTime() - days * 86_400_000)),
-        notInArray(orders.status, [...NOT_SOLD]),
+        ne(orders.status, "cancelled"),
         or(...match),
       ),
     );
   return rows
-    .filter((r) => r.orderId !== excludeOrderId && r.quantity - r.cancelled > 0)
+    .filter((r) => r.orderId !== excludeOrderId && Number(r.sold) > 0)
     .map((r) => ({
       productId: r.productId,
       variantId: r.variantId,
-      quantity: r.quantity - r.cancelled,
+      quantity: Number(r.sold),
       placedAt: r.placedAt,
     }));
 }

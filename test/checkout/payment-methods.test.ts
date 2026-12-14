@@ -3,22 +3,24 @@
 // checkout's server-side quote and confirm, and the Content-Security-Policy on payment pages only. Against the
 // fake Stripe: nothing leaves the process.
 import { readFileSync } from "node:fs";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { carts, orders, payments } from "@/db";
+import { carts, exceptions, orders, payments } from "@/db";
 import type { OutboundEmail } from "@/lib/auth/email";
-import { addLine, type CartRow } from "@/lib/cart/cart";
+import { addLine, type CartRow, findCart } from "@/lib/cart/cart";
 import { checkoutDetailsSchema } from "@/lib/checkout/details";
 import { expressLineItems, expressQuote, startExpressPayment } from "@/lib/checkout/express";
 import { expressBlockedReason } from "@/lib/checkout/express-rules";
 import { priceCart } from "@/lib/checkout/pricing";
-import { startPayment } from "@/lib/checkout/start-payment";
+import { PROCESSING_MESSAGE, startPayment } from "@/lib/checkout/start-payment";
 import { getMarket } from "@/lib/markets";
 import { lookupConfirmation } from "@/lib/orders/confirmation";
+import { placeOfflineOrder } from "@/lib/orders/offline";
 import { elementsMethodOptions, intentMethodParams, setupFutureUsageFor } from "@/lib/payments/methods";
 import { handleStripeEvent } from "@/lib/payments/webhook";
 import { buildCsp, cspModeFor, isPaymentPage } from "@/lib/security/csp";
 import { processWebhookOnce } from "@/lib/security/webhooks";
+import { shop } from "@/shop.config";
 import { paymentDomainFor, planPaymentDomain } from "../../scripts/stripe-events";
 import { testDb } from "../support/db";
 import { ADDRESS, alnum, fakeGateway, intentEvent, makeCart, makeProduct } from "./helpers";
@@ -73,21 +75,31 @@ function webhook(stripe: ReturnType<typeof fakeGateway>) {
 }
 
 describe("payment methods: what Stripe is asked to offer", () => {
-  it("allows redirect methods on every intent", () => {
-    expect(intentMethodParams()).toEqual({ automatic_payment_methods: { enabled: true } });
-    // The gateway no longer pins Stripe to cards-without-redirects anywhere.
-    expect(readFileSync("src/lib/payments/stripe.ts", "utf8")).not.toContain("allow_redirects");
-    expect(readFileSync("src/components/checkout/CheckoutForm.tsx", "utf8")).not.toContain(
-      "allowedPaymentMethodTypes",
+  it("offers cards and wallets only by default, so an existing shop gets nothing new on update", () => {
+    expect(shop.paymentMethods).toBe("cards");
+    // Cards (Apple Pay and Google Pay are cards to Stripe) and Link: they confirm at once, no redirects.
+    expect(intentMethodParams()).toEqual({ payment_method_types: ["card", "link"] });
+    expect(elementsMethodOptions(false)).toEqual({ paymentMethodTypes: ["card", "link"] });
+    // The express buttons' element asks for the same types as the intent.
+    expect(readFileSync("src/components/checkout/ExpressCheckout.tsx", "utf8")).toContain(
+      "elementsMethodOptions(false)",
     );
+  });
+
+  it('"all" allows every method turned on in Stripe, redirect and bank methods included', () => {
+    expect(intentMethodParams("all")).toEqual({ automatic_payment_methods: { enabled: true } });
+    expect(elementsMethodOptions(false, "all")).toEqual({});
+    expect(readFileSync("src/lib/payments/stripe.ts", "utf8")).not.toContain("allow_redirects");
   });
 
   it("offers a subscription cart only methods Stripe can save for renewals", () => {
     expect(setupFutureUsageFor(true)).toBe("off_session");
-    expect(elementsMethodOptions(true)).toEqual({ setupFutureUsage: "off_session" });
-    // An ordinary cart: everything the owner turned on, pay-later and bank methods included.
+    expect(elementsMethodOptions(true, "all")).toEqual({ setupFutureUsage: "off_session" });
+    expect(elementsMethodOptions(true, "cards")).toEqual({
+      paymentMethodTypes: ["card", "link"],
+      setupFutureUsage: "off_session",
+    });
     expect(setupFutureUsageFor(false)).toBeNull();
-    expect(elementsMethodOptions(false)).toEqual({});
   });
 
   it("doesn't save the payment method for an ordinary cart", async () => {
@@ -372,5 +384,94 @@ describe("stripe:setup domain registration (Apple Pay, Google Pay, Link)", () =>
 
   it("serves no Apple Pay verification file: Stripe validates registered domains itself", () => {
     expect(() => readFileSync("public/.well-known/apple-developer-merchantid-domain-association")).toThrow();
+  });
+});
+
+describe("a payment still confirming (a bank debit)", () => {
+  /** A cart with an item, its cookie token, and a started card payment. */
+  async function startedWithToken(stripe = fakeGateway()) {
+    const p = await makeProduct(db);
+    const { cart, token } = await makeCart(db, "IE");
+    const r = await addLine(db, cart, {
+      productSlug: p.slug,
+      sku: p.sku,
+      quantity: 1,
+      answers: { date: "2019-03-14" },
+    });
+    if (!r.ok) throw new Error(r.error);
+    const s = await startPayment(
+      { db, gateway: stripe.gateway },
+      { cart, details: checkoutDetailsSchema(ie).parse(ADDRESS.IE) },
+    );
+    if (!s.ok) throw new Error(s.message);
+    return { stripe, cart, token, pi: s.paymentIntentId, secret: s.clientSecret };
+  }
+  const offline = (cart: CartRow) =>
+    placeOfflineOrder(
+      { db, actor: { type: "system", id: "checkout" }, guestSecret: GUEST_SECRET, sendEmail: async () => {} },
+      { cart, details: checkoutDetailsSchema(ie).parse(ADDRESS.IE) },
+    );
+
+  it("can't be paid again offline meanwhile: no second order", async () => {
+    const t = await startedWithToken();
+    const w = webhook(t.stripe);
+    const intent = t.stripe.intents.get(t.pi)!;
+    intent.status = "processing";
+    await w.deliver(intentEvent("payment_intent.processing", intent));
+
+    expect(await offline(t.cart)).toEqual({ ok: false, error: "processing", message: PROCESSING_MESSAGE });
+    const [cart] = await db.select().from(carts).where(eq(carts.id, t.cart.id));
+    expect(cart!.convertedOrderId).toBeNull();
+    expect(
+      await db
+        .select()
+        .from(payments)
+        .where(and(eq(payments.cartId, t.cart.id), eq(payments.provider, "offline"))),
+    ).toEqual([]);
+  });
+
+  it("paid after the cart became another order: the order is still made, and staff are asked to refund", async () => {
+    const t = await startedWithToken();
+    // The processing webhook never came, and the cart was paid offline meanwhile.
+    const off = await offline(t.cart);
+    if (!off.ok) throw new Error(off.message);
+    const paid = t.stripe.succeed(t.pi);
+    await webhook(t.stripe).deliver(intentEvent("payment_intent.succeeded", paid));
+
+    const pay = await paymentOf(t.pi);
+    expect(pay.status).toBe("succeeded");
+    expect(pay.orderId).not.toBeNull();
+    expect(pay.orderId).not.toBe(off.orderId);
+    const [ex] = await db.select().from(exceptions).where(eq(exceptions.orderId, pay.orderId!));
+    expect(ex).toMatchObject({ kind: "duplicate_payment", stage: "payment", status: "open" });
+    expect(ex!.message).toContain(off.number);
+    // The cart keeps the order it became first.
+    const [cart] = await db.select().from(carts).where(eq(carts.id, t.cart.id));
+    expect(cart!.convertedOrderId).toBe(off.orderId);
+  });
+
+  it("gives the visitor a fresh cart (webhook): what they add meanwhile isn't swallowed", async () => {
+    const t = await startedWithToken();
+    expect(await findCart(db, "IE", { token: t.token, customerId: null })).not.toBeNull();
+    const intent = t.stripe.intents.get(t.pi)!;
+    intent.status = "processing";
+    await webhook(t.stripe).deliver(intentEvent("payment_intent.processing", intent));
+    expect(await findCart(db, "IE", { token: t.token, customerId: null })).toBeNull();
+    // The order still comes from the payment's snapshot when it succeeds.
+    const paid = t.stripe.succeed(t.pi);
+    await webhook(t.stripe).deliver(intentEvent("payment_intent.succeeded", paid));
+    expect((await paymentOf(t.pi)).orderId).not.toBeNull();
+  });
+
+  it("gives the visitor a fresh cart (return page)", async () => {
+    const t = await startedWithToken();
+    t.stripe.intents.get(t.pi)!.status = "processing";
+    const r = await lookupConfirmation(
+      { db, gateway: t.stripe.gateway, guestSecret: GUEST_SECRET, sendEmail: async () => {} },
+      t.pi,
+      t.secret,
+    );
+    expect(r).toEqual({ state: "processing" });
+    expect(await findCart(db, "IE", { token: t.token, customerId: null })).toBeNull();
   });
 });

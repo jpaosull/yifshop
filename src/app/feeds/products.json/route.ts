@@ -5,16 +5,20 @@ import { siteUrl } from "@/app/_brand/site";
 import { getDb } from "@/lib/db";
 import { catalogueLastModified } from "@/lib/discoverability/catalogue";
 import { loadCatalogueFeed } from "@/lib/discoverability/feeds";
-import { fileResponse } from "@/lib/discoverability/http";
+import { cleanFileUrl, fileResponse, publicFileLimited } from "@/lib/discoverability/http";
 import { getMarket } from "@/lib/markets";
 
 export async function GET(req: Request): Promise<Response> {
+  const redirect = cleanFileUrl(req, ["market"]);
+  if (redirect) return redirect;
   await connection();
+  const db = getDb();
+  const limited = await publicFileLimited(db, req);
+  if (limited) return limited;
   const wanted = new URL(req.url).searchParams.get("market");
   const market = wanted === null ? null : getMarket(wanted);
   if (wanted !== null && !market)
     return fileResponse(JSON.stringify({ error: "unknown_market" }), "application/json", { status: 404 });
-  const db = getDb();
   const [feed, modified] = await Promise.all([
     loadCatalogueFeed(db, siteUrl(), market ? { markets: [market.code] } : {}),
     catalogueLastModified(db),

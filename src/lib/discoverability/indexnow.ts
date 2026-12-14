@@ -13,7 +13,24 @@
 import { inArray, sql } from "drizzle-orm";
 import { indexNowProducts, type StoreExecutor } from "@/db";
 import { marketPath } from "@/lib/markets";
+import type { LaunchFinding } from "@/lib/restricted/launch";
+import { INDEXNOW_KEY_RE } from "@/lib/security/env";
 import { catalogueIndex } from "./catalogue";
+
+/**
+ * What `pnpm launch:check` says about INDEXNOW_KEY (as set, or null): a key IndexNow wouldn't accept is
+ * ignored and the derived one used instead, which the owner should know.
+ */
+export function indexNowKeyLaunchFindings(setting: string | null): LaunchFinding[] {
+  if (setting === null || INDEXNOW_KEY_RE.test(setting)) return [];
+  return [
+    {
+      level: "warn",
+      what: "INDEXNOW_KEY is set but isn't a valid IndexNow key, so it is ignored and a key made from BETTER_AUTH_SECRET is used.",
+      fix: "Use 8 to 128 letters, digits or dashes, or unset INDEXNOW_KEY.",
+    },
+  ];
+}
 
 export const INDEXNOW_ENDPOINT = "https://api.indexnow.org/indexnow";
 export const INDEXNOW_KEY_PATH = "/indexnow-key.txt";

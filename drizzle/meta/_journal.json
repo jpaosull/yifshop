@@ -176,6 +176,13 @@
       "when": 1797212064607,
       "tag": "0024_assistant_cart_links",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797213607313,
+      "tag": "0025_review_fixes",
+      "breakpoints": true
     }
   ]
 }

@@ -10,7 +10,7 @@ import { getCurrentCustomer } from "@/lib/auth/customer";
 import { getDb } from "@/lib/db";
 import { DEFAULT_MARKET, isMarketCode, MARKETS, type MarketCode } from "@/lib/markets";
 import { RATE_LIMITS, rateLimit } from "@/lib/security/rate-limit";
-import { clientIp } from "@/lib/security/request";
+import { clientIp, rateLimitSubject } from "@/lib/security/request";
 import { verifyTurnstile } from "@/lib/security/turnstile";
 import { formToObject, zEmail } from "@/lib/security/validation";
 import {
@@ -33,7 +33,7 @@ async function ipAndAllowed(
 ): Promise<{ ip: string | null; ok: boolean }> {
   const ip = clientIp(await headers());
   const r = await rateLimit(getDb(), {
-    key: `newsletter:${rule}:ip:${ip ?? "unknown"}`,
+    key: `newsletter:${rule}:ip:${rateLimitSubject(ip)}`,
     ...RATE_LIMITS[rule],
   });
   return { ip, ok: r.ok };

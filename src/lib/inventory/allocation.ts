@@ -145,7 +145,6 @@ export async function allocateOrder(
       stockTaken: orderLines.stockTaken,
       cancelled: orderLines.quantityCancelled,
       backordered: orderLines.backordered,
-      variantBackorder: productVariants.backorder,
     })
     .from(orderLines)
     .innerJoin(productVariants, eq(productVariants.id, orderLines.variantId))
@@ -210,8 +209,10 @@ export async function allocateOrder(
     }
     r.short = n.need - plan.reduce((s, p) => s + p.quantity, 0);
     // A backorder is short on purpose: the customer was told it comes when stock arrives (filled when the
-    // order is sent, or by calling this again). Only units beyond that are an oversell for a person.
-    if (r.short > 0 && !n.variantBackorder && r.short > n.backordered) {
+    // order is sent, or by calling this again). Only units beyond that are an oversell for a person. Decided
+    // on what the customer was told (the line's backordered units), never on the variant's setting now: a
+    // backorder variant that ran out between Pay and the order still owes the customer an answer.
+    if (r.short > n.backordered) {
       await tx
         .insert(exceptions)
         .values({

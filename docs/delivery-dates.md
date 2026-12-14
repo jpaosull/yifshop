@@ -13,14 +13,15 @@ Any stock location can be a collection point: in the admin, **Locations**, open 
 | Customers can collect here | Turns it on. The location must have **Sells online** ticked and a country. |
 | Opening hours | Free text, as customers read it ("Mon to Fri 9:00 to 17:00"). Shown at checkout, on the order page and in the ready email. |
 | Collection instructions | What to do on arrival ("Ring the bell at the side door"). |
-| Ready in (hours) | Roughly how long an order takes to prepare. A collection time slot today must start after it. |
+| State or region | The location's state (US, needed for a US collection point) or region. US collection orders count towards that state's sales tax threshold. |
+| Ready in (hours) | Roughly how long an order takes to prepare. No collection day or time slot earlier than now plus this is offered, whatever the day. |
 | Collection fee | Per market, in that market's minor units (0 is free). Blank: collection isn't offered in that market. The point's country must also be one the market delivers to. |
 
 At checkout the customer picks **Delivery** or **Collect** (and which point, when there are several). A point is only offered when it has every item in the cart available (on hand, less committed and held back). When collecting:
 
 - No delivery address or delivery charge: the collection fee is the shipping line ("Collection" in the totals), and only a name and an optional phone are asked.
 - The stock is reserved at that point only, under the inventory core's usual rules (`allocateOrder`), and the shipment is made from there.
-- Tax is worked out for the point's country, the place of supply for goods collected (the same calculators as delivery, with that country as the destination and no state or region).
+- Tax is worked out for the point's country, the place of supply for goods collected. Goods handed over in a country are a domestic sale there, not a distance sale: in the EU the order is charged that country's standard rate (scheme `domestic`) from the first order, and is left out of the cross-border total that decides when OSS starts. A point in another EU country means registering for VAT there. A US collection order is stored with the point's state (`tax_region`), so the nexus watcher counts it in that state. Check with your accountant before taking collection orders at a point outside your home country.
 - Age-restricted items, medicines and subscriptions can't be collected (their checks and renewals assume a delivery address); the cart says so and the customer chooses delivery.
 
 After payment a collection order goes through the ordinary fulfilment flow, with collection words:
@@ -58,6 +59,8 @@ All times are in the shop's time zone, `timeZone` in `src/shop.config.ts`. Check
 - **Most a day per product** ("20 celebration cakes a day"): on the product's page, or `dailyLimit` with `pnpm product add`. Counted in units of the product (all its options) due that day, in every market and method together.
 
 Orders count against a day unless they are cancelled or refunded (an order awaiting a bank transfer counts). A full day or slot disappears from the picker. Capacity is checked again inside order creation, with the day locked (`pg_advisory_xact_lock`) so two orders for the last place are counted one after the other. The customer has already paid by then, so an order that went over is kept and an `over_capacity` exception asks a person to make room, agree another day with the customer, or cancel and refund it, the same approach as `over_limit` for purchase limits.
+
+A payment that takes days to confirm (a bank debit, with `paymentMethods: "all"`) can clear after the chosen day has gone, or inside its notice. The order is still written, with a `due_date_passed` exception for a person to agree another day with the customer. Stripe can't switch slow methods off per cart once checkout has started, so a shop that takes dated orders is safest with `paymentMethods: "cards"` (the default).
 
 ## Orders due
 

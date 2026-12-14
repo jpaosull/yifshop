@@ -57,6 +57,11 @@ export const locations = pgTable(
     addressLines: text("address_lines").array().notNull().default(sql`'{}'::text[]`),
     /** ISO 3166-1 alpha-2, when known. */
     country: char("country", { length: 2 }),
+    /**
+     * State, province or region, when the country has them (a US state's two-letter code). A collection
+     * point's region is where its sales are taxed and counted (orders.tax_region, the US nexus watcher).
+     */
+    region: text("region"),
     active: boolean("active").notNull().default(true),
     fulfilsOrders: boolean("fulfils_orders").notNull().default(true),
     sellsOnline: boolean("sells_online").notNull().default(true),

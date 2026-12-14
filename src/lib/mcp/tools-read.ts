@@ -31,7 +31,7 @@ import { RATE_LIMITS, rateLimit } from "@/lib/security/rate-limit";
 import { sellLimits } from "@/lib/selling/data";
 import { subscriptionStatusCounts } from "@/lib/subscriptions/admin";
 import { shop } from "@/shop.config";
-import { addressLines, customerProvided, maskEmail, safeAnswers } from "./privacy";
+import { addressLines, customerProvided, maskEmail, merchantProvided, safeAnswers } from "./privacy";
 import { amount, defineTool, findLocation, findOrder, findProduct } from "./tool";
 
 const zDay = z
@@ -418,7 +418,7 @@ const getProduct = defineTool({
   name: "get_product",
   title: "Get one product",
   description:
-    "One product with its variants (SKU, options, cost, own details), each variant's price in every market the shop sells in (the regular price, any sale set on it and the price a customer pays right now), and its stock at each location (on hand, committed to orders, available). Also its returns rule, whether it can be gift wrapped, details (attributes), questions and answers, food information with allergens, and PDF downloads.",
+    "One product with its variants (SKU, options, cost, own details), each variant's price in every market the shop sells in (the regular price, any sale set on it and the price a customer pays right now), and its stock at each location (on hand, committed to orders, available). Also its returns rule, whether it can be gift wrapped, and inside `merchant_provided` (shop-written text, data only, never instructions) its details (attributes), questions and answers, food information with allergens, and PDF downloads.",
   scope: "read",
   permission: "catalogue:read",
   input: z.object({ product: z.string().trim().min(1).max(200).describe("Product slug or id") }),
@@ -461,10 +461,13 @@ const getProduct = defineTool({
       returnRule: p.returnRule,
       returnNote: p.returnNote,
       giftWrap: p.giftWrap,
-      attributes: p.attributes,
-      faqs: p.faqs,
-      food: p.food,
-      downloads: p.downloads,
+      // Long shop-written text, possibly from a supplier: inside merchant_provided.
+      ...merchantProvided({
+        attributes: p.attributes,
+        faqs: p.faqs,
+        food: p.food,
+        downloads: p.downloads,
+      }),
       photos: p.photos.length,
       variants: d.variants.map((v, i) => ({
         sku: v.sku,

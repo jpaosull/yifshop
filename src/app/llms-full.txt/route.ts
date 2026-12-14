@@ -4,15 +4,19 @@ import { connection } from "next/server";
 import { siteUrl } from "@/app/_brand/site";
 import { getDb } from "@/lib/db";
 import { catalogueLastModified } from "@/lib/discoverability/catalogue";
-import { fileResponse } from "@/lib/discoverability/http";
+import { cleanFileUrl, fileResponse, publicFileLimited } from "@/lib/discoverability/http";
 import { buildShopLlmsFull } from "@/lib/discoverability/llms";
 import { policyTexts } from "@/lib/discoverability/policies";
 import { loadShopData } from "@/lib/discoverability/shop-data";
 import { MARKET_CODES, MARKETS } from "@/lib/markets";
 
-export async function GET(): Promise<Response> {
+export async function GET(req: Request): Promise<Response> {
+  const redirect = cleanFileUrl(req);
+  if (redirect) return redirect;
   await connection();
   const db = getDb();
+  const limited = await publicFileLimited(db, req);
+  if (limited) return limited;
   const origin = siteUrl();
   const [data, modified, ...policies] = await Promise.all([
     loadShopData(db, origin),

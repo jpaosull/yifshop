@@ -6,7 +6,7 @@ import { z } from "zod";
 import { leaveWaitlistByToken } from "@/lib/checkout/waitlist-unsubscribe";
 import { getDb } from "@/lib/db";
 import { RATE_LIMITS, rateLimit } from "@/lib/security/rate-limit";
-import { clientIp } from "@/lib/security/request";
+import { clientIp, rateLimitSubject } from "@/lib/security/request";
 import { formToObject } from "@/lib/security/validation";
 
 export type LeaveWaitlistState = { ok: boolean; message?: string };
@@ -22,7 +22,7 @@ export async function leaveWaitlistAction(
   const db = getDb();
   const ip = clientIp(await headers());
   const limit = await rateLimit(db, {
-    key: `waitlist:link:ip:${ip ?? "unknown"}`,
+    key: `waitlist:link:ip:${rateLimitSubject(ip)}`,
     ...RATE_LIMITS.waitlistLinkPerIp,
   });
   if (!limit.ok) return { ok: false, message: "Too many attempts. Try again later" };

@@ -27,8 +27,18 @@ import { releaseDueOrders } from "@/lib/orders/release";
 import { orderStatusLabel } from "@/lib/orders/status";
 import { handleStripeEvent } from "@/lib/payments/webhook";
 import { saveCollectionPointAction, saveCollectionPointSpec } from "@/lib/scheduling/admin";
+import { euCrossBorderSales } from "@/lib/tax/eu-oss";
 import { auditRows, newAdmin, run } from "../admin/helpers";
-import { ADDRESS, fakeGateway, intentEvent, makeCart } from "../checkout/helpers";
+import {
+  ADDRESS,
+  fakeGateway,
+  intentEvent,
+  makeCart,
+  makeProduct,
+  midYear,
+  type TestProduct,
+  unusedYear,
+} from "../checkout/helpers";
 import { level, newLocation, trackedVariant } from "../inventory/helpers";
 import { testDb, uid } from "../support/db";
 
@@ -243,5 +253,81 @@ describe("a collection order", () => {
   it("a delivery order still needs its address", async () => {
     expect(() => checkoutDetailsSchema(ie).parse({ email: "a@example.test", name: "A" })).toThrow();
     expect(checkoutDetailsSchema(ie).parse(ADDRESS.IE).country).toBe("IE");
+  });
+});
+
+describe("tax where the order is collected (check with your accountant)", () => {
+  /** A collection point in another country, offered in `market` with a free collection. */
+  async function pointIn(country: string, market: "EU" | "US", region: string | null = null) {
+    const id = await newLocation(db, { country, region, addressLines: ["2 Rue Test"] });
+    made.push(id);
+    await run(await newAdmin("owner"), saveCollectionPointSpec, saveCollectionPointAction, {
+      locationId: id,
+      collectionPoint: "on",
+      collectionReadyHours: "1",
+      [`fee_${market}`]: "0",
+    });
+    return id;
+  }
+
+  /** Pay for one item collected at `at` in `market` and return the order the webhook made. */
+  async function collectedOrder(
+    market: "EU" | "US",
+    sku: (p: TestProduct) => string,
+    at: string,
+    now?: Date,
+  ) {
+    const p = await makeProduct(db, { fields: [] });
+    const { cart } = await makeCart(db, market);
+    const added = await addLine(db, cart, { productSlug: p.slug, sku: sku(p), quantity: 1, answers: {} });
+    if (!added.ok) throw new Error(added.error);
+    const stripe = fakeGateway();
+    const details = collectionDetailsSchema().parse({ email: `c-${uid()}@example.test`, name: "Ana Silva" });
+    const started = await startPayment(
+      { db, gateway: stripe.gateway, now },
+      { cart, details, fulfilment: { method: "collection", collectionPoint: at } },
+    );
+    if (!started.ok) throw new Error(started.message);
+    await handleStripeEvent(
+      { db, guestSecret: GUEST_SECRET, baseUrl: "http://localhost:3000", sendEmail: async () => {}, now },
+      intentEvent("payment_intent.succeeded", stripe.succeed(started.paymentIntentId)),
+    );
+    const [pay] = await db
+      .select({ orderId: payments.orderId })
+      .from(payments)
+      .where(eq(payments.stripePaymentIntentId, started.paymentIntentId));
+    const [o] = await db.select().from(orders).where(eq(orders.id, pay!.orderId!));
+    return { order: o!, quote: started.quote };
+  }
+
+  it("EU: a point in France is a French domestic sale, at the French rate, and not an OSS distance sale", async () => {
+    const at = await pointIn("FR", "EU");
+    const now = midYear(await unusedYear(db));
+    const { order, quote } = await collectedOrder("EU", (p) => p.sku, at, now);
+    expect(quote.taxScheme).toBe("domestic");
+    expect(quote.lines[0]).toMatchObject({ taxJurisdiction: "FR", taxRateBp: 2000 });
+    expect(order).toMatchObject({ taxCountry: "FR", taxScheme: "domestic", fulfilmentMethod: "collection" });
+    // Left out of the cross-border total that decides when OSS destination rates start.
+    await db.update(orders).set({ status: "processing" }).where(eq(orders.id, order.id));
+    expect(await euCrossBorderSales(db, now)).toEqual({ currentYearEurMinor: 0, previousYearEurMinor: 0 });
+  });
+
+  it("US: the order is counted in the point's state, which a US point must have", async () => {
+    const noState = await newLocation(db, { country: "US" });
+    made.push(noState);
+    await expect(
+      run(await newAdmin("owner"), saveCollectionPointSpec, saveCollectionPointAction, {
+        locationId: noState,
+        collectionPoint: "on",
+        collectionReadyHours: "1",
+        fee_US: "0",
+      }),
+    ).rejects.toThrow(/state/);
+
+    const at = await pointIn("US", "US", "CA");
+    const { order, quote } = await collectedOrder("US", (p) => p.usSku, at);
+    expect(quote.lines[0]!.taxJurisdiction).toBe("US-CA");
+    // orders.tax_region is what the nexus watcher sums per state.
+    expect(order).toMatchObject({ taxCountry: "US", taxRegion: "CA", fulfilmentMethod: "collection" });
   });
 });

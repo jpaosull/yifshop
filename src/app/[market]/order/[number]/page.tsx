@@ -26,7 +26,7 @@ import { customerReturnsView } from "@/lib/returns/customer";
 import { returnRuleText } from "@/lib/returns/rules";
 import { dueLabel } from "@/lib/scheduling/time";
 import { RATE_LIMITS, rateLimit } from "@/lib/security/rate-limit";
-import { clientIp } from "@/lib/security/request";
+import { clientIpKey } from "@/lib/security/request";
 import { shop } from "@/shop.config";
 
 // Rendered per request (see the layout beside it): this page is allowed to block a navigation.
@@ -46,7 +46,7 @@ export default async function GuestOrderPage({
   const sp = await searchParams;
   const token = typeof sp.t === "string" ? sp.t : "";
   const db = getDb();
-  const ip = clientIp(await headers()) ?? "unknown";
+  const ip = clientIpKey(await headers());
   const limited = await rateLimit(db, { key: `guest-order:ip:${ip}`, ...RATE_LIMITS.guestOrderLookupPerIp });
   const order = limited.ok && token ? await getSelfServiceOrder(db, decodeURIComponent(number), token) : null;
 

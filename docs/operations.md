@@ -374,7 +374,8 @@ paid renewal into an ordinary order. Tables: `src/db/tables/subscriptions.ts`. C
   code), so the tax breakdown is the shop's own (EU: OSS rate of the day). If Stripe's `amount_paid` differs,
   the order is still made and `renewal_amount_mismatch` is raised.
 - `insertOrderFromSnapshot` writes the order, lines, tax lines and commits stock through `allocateOrder` (short:
-  the order stands and `oversold` is queued). `startFulfilment(..., { hold: false })` moves it
+  the order stands and `oversold` is queued, unless the line was sold as a backorder when it was priced; a
+  backorder variant that ran short between Pay and the order still raises it). `startFulfilment(..., { hold: false })` moves it
   `paid -> processing` with `moveOrder` (no hold window: nobody placed it just now; the supplier hand-off is
   the same function). The ordinary order confirmation email is sent.
 - The money was taken, so the order is always made; but if the product is no longer live, the variant is

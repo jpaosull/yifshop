@@ -156,4 +156,27 @@ describe("time slots", () => {
     expect(at(120)[0]?.slots.map((s) => s.id)).toEqual(["pm"]);
     expect(at(180)).toEqual([]);
   });
+
+  it("applies the preparation time to every day, not just today: a long one reaches into tomorrow", () => {
+    const soon = { ...on, minNoticeDays: 0, maxAheadDays: 2 };
+    const at = (lead: number, slots = [morning, afternoon]) =>
+      availableDates({
+        settings: soon,
+        slots,
+        demand: [],
+        usage: NO_USAGE,
+        now: MONDAY_10AM,
+        timeZone: TZ,
+        leadMinutes: lead,
+      }).map((d) => ({ date: d.date, slots: d.slots.map((s) => s.id) }));
+    // Monday 10:00 plus 24 hours is ready Tuesday 10:00: Tuesday's 09:00 slot is too early, 13:00 is fine.
+    expect(at(24 * 60)).toEqual([
+      { date: "2026-06-16", slots: ["pm"] },
+      { date: "2026-06-17", slots: ["am", "pm"] },
+    ]);
+    // Two days to prepare: nothing before Wednesday 10:00, even with no slots.
+    expect(at(48 * 60, []).map((d) => d.date)).toEqual(["2026-06-17"]);
+    // The same for one slot on its own (checked again at Pay).
+    expect(openSlots("2026-06-16", [morning, afternoon], NO_USAGE, MONDAY_10AM, TZ, 28 * 60)).toEqual([]);
+  });
 });

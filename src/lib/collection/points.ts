@@ -10,6 +10,8 @@ export type CollectionPoint = {
   name: string;
   addressLines: string[];
   country: string;
+  /** State or region (a US state's code): where a collected sale is taxed and counted. */
+  region: string | null;
   hours: string;
   instructions: string;
   readyHours: number;
@@ -27,6 +29,7 @@ function toPoint(row: typeof locations.$inferSelect, market: Pick<Market, "key" 
     name: row.name,
     addressLines: row.addressLines,
     country: row.country,
+    region: row.region,
     hours: row.collectionHours,
     instructions: row.collectionInstructions,
     readyHours: row.collectionReadyHours,

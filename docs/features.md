@@ -96,7 +96,7 @@ Non-prescription medicines (general sale and pharmacy-only) can be sold, off in 
 These are assumptions built into the code. They are marked in the source, and they are yours to confirm.
 
 - **Rates** in `src/lib/tax/rates.ts` are the standard, reduced and zero VAT rates for Ireland and the UK. A product's `category` picks its rate; everything is standard-rated unless you map a category there.
-- **EU sales** are charged Irish VAT until your cross-border sales in a year pass the EU's €10,000 one-stop-shop threshold. After that the shop charges the buyer's country's standard rate, which you then declare through an OSS registration.
+- **EU sales** are charged Irish VAT until your cross-border sales in a year pass the EU's €10,000 one-stop-shop threshold. After that the shop charges the buyer's country's standard rate, which you then declare through an OSS registration. Click and collect orders are a domestic sale in the point's country and don't count towards the threshold (see `docs/delivery-dates.md`; check with your accountant).
 - **UK sales** stay closed until `UK_VAT_REGISTERED` and `UK_VAT_NUMBER` are set, and orders over £135 are refused (see `src/lib/checkout/uk.ts`).
 - **US sales** charge no sales tax; `src/lib/tax/us-nexus.ts` watches each state's threshold and warns in the exceptions queue. The thresholds there need checking against each state.
 - **Exchange rates** for the euro value of pound and dollar orders are fixed placeholders in `src/lib/checkout/fx.ts`. Replace them before a non-euro market takes real orders.

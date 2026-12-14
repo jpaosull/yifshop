@@ -15,7 +15,12 @@ import type { CartRow } from "@/lib/cart/cart";
 import type { CheckoutDetails } from "@/lib/checkout/details";
 import type { FulfilmentChoice } from "@/lib/checkout/fulfilment-choice";
 import { hasSubscription } from "@/lib/checkout/quote";
-import { type PrepareError, prepareCheckout } from "@/lib/checkout/start-payment";
+import {
+  hasProcessingPayment,
+  PROCESSING_MESSAGE,
+  type PrepareError,
+  prepareCheckout,
+} from "@/lib/checkout/start-payment";
 import { collectionPointDetails } from "@/lib/collection/points";
 import { orderConfirmationEmail, orderLink } from "@/lib/email/order-confirmation";
 import { sendOrderEmail } from "@/lib/email/send";
@@ -76,6 +81,9 @@ export async function placeOfflineOrder(
       const { token } = await issueGuestAccessToken(tx, already, { now, secret: deps.guestSecret });
       return { orderId: already, number: o!.number, guestToken: token, created: false };
     }
+    // A card payment for this cart is still being confirmed (a bank debit): it may yet succeed, and the
+    // cart must not be paid twice.
+    if (await hasProcessingPayment(tx, cartId)) return { processing: true } as const;
 
     // A card attempt left open on this cart is abandoned: this cart is now paid for offline.
     await tx
@@ -118,6 +126,8 @@ export async function placeOfflineOrder(
     newsletter = newsletterConfirmation;
     return { orderId, number, guestToken: token, created: true };
   });
+
+  if ("processing" in placed) return { ok: false, error: "processing", message: PROCESSING_MESSAGE };
 
   if (placed.created) {
     const pointId = snap.fulfilment?.locationId;

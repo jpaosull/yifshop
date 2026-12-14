@@ -33,7 +33,7 @@ import {
   generateVariantsSpec,
 } from "@/lib/catalog/options-admin";
 import { checkoutDetailsSchema } from "@/lib/checkout/details";
-import { prepareCheckout, startPayment } from "@/lib/checkout/start-payment";
+import { PROCESSING_MESSAGE, prepareCheckout, startPayment } from "@/lib/checkout/start-payment";
 import { deleteAccount, exportAccountData } from "@/lib/db/account";
 import { createShipment } from "@/lib/fulfilment/core";
 import { AGE_CHECK_NOTICE, labelsPageHtml, shipmentLabels } from "@/lib/fulfilment/label";
@@ -483,6 +483,26 @@ describe("the return page", () => {
       tokenOf(second.redirectUrl),
     );
     expect(r).toEqual({ state: "pending" });
+  });
+
+  it("refuses while a card payment for the cart is still being confirmed (no second payment)", async () => {
+    const provider = new FakeRestrictedProvider(false);
+    const cart = await cartWith(await alcohol());
+    // A bank debit for this cart, from before it held alcohol, still confirming.
+    await db.insert(payments).values({
+      cartId: cart.id,
+      provider: "stripe",
+      idempotencyKey: `pi-create:${crypto.randomUUID()}`,
+      amountMinor: 3900,
+      currency: "EUR",
+      status: "processing",
+    });
+    const r = await startRestrictedPayment(
+      { db, provider, baseUrl: "http://localhost:3000" },
+      { cart, details: details(), marketCode: "ie", age: ADULT },
+    );
+    expect(r).toEqual({ ok: false, error: "processing", message: PROCESSING_MESSAGE });
+    expect(provider.payments.size).toBe(0);
   });
 
   it("says the payment is being confirmed when the provider doesn't answer", async () => {

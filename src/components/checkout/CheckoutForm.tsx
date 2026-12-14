@@ -233,7 +233,7 @@ export function CheckoutForm(props: CheckoutFormProps) {
         mode: "payment",
         amount: initialAmountRef.current,
         currency: props.currency.toLowerCase(),
-        // Every method turned on in the Stripe Dashboard; redirect methods come back to the return page.
+        // The methods shop.paymentMethods allows (cards and wallets, or everything turned on in Stripe).
         ...elementsMethodOptions(subscription),
         appearance: {
           theme: "stripe",

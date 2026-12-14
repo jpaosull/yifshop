@@ -284,6 +284,8 @@ export type QuoteInput = {
   discount: { def: DiscountDef; customerRedemptions: number } | null;
   /** US state, for sales tax once it is real. */
   taxRegion?: string | null;
+  /** Collected at a collection point in destinationCountry: a domestic sale there (src/lib/tax). */
+  collection?: boolean;
   /** Gift wrap chosen, at the market's price (src/lib/gifts). Null or absent: none. */
   giftWrap?: { amountMinor: number } | null;
   now: Date;
@@ -371,6 +373,7 @@ export async function buildQuote(input: QuoteInput): Promise<QuoteResult> {
     currency,
     lines: taxable,
     euSales: input.euSales,
+    collection: input.collection,
     // EUR market, VAT-inclusive: the sale's euro value doesn't depend on the rate chosen.
     saleEurMinor: market === "EU" ? merchandiseMinor + shippingMinor + wrapMinor : undefined,
   });

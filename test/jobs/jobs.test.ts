@@ -228,8 +228,13 @@ describe("job payments", () => {
       .where(eq(payments.id, slow.paymentId));
     const row = async () => (await db.select().from(payments).where(eq(payments.id, slow.paymentId)))[0]!;
 
+    const tokenOf = async () =>
+      (await db.select({ t: carts.guestTokenHash }).from(carts).where(eq(carts.id, slow.cart.id)))[0]!.t;
+    const before = await tokenOf();
     await runJob("payments", options(stripe));
     expect((await row()).status).toBe("processing");
+    // The visitor's cookie no longer finds the cart: they shop on in a fresh one meanwhile.
+    expect(await tokenOf()).not.toBe(before);
     // The bank debit fails days later and that webhook is missed too: the cart can be paid again.
     stripe.intents.get(slow.intentId)!.status = "requires_payment_method";
     await runJob("payments", options(stripe));

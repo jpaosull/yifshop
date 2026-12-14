@@ -12,6 +12,7 @@ import {
   type ReturnRule,
   type StoreDb,
 } from "@/db";
+import { detachCart } from "@/lib/cart/cart";
 import { hashClientSecret } from "@/lib/checkout/start-payment";
 import type { PaymentGateway } from "@/lib/payments/gateway";
 import { safeEqual } from "@/lib/security/tokens";
@@ -159,10 +160,13 @@ async function markPayment(
   status: "processing" | "failed" | "cancelled",
   from: readonly ("requires_payment" | "processing" | "failed")[],
 ) {
-  await db
+  const moved = await db
     .update(payments)
     .set({ status, updatedAt: new Date() })
-    .where(and(eq(payments.id, id), isNull(payments.orderId), inArray(payments.status, [...from])));
+    .where(and(eq(payments.id, id), isNull(payments.orderId), inArray(payments.status, [...from])))
+    .returning({ cartId: payments.cartId });
+  // Confirming can take days: the visitor gets a fresh cart meanwhile (the order comes from the snapshot).
+  if (status === "processing") for (const m of moved) if (m.cartId) await detachCart(db, m.cartId);
 }
 
 /** Only call after the caller proved access (here: the PaymentIntent client secret). */

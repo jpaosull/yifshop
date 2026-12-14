@@ -12,6 +12,7 @@ import { config } from "dotenv";
 import { createStoreDb } from "../src/db";
 import { addressLookupLaunchFindings } from "../src/lib/address-lookup/launch";
 import { FIXED_FX_RATES, FX_RATE_SOURCE } from "../src/lib/checkout/fx";
+import { indexNowKeyLaunchFindings } from "../src/lib/discoverability/indexnow";
 import { CRON_SECRET_MIN_LENGTH } from "../src/lib/jobs/auth";
 import { MARKETS } from "../src/lib/markets";
 import { medicineLaunchFindings } from "../src/lib/medicines/launch";
@@ -226,6 +227,9 @@ for (const f of addressLookupLaunchFindings({
 })) {
   add(f.level, f.what, f.fix);
 }
+
+// --- IndexNow (docs/discoverability.md) ---------------------------------------------------------------------
+for (const f of indexNowKeyLaunchFindings(env.indexNowKeySetting())) add(f.level, f.what, f.fix);
 
 // --- Age-restricted products (docs/restricted-products.md) ------------------------------------------------
 for (const f of restrictedLaunchFindings({

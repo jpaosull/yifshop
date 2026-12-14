@@ -26,6 +26,7 @@ import {
   type Demand,
   dateProblem,
   mergeDemand,
+  noticeFor,
   openSlots,
   productKey,
   type ScheduleSettings,
@@ -33,7 +34,7 @@ import {
   slotKey,
   type Usage,
 } from "./rules";
-import { addDays, isIsoDate, nowIn } from "./time";
+import { addDays, isIsoDate, minutesOf, nowIn } from "./time";
 
 /** Orders in these states no longer take up a day. */
 export const NOT_DUE = ["cancelled", "refunded"] as const;
@@ -329,4 +330,36 @@ export async function capacityProblems(
     }
   }
   return out;
+}
+
+/**
+ * Whether an order's day has gone by the time it is written: a slow payment (a bank debit can take days)
+ * may succeed after the chosen day, or so close to it that the day's notice can't be given any more. Null
+ * while the day can still be kept, else a message for staff. Checked when the order is written (order.ts).
+ */
+export async function dueDatePassed(
+  db: StoreExecutor,
+  args: {
+    market: MarketKey;
+    method: FulfilmentMethod;
+    lines: readonly DatedLine[];
+    due: DueChoice;
+    now: Date;
+  },
+): Promise<string | null> {
+  const here = nowIn(shop.timeZone, args.now);
+  if (args.due.date < here.date) return `${args.due.date} had already gone by when the payment went through`;
+  const schedule = await loadSchedule(db, args.market, args.method);
+  const notice = noticeFor(schedule.settings, await loadDemand(db, args.lines));
+  if (args.due.date < addDays(here.date, notice)) {
+    return `the payment went through inside the ${notice} day${notice === 1 ? "" : "s"}' notice ${args.due.date} needs`;
+  }
+  if (
+    args.due.date === here.date &&
+    args.due.slotStart &&
+    minutesOf(args.due.slotStart) <= minutesOf(here.time)
+  ) {
+    return `the ${args.due.slotStart} slot had already started when the payment went through`;
+  }
+  return null;
 }

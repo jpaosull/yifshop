@@ -13,14 +13,15 @@ import { LineSaving } from "@/components/catalog/Price";
 import { ExpressCheckout } from "@/components/checkout/ExpressCheckout";
 import { Totals } from "@/components/checkout/Totals";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { getCurrentCustomer } from "@/lib/auth/customer";
+import { switchToSavedCartAction } from "@/lib/cart/actions";
 import { listLines } from "@/lib/cart/cart";
 import { CART_LINK_MESSAGES } from "@/lib/cart/link";
 import { describeAnswers } from "@/lib/cart/personalisation";
-import { currentCart } from "@/lib/cart/session";
+import { currentCart, savedCart } from "@/lib/cart/session";
 import { lineTitle } from "@/lib/catalog";
 import { PREORDER_SHIPPING_NOTE } from "@/lib/catalog/availability";
 import { allergenSummary } from "@/lib/catalog/knowledge";
@@ -76,12 +77,28 @@ export default async function CartPage({ params, searchParams }: PageProps<"/[ma
   const cart = await currentCart(db, m);
   const lines = cart ? await listLines(db, cart.id) : [];
   const count = lines.reduce((n, l) => n + l.quantity, 0);
+  // A cart put aside when an assistant's checkout link was opened: offered back, never thrown away.
+  const saved = await savedCart(db, m);
+  const savedAlert = saved ? (
+    <Alert className="mb-6 rounded-xl p-4">
+      <AlertDescription className="flex flex-wrap items-center justify-between gap-3 text-base text-foreground">
+        <span>You also have an earlier cart with {itemsText(saved.items)}. It&apos;s kept for you.</span>
+        <form action={switchToSavedCartAction}>
+          <input type="hidden" name="market" value={m.code} />
+          <Button type="submit" variant="outline" size="sm">
+            Switch to that cart
+          </Button>
+        </form>
+      </AlertDescription>
+    </Alert>
+  ) : null;
 
   if (!cart || lines.length === 0) {
     return (
       <main id="main" className="mx-auto w-full max-w-[1200px] px-4 py-12 sm:px-6 sm:py-20">
         <CartCountSync market={m.code} count={0} />
         {linkAlert}
+        {savedAlert}
         <div className="mx-auto flex max-w-[560px] flex-col items-center text-center">
           <h1 className="text-[clamp(32px,4.5vw,48px)] leading-none">Your cart is empty</h1>
           <p className="mt-4 text-lg leading-snug text-muted-foreground">
@@ -146,6 +163,7 @@ export default async function CartPage({ params, searchParams }: PageProps<"/[ma
     <main id="main" className="mx-auto w-full max-w-[1200px] px-4 pt-8 pb-28 sm:px-6 lg:pt-12 lg:pb-20">
       <CartCountSync market={m.code} count={count} />
       {linkAlert}
+      {savedAlert}
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
         <div>
           <h1 className="text-[clamp(32px,4.5vw,52px)] leading-none">Your cart</h1>

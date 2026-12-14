@@ -18,7 +18,7 @@ import { parseIntervalKey } from "@/lib/subscriptions/plan";
 import { addLine, addLineMessage, countItems, removeLine, setLineQuantity } from "./cart";
 import { MAX_QUANTITY } from "./limits";
 import { answersFromForm } from "./personalisation";
-import { cartOwner, currentCart, ensureCart } from "./session";
+import { cartOwner, currentCart, ensureCart, switchToSavedCart } from "./session";
 
 export type AddToCartState = {
   ok: boolean;
@@ -123,6 +123,20 @@ export async function removeCartLineAction(form: FormData): Promise<void> {
   const cart = await currentCart(db, avail.market);
   if (!cart) return;
   await removeLine(db, cart.id, parsed.data.lineId);
+  refresh();
+}
+
+/**
+ * Switch to the cart put aside when an assistant's checkout link was opened (./session.ts): the two carts
+ * swap places, so nothing is lost either way.
+ */
+export async function switchToSavedCartAction(form: FormData): Promise<void> {
+  const db = getDb();
+  const parsed = z.object({ market: z.string().max(4) }).safeParse(formToObject(form));
+  if (!parsed.success) return;
+  const avail = await checkoutAvailabilityForRequest(db, parsed.data.market);
+  if (!avail.market || !(await allowRequest(db, "cartWritePerIp"))) return;
+  await switchToSavedCart(db, avail.market);
   refresh();
 }
 

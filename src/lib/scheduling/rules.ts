@@ -108,7 +108,15 @@ export function dateProblem(
   return null;
 }
 
-/** Slots of a date still open: not full, and on today's date starting after now plus the lead time. */
+/**
+ * The earliest an order can be ready: now plus the lead time (a collection point's preparation time), as a
+ * date and time in the shop's time zone. A lead that runs past midnight moves to the next day (or later).
+ */
+export function readyAt(now: Date, timeZone: string, leadMinutes = 0): { date: string; time: string } {
+  return nowIn(timeZone, new Date(now.getTime() + Math.max(0, leadMinutes) * 60_000));
+}
+
+/** Slots of a date still open: not full, and starting after the order can be ready (now plus the lead time). */
 export function openSlots(
   date: string,
   slots: readonly SlotDef[],
@@ -117,13 +125,13 @@ export function openSlots(
   timeZone: string,
   leadMinutes = 0,
 ): SlotDef[] {
-  const here = nowIn(timeZone, now);
+  const ready = readyAt(now, timeZone, leadMinutes);
   return slots.filter((s) => {
     if (s.orderLimit !== null && (usage.ordersBySlot.get(slotKey(date, s.id)) ?? 0) >= s.orderLimit) {
       return false;
     }
-    if (date < here.date) return false;
-    if (date === here.date && minutesOf(s.startTime) <= minutesOf(here.time) + leadMinutes) return false;
+    if (date < ready.date) return false;
+    if (date === ready.date && minutesOf(s.startTime) <= minutesOf(ready.time)) return false;
     return true;
   });
 }
@@ -131,7 +139,7 @@ export function openSlots(
 /**
  * Every date (with its open slots) the cart may have, earliest first. With slots configured, a date with
  * no open slot is left out. `leadMinutes`: how long an order takes to get ready (a collection point's
- * preparation time), so a same-day slot starts after it.
+ * preparation time): no date before it is ready, and no slot starting before then, whichever day that is.
  */
 export function availableDates(input: {
   settings: ScheduleSettings;
@@ -148,7 +156,9 @@ export function availableDates(input: {
   const first = earliestDate(settings, demand, now, timeZone);
   const last = addDays(today, settings.maxAheadDays);
   const out: AvailableDate[] = [];
+  const ready = readyAt(now, timeZone, input.leadMinutes ?? 0).date;
   for (let d = first; d <= last; d = addDays(d, 1)) {
+    if (d < ready) continue;
     if (dateProblem(d, settings, demand, usage)) continue;
     if (slots.length === 0) {
       out.push({ date: d, slots: [] });

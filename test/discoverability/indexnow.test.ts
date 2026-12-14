@@ -1,10 +1,18 @@
 // IndexNow: the job does nothing while off; when on, it sends product pages published, changed or taken down
 // (never a draft that was never live), and a refused call is sent again next run. The outbound call is faked.
+
+import { createHash, createHmac } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { prices, products } from "@/db";
-import { type IndexNowHttp, notifyIndexNow, publicOrigin } from "@/lib/discoverability/indexnow";
+import {
+  type IndexNowHttp,
+  indexNowKeyLaunchFindings,
+  notifyIndexNow,
+  publicOrigin,
+} from "@/lib/discoverability/indexnow";
 import { runJob } from "@/lib/jobs/run";
+import { deriveIndexNowKey, env, INDEXNOW_KEY_RE } from "@/lib/security/env";
 import { testDb } from "../support/db";
 import { richProduct } from "./helpers";
 
@@ -119,5 +127,35 @@ describe("IndexNow", () => {
     expect(refused.calls.length).toBeGreaterThan(0);
     expect(failed.errors).toBe(1);
     expect(failed.counts).toMatchObject({ products: 0 });
+  });
+});
+
+describe("the IndexNow key", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("is made from the auth secret with an HMAC and a fixed label, never a plain hash of it", () => {
+    const secret = "a-test-auth-secret-0123456789abcdefghij";
+    vi.stubEnv("INDEXNOW_KEY", "");
+    vi.stubEnv("BETTER_AUTH_SECRET", secret);
+    const key = env.indexNowKey();
+    expect(key).toBe(
+      createHmac("sha256", secret).update("yifshop:indexnow-key:v1").digest("hex").slice(0, 32),
+    );
+    expect(key).toBe(deriveIndexNowKey(secret));
+    expect(key).not.toBe(createHash("sha256").update(`indexnow:${secret}`).digest("hex").slice(0, 32));
+    expect(key).toMatch(INDEXNOW_KEY_RE);
+    // The owner's own key wins when it is a valid one.
+    vi.stubEnv("INDEXNOW_KEY", "my-own-key-12345");
+    expect(env.indexNowKey()).toBe("my-own-key-12345");
+  });
+
+  it("launch:check warns when INDEXNOW_KEY is set but malformed (and is then ignored)", () => {
+    expect(indexNowKeyLaunchFindings(null)).toEqual([]);
+    expect(indexNowKeyLaunchFindings("my-own-key-12345")).toEqual([]);
+    const [f] = indexNowKeyLaunchFindings("too short");
+    expect(f).toMatchObject({ level: "warn", what: expect.stringContaining("INDEXNOW_KEY") });
+    vi.stubEnv("INDEXNOW_KEY", "  not_valid!  ");
+    expect(env.indexNowKeySetting()).toBe("not_valid!");
+    expect(env.indexNowKey()).not.toBe("not_valid!");
   });
 });

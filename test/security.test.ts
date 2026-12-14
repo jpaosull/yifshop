@@ -16,7 +16,7 @@ import { createCustomerAuth } from "@/lib/auth/customer-config";
 import { safeNextPath } from "@/lib/orders/format";
 import { buildCsp, cspModeFor, makeNonce } from "@/lib/security/csp";
 import { env } from "@/lib/security/env";
-import { clientIp } from "@/lib/security/request";
+import { clientIp, rateLimitSubject } from "@/lib/security/request";
 import { turnstileTestKeyProblem, verifyTurnstile } from "@/lib/security/turnstile";
 import { HttpError, parseForm, parseJson, zCheckbox, zIsoDate } from "@/lib/security/validation";
 import { verifyHmacHex, verifyStandardWebhook, verifyStripeSignature } from "@/lib/security/webhooks";
@@ -349,6 +349,20 @@ describe("validation", () => {
   it("only trusts well-formed client IPs", () => {
     expect(clientIp(new Headers({ "x-forwarded-for": "203.0.113.9, 10.0.0.1" }))).toBe("203.0.113.9");
     expect(clientIp(new Headers({ "x-forwarded-for": "not-an-ip'; drop table" }))).toBeNull();
+  });
+
+  it("limits an IPv6 client by its /64, so rotating addresses inside it doesn't reset a limit", () => {
+    expect(rateLimitSubject("203.0.113.9")).toBe("203.0.113.9");
+    const a = rateLimitSubject("2001:db8:1:2:aaaa:bbbb:cccc:dddd");
+    expect(a).toBe("2001:db8:1:2::/64");
+    expect(rateLimitSubject("2001:DB8:1:2::1")).toBe(a);
+    expect(rateLimitSubject("2001:0db8:0001:0002:0:0:0:ffff")).toBe(a);
+    expect(rateLimitSubject("2001:db8:1:3::1")).not.toBe(a);
+    expect(rateLimitSubject("2001:db8::1")).toBe("2001:db8:0:0::/64");
+    // An IPv4 client seen through an IPv6 socket is still that IPv4 address.
+    expect(rateLimitSubject("::ffff:203.0.113.9")).toBe("203.0.113.9");
+    expect(rateLimitSubject(null)).toBe("unknown");
+    expect(rateLimitSubject("nonsense")).toBe("unknown");
   });
 });
 

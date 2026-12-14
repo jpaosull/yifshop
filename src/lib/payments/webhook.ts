@@ -6,6 +6,7 @@ import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { orders, payments, type StoreDb } from "@/db";
 import type { OutboundEmail } from "@/lib/auth/email";
+import { detachCart } from "@/lib/cart/cart";
 import { stopFulfilment } from "@/lib/fulfilment/core";
 import { fulfilPayment } from "@/lib/orders/fulfil";
 import { moveOrder, type OrderStatus } from "@/lib/orders/status";
@@ -112,7 +113,9 @@ export async function handleStripeEvent(
             inArray(payments.status, ["requires_payment", "processing", "failed"]),
           ),
         )
-        .returning({ id: payments.id });
+        .returning({ id: payments.id, cartId: payments.cartId });
+      // Confirming can take days: the visitor gets a fresh cart meanwhile (the order comes from the snapshot).
+      if (status === "processing") for (const u of updated) if (u.cartId) await detachCart(deps.db, u.cartId);
       return updated.length ? "processed" : "ignored";
     }
     case "charge.refunded": {

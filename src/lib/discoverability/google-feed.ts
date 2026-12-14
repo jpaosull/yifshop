@@ -89,14 +89,19 @@ function optionValue(v: ShopVariant, field: "color" | "size"): string | null {
   return o?.value ?? null;
 }
 
-/** Characters XML 1.0 can't hold: C0 controls other than tab, line feed and return, and U+FFFE, U+FFFF. */
+/**
+ * Characters XML 1.0 can hold: not C0 controls other than tab, line feed and return, not U+FFFE or U+FFFF,
+ * and not a lone surrogate (half of a character broken in two).
+ */
 function xmlChar(ch: string): boolean {
-  const c = ch.charCodeAt(0);
+  const c = ch.codePointAt(0) ?? 0;
+  if (c >= 0xd800 && c <= 0xdfff) return false;
   return c === 0x09 || c === 0x0a || c === 0x0d || (c >= 0x20 && c !== 0xfffe && c !== 0xffff);
 }
 
-/** Plain text for a feed: nothing XML can't hold, at most `max` characters. */
-const clean = (s: string, max: number) => [...s].filter(xmlChar).join("").trim().slice(0, max);
+/** Plain text for a feed: nothing XML can't hold, at most `max` characters (never half a character). */
+const clean = (s: string, max = Number.POSITIVE_INFINITY) =>
+  [...[...s].filter(xmlChar).join("").trim()].slice(0, max).join("");
 
 export function excludedFromGoogle(
   p: Pick<ShopProduct, "availability" | "restricted" | "minAge" | "medicine">,
@@ -249,10 +254,12 @@ export function xmlEscape(s: string): string {
 
 /** The feed as RSS 2.0. */
 export function googleFeedXml(items: readonly GoogleItem[], market: Market, origin: string): string {
-  const el = (name: string, value: string | number | null | undefined) =>
-    value === null || value === undefined || value === ""
-      ? ""
-      : `<${name}>${xmlEscape(String(value))}</${name}>`;
+  // Every value goes through clean(): shop text (names, options, categories, the shop's own name) can hold
+  // characters XML can't, and one would make Google reject the whole feed.
+  const el = (name: string, value: string | number | null | undefined) => {
+    const text = value === null || value === undefined ? "" : clean(String(value));
+    return text === "" ? "" : `<${name}>${xmlEscape(text)}</${name}>`;
+  };
   const body = items.map((i) =>
     [
       "<item>",

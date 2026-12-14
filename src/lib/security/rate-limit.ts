@@ -44,20 +44,26 @@ export const RATE_LIMITS = {
   /** Orders read in full (MCP get_order) per API token: customers' addresses, so not in bulk. */
   mcpOrderReadsPerToken: { limit: 300, windowSeconds: 60 * 60 },
   /**
-   * Read-only public API calls (/api/public, docs/discoverability.md) per IP. Pages, feeds, llms.txt and the
-   * sitemap are never limited: crawlers read those like anyone else.
+   * Read-only public API calls (/api/public, docs/discoverability.md) per IP. Pages, llms.txt and the sitemap
+   * are never limited: crawlers read those like anyone else.
    */
   publicApiPerIp: { limit: 60, windowSeconds: 60 },
+  /**
+   * The heavy public files built from the whole catalogue (/feeds/products.json, /feeds/google/*.xml,
+   * /llms-full.txt) per IP, when the cache doesn't answer. Crawlers fetch them a few times a day.
+   */
+  publicFilePerIp: { limit: 20, windowSeconds: 60 },
   /**
    * The shopping MCP server (/api/mcp/shop, src/lib/mcp/shopping) per IP. Generous: a hosted assistant
    * (Claude, ChatGPT) calls from a few addresses shared by all its users.
    */
   shoppingMcpPerIp: { limit: 300, windowSeconds: 60 },
-  /** The same, per client software (its User-Agent), across addresses: a runaway client on many IPs. */
-  shoppingMcpPerClient: { limit: 1200, windowSeconds: 60 },
   /** Carts made through the shopping MCP server per IP. */
   shoppingMcpCartsPerIp: { limit: 60, windowSeconds: 60 * 60 },
-  /** Carts made through the shopping MCP server by everyone together: a ceiling on rows strangers can add. */
+  /**
+   * Carts made through the shopping MCP server by everyone together: a ceiling on rows strangers can add.
+   * Counted only for carts actually made, and best effort (a few may get through at the same moment).
+   */
   shoppingMcpCartsTotal: { limit: 1000, windowSeconds: 60 * 60 },
   /** Opening an assistant's checkout link (/<market>/cart/open/<token>), per IP. */
   cartLinkOpensPerIp: { limit: 30, windowSeconds: 10 * 60 },

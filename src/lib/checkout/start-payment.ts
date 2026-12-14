@@ -8,7 +8,7 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { carts, type PostalAddress, payments, type StoreDb } from "@/db";
+import { carts, type PostalAddress, payments, type StoreDb, type StoreExecutor } from "@/db";
 import { type CartRow, saveCheckoutDetails } from "@/lib/cart/cart";
 import { type GiftChoice, giftBlockedReason, giftMessageSchema } from "@/lib/gifts/rules";
 import { getGiftSettings } from "@/lib/gifts/settings";
@@ -434,6 +434,21 @@ export async function prepareCheckout(
 export const PROCESSING_MESSAGE =
   "We're still confirming your last payment for this cart. We'll email you as soon as it's through";
 
+/**
+ * True while a payment for this cart is still being confirmed (a bank debit, a redirect method) and has no
+ * order yet. Every way to pay (card, offline, restricted goods) refuses the cart meanwhile, checked inside
+ * the cart's lock, or the cart could be paid twice. It either succeeds (the order is made from its snapshot)
+ * or fails (the cart can be paid again).
+ */
+export async function hasProcessingPayment(db: StoreExecutor, cartId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: payments.id })
+    .from(payments)
+    .where(and(eq(payments.cartId, cartId), eq(payments.status, "processing"), isNull(payments.orderId)))
+    .limit(1);
+  return row !== undefined;
+}
+
 /** Why a cart with restricted items is refused on the card (Stripe) path. */
 export const RESTRICTED_CARD_MESSAGE =
   "Some items in your cart can't be paid for by card here. Please choose another way to pay";
@@ -458,13 +473,10 @@ export async function startPayment(
   const { db, gateway } = deps;
   const { cart } = args;
   // A payment for this cart is still being confirmed (a bank debit, a redirect method): a second one could
-  // charge twice. It either succeeds (the order is made) or fails (the cart can be paid again).
-  const [confirming] = await db
-    .select({ id: payments.id })
-    .from(payments)
-    .where(and(eq(payments.cartId, cart.id), eq(payments.status, "processing"), isNull(payments.orderId)))
-    .limit(1);
-  if (confirming) return { ok: false, error: "processing", message: PROCESSING_MESSAGE };
+  // charge twice. Checked again inside the cart's lock below.
+  if (await hasProcessingPayment(db, cart.id)) {
+    return { ok: false, error: "processing", message: PROCESSING_MESSAGE };
+  }
   const prepared = await prepareCheckout(deps, args);
   if (!prepared.ok) return prepared;
   const { snapshot, quote } = prepared;
@@ -502,6 +514,9 @@ export async function startPayment(
   // Serialise Pay presses for this cart: the cart row stays locked while Stripe is called.
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT id FROM ${carts} WHERE id = ${cart.id} FOR UPDATE`);
+    if (await hasProcessingPayment(tx, cart.id)) {
+      return { ok: false, error: "processing", message: PROCESSING_MESSAGE } as const;
+    }
     const [open] = await tx
       .select({
         id: payments.id,
