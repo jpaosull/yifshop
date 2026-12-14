@@ -1,6 +1,6 @@
 // What the product page says about a medicine: its legal category, active ingredients and strengths, pack,
 // the patient leaflet, the shop's warnings, or why it can't be bought in this market. Pure presentation:
-// the cart, checkout and payment check everything again on the server (src/lib/medicines).
+// the cart, checkout and payment check everything again on the server (src/modules/pharmacy).
 import { FileTextIcon } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import type { Market } from "@/lib/markets";

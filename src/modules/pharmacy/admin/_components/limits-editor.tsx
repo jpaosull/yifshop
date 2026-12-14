@@ -1,7 +1,7 @@
 "use client";
 // Quantity limits for a medicine or an ingredient: per order, or per customer over a number of days, in
 // packs (and, for an ingredient, milligrams). Posts them as one JSON field; the server validates it
-// (src/lib/medicines/admin.ts medicineLimitsSchema).
+// (src/modules/pharmacy/admin.ts medicineLimitsSchema).
 import { PlusIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";

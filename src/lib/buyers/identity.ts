@@ -1,4 +1,4 @@
-// Who is buying, for limits over time: the medicine limits (src/lib/medicines) and the purchase limits per
+// Who is buying, for limits over time: the medicine limits (src/modules/pharmacy) and the purchase limits per
 // customer (src/lib/selling). An account is matched by its id; anyone (guest or not) is also matched by a key
 // of their normalised email and one of their normalised delivery address, so checking out twice as a guest,
 // or with "name+1@" for an address, doesn't get round a limit. The keys are one-way hashes kept on the order

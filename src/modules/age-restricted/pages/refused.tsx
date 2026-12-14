@@ -6,7 +6,7 @@ import { shop } from "@/shop.config";
 export const metadata: Metadata = { title: "Sorry", robots: { index: false } };
 
 /**
- * Where "No" on the entry age gate leads (src/components/restricted/AgeGateDialog.tsx). Outside the market
+ * Where "No" on the entry age gate leads (src/modules/age-restricted/components/AgeGateDialog.tsx). Outside the market
  * sections, so the gate isn't shown over it. Nothing is stored: the question is asked again next time.
  */
 export function AgeRestrictedPage() {

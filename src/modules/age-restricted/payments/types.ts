@@ -1,5 +1,5 @@
 // The restricted-goods payment provider: a second processor for carts with alcohol, tobacco or nicotine
-// products in them (src/lib/restricted). Stripe doesn't take tobacco, e-cigarettes or e-liquids, and alcohol
+// products in them (src/modules/age-restricted). Stripe doesn't take tobacco, e-cigarettes or e-liquids, and alcohol
 // only with its prior approval, so such carts are never sent to Stripe: the whole order is paid here.
 //
 // Chosen with RESTRICTED_PAYMENT_PROVIDER (src/lib/security/env.ts): "none" (the default: no online payment

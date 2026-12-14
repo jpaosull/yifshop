@@ -1,7 +1,7 @@
 "use client";
 // The health questions of a medicine, built question by question. Each answer leads to allow, warn (a
 // message the customer must tick as read), block (a message, and no sale) or review (a pharmacist decides).
-// Posts the list as one JSON field; the server validates it (src/lib/medicines/questions.ts).
+// Posts the list as one JSON field; the server validates it (src/modules/pharmacy/questions.ts).
 import { PlusIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";

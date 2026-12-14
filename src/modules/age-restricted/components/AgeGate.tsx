@@ -1,5 +1,5 @@
 import "server-only";
-// The entry age gate for a market that sells age-restricted products (src/lib/restricted/rules.ts
+// The entry age gate for a market that sells age-restricted products (src/modules/age-restricted/rules.ts
 // ageGateAge). Rendered inside a Suspense boundary by the market layout: it reads the visitor's cookie, so
 // the rest of the page can stay a static shell.
 import { cookies } from "next/headers";

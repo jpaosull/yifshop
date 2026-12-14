@@ -1,6 +1,6 @@
 "use client";
 // A medicine's active ingredients: one row each, picked from the shop's list, with the strength per unit
-// dose. Posts them as one JSON field; the server validates it (src/lib/medicines/admin.ts).
+// dose. Posts them as one JSON field; the server validates it (src/modules/pharmacy/admin.ts).
 import { PlusIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";

@@ -8,7 +8,6 @@ import { importProduct, ProductFileError } from "@/lib/catalog/import";
 import { priceCart } from "@/lib/checkout/pricing";
 import { prepareCheckout } from "@/lib/checkout/start-payment";
 import { saveSubscriptionSettings, saveSubscriptionSettingsSpec } from "@/lib/subscriptions/settings";
-import { setProductRestriction, setProductRestrictionSpec } from "@/modules/age-restricted/admin";
 import {
   createClashRule,
   createClashRuleSpec,
@@ -338,7 +337,7 @@ describe("subscriptions and prescription-only", () => {
     ).rejects.toThrow(PRESCRIPTION_REFUSED.slice(0, 20));
   });
 
-  it("explains a bad ingredient name or an age restriction on a medicine instead of failing", async () => {
+  it("explains a bad ingredient name instead of failing", async () => {
     await expect(
       importProduct(db, {
         slug: `bad-ing-${uid()}`,
@@ -350,15 +349,7 @@ describe("subscriptions and prescription-only", () => {
         variants: [{ sku: `BI-${uid()}`, prices: { IE: 100 } }],
       }),
     ).rejects.toThrow(/medicine: Ingredient "Para<cet>amol": Letters, digits/);
-    const owner = await newAdmin("owner");
-    const p = await medicine(db, { ingredients: [await ingredient(db)] });
-    await expect(
-      run(owner, setProductRestrictionSpec, setProductRestriction, {
-        productId: p.productId,
-        restricted: "alcohol",
-        minAge: "18",
-      }),
-    ).rejects.toThrow("A medicine can't also be age-restricted");
+    // An age restriction on a medicine: test/modules/age-restricted/admin.test.ts.
   });
 
   it("imports a medicine from a product file", async () => {

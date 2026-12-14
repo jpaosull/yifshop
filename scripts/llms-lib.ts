@@ -16,6 +16,8 @@ const DESCRIPTIONS: Record<string, string> = {
   "CHANGELOG.md": "What changed in each release.",
   "docs/features.md": "Sales and the EU 30-day price rule, pre-orders, coming soon, subscriptions, tax.",
   "docs/operations.md": "Fulfilment, returns, stock, purchase orders, shipping labels and scheduled jobs.",
+  "docs/modules.md":
+    "Modules: the features a shop can remove (age-restricted goods, medicines), the hooks core asks them, how to remove or write one.",
   "docs/restricted-products.md":
     "Age-restricted products (alcohol, tobacco, vapes): the switches, age checks and payment providers.",
   "docs/medicines.md":

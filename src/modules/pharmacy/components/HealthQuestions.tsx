@@ -1,6 +1,6 @@
 "use client";
 // The health questions for the medicines in the cart, shown in the checkout's restricted-items step. Each
-// answer is posted as its own field (src/lib/medicines/questions.ts answerField); a warning appears as soon
+// answer is posted as its own field (src/modules/pharmacy/questions.ts answerField); a warning appears as soon
 // as an answer leads to one and must be ticked as read; a blocking answer says why at once. The server
 // checks every answer again (prepareCheckout) and decides: this only collects them and explains.
 import { useState } from "react";

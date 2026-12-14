@@ -21,7 +21,7 @@ function make(name: string): RestrictedPaymentProvider | null {
       return new FakeRestrictedProvider();
     // A real adapter goes here, e.g.
     //   case "acmepay": return createAcmePayProvider(requireKey());
-    // (src/lib/payments/restricted/types.ts has the contract; docs/restricted-products.md the checklist).
+    // (src/modules/age-restricted/payments/types.ts has the contract; docs/restricted-products.md the checklist).
     default:
       console.error(`Unknown RESTRICTED_PAYMENT_PROVIDER "${name}": restricted items can't be paid online`);
       return null;

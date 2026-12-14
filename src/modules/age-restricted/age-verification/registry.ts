@@ -20,7 +20,7 @@ function make(name: string): AgeVerificationProvider | null {
       return new FakeAgeVerificationProvider();
     // A real adapter goes here, e.g.
     //   case "acmeid": return createAcmeIdProvider(requireKey());
-    // (src/lib/age-verification/types.ts has the contract).
+    // (src/modules/age-restricted/age-verification/types.ts has the contract).
     default:
       console.error(`Unknown AGE_VERIFICATION_PROVIDER "${name}": orders rely on the checkout declaration`);
       return null;

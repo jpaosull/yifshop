@@ -232,7 +232,7 @@ export const orders = pgTable(
     /** Checks the order must pass before it is prepared (OrderCheck). Empty for most orders. */
     checks: jsonb("checks").$type<OrderCheck[]>().notNull().default([]),
     /**
-     * Medicines (src/lib/medicines): who bought, for quantity limits over time. Hashes of the normalised
+     * Medicines (src/modules/pharmacy): who bought, for quantity limits over time. Hashes of the normalised
      * email and delivery address, so a guest can't dodge a limit by checking out twice. Null when the order
      * has no medicine.
      */

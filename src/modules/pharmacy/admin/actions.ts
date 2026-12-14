@@ -8,7 +8,6 @@ import { getDb } from "@/lib/db";
 import { settleCheckDecision } from "@/lib/orders/checks";
 import { getPaymentGateway, paymentsConfigured } from "@/lib/payments";
 import type { ActionState } from "@/lib/security/validation";
-import { getRestrictedPaymentProvider } from "@/modules/age-restricted/payments/registry";
 import {
   createClashRule,
   createClashRuleSpec,
@@ -34,7 +33,6 @@ const decideRun = adminAction(pharmacistDecisionSpec, decidePharmacistReview, as
     {
       db: getDb(),
       gateway: paymentsConfigured() ? getPaymentGateway() : null,
-      restricted: getRestrictedPaymentProvider(),
     },
     r.decided,
   );

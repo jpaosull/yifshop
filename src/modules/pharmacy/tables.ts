@@ -1,4 +1,4 @@
-// Non-prescription medicines (src/lib/medicines, docs/medicines.md): the shop's list of active ingredients
+// Non-prescription medicines (src/modules/pharmacy, docs/medicines.md): the shop's list of active ingredients
 // and the clash rules between them, and each medicine product's details (its ingredients and strengths, pack
 // size, leaflet, warnings, health questions and quantity limits). A product is a medicine when
 // products.medicine is set; its details live in product_medicines.

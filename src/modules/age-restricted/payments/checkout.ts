@@ -48,7 +48,7 @@ export async function startRestrictedPayment(
     marketCode: string;
     customer?: { id: string; emailVerified: boolean } | null;
     age?: AgeAnswer | null;
-    /** Medicines' health-question fields (src/lib/medicines/questions.ts healthFieldsFromForm). */
+    /** Medicines' health-question fields (src/modules/pharmacy/questions.ts healthFieldsFromForm). */
     health?: Record<string, string> | null;
     fulfilment?: FulfilmentChoice | null;
   },

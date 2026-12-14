@@ -23,7 +23,7 @@ import { listCollectionPoints } from "@/lib/collection/points";
 import { shopPolicies } from "@/lib/discoverability/public-api";
 import { publicMoney } from "@/lib/discoverability/public-product";
 import { DEFAULT_MARKET, getMarket, MARKET_CODES, MARKETS, type Market, marketPath } from "@/lib/markets";
-import { listInWords, moduleProductNouns } from "@/lib/modules/discoverability";
+import { listInWords, modulePublicFacts, moduleProductNouns } from "@/lib/modules/discoverability";
 import { productExcluded } from "@/lib/modules/exclusions";
 import { isCurrency, parseDecimal } from "@/lib/money";
 import { dueOptions } from "@/lib/scheduling/data";
@@ -246,8 +246,7 @@ const compareProducts = defineTool({
           canBuyNow: s.canBuyNow,
           variants: p.variants.length,
           returnable: p.returnRule === "standard",
-          ageRestricted: s.ageRestricted,
-          medicine: s.medicine,
+          ...modulePublicFacts(p),
           ...merchantProvided({
             title: p.title,
             summary: p.summary,
