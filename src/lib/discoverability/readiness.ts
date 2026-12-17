@@ -6,6 +6,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { mediaAssets, products, productVariants, type StoreExecutor } from "@/db";
 import { listCategoryTemplates } from "@/lib/catalog/knowledge-admin";
 import { variantSellable } from "@/lib/catalog/sellable";
+import { selectInBatches } from "@/lib/db/batches";
 import { MARKET_CODES, MARKETS } from "@/lib/markets";
 import { shop } from "@/shop.config";
 import { AI_CRAWLER_LABELS, discoverability, SHOPPING_MCP_PATH } from "./config";
@@ -134,10 +135,12 @@ export async function readinessReport(
   const sizes =
     srcs.length === 0
       ? []
-      : await db
-          .select({ url: mediaAssets.url, width: mediaAssets.width, height: mediaAssets.height })
-          .from(mediaAssets)
-          .where(inArray(mediaAssets.url, srcs));
+      : await selectInBatches(srcs, (batch) =>
+          db
+            .select({ url: mediaAssets.url, width: mediaAssets.width, height: mediaAssets.height })
+            .from(mediaAssets)
+            .where(inArray(mediaAssets.url, batch)),
+        );
   const sizeOf = new Map(sizes.map((s) => [s.url, s]));
   const measured = photos.filter((x) => sizeOf.get(x.ph.src)?.width);
   const small = measured.filter((x) => {
@@ -185,10 +188,12 @@ export async function readinessReport(
   const variants =
     ids.length === 0
       ? []
-      : await db
-          .select({ productId: productVariants.productId, barcode: productVariants.barcode })
-          .from(productVariants)
-          .where(and(variantSellable, inArray(productVariants.productId, ids)));
+      : await selectInBatches(ids, (batch) =>
+          db
+            .select({ productId: productVariants.productId, barcode: productVariants.barcode })
+            .from(productVariants)
+            .where(and(variantSellable, inArray(productVariants.productId, batch))),
+        );
   const titleOf = new Map(rows.map((r) => [r.id, r]));
   const noGtin = variants.filter((v) => !validGtin(v.barcode));
   const gtinCheck = counted(

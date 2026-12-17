@@ -12,6 +12,7 @@ import {
   variantOptionValues,
 } from "@/db";
 import { UserError } from "@/lib/admin-data/form";
+import { selectInBatches } from "@/lib/db/batches";
 import { shop } from "@/shop.config";
 import { type OptionPair, variantTitle } from "./variant-label";
 
@@ -52,44 +53,49 @@ export async function loadOptions(
 ): Promise<Map<string, OptionRow[]>> {
   const out = new Map<string, OptionRow[]>();
   if (productIds.length === 0) return out;
-  const options = await db
-    .select({
-      id: productOptions.id,
-      productId: productOptions.productId,
-      name: productOptions.name,
-      position: productOptions.position,
-      kind: productOptions.kind,
-    })
-    .from(productOptions)
-    .where(inArray(productOptions.productId, [...new Set(productIds)]))
-    .orderBy(asc(productOptions.position), asc(productOptions.createdAt), asc(productOptions.id));
+  // In batches by product (and below by option), so each product's options and each option's values keep
+  // their order however large the catalogue (src/lib/db/batches.ts).
+  const options = await selectInBatches([...new Set(productIds)], (batch) =>
+    db
+      .select({
+        id: productOptions.id,
+        productId: productOptions.productId,
+        name: productOptions.name,
+        position: productOptions.position,
+        kind: productOptions.kind,
+      })
+      .from(productOptions)
+      .where(inArray(productOptions.productId, batch))
+      .orderBy(asc(productOptions.position), asc(productOptions.createdAt), asc(productOptions.id)),
+  );
   if (options.length === 0) return out;
-  const values = await db
-    .select({
-      id: productOptionValues.id,
-      optionId: productOptionValues.optionId,
-      label: productOptionValues.label,
-      position: productOptionValues.position,
-      swatchColor: productOptionValues.swatchColor,
-      swatchImage: productOptionValues.swatchImage,
-      imageSrc: productOptionValues.imageSrc,
-      archived: productOptionValues.archived,
-    })
-    .from(productOptionValues)
-    .where(
-      and(
-        inArray(
-          productOptionValues.optionId,
-          options.map((o) => o.id),
+  const values = await selectInBatches(
+    options.map((o) => o.id),
+    (batch) =>
+      db
+        .select({
+          id: productOptionValues.id,
+          optionId: productOptionValues.optionId,
+          label: productOptionValues.label,
+          position: productOptionValues.position,
+          swatchColor: productOptionValues.swatchColor,
+          swatchImage: productOptionValues.swatchImage,
+          imageSrc: productOptionValues.imageSrc,
+          archived: productOptionValues.archived,
+        })
+        .from(productOptionValues)
+        .where(
+          and(
+            inArray(productOptionValues.optionId, batch),
+            opts.includeArchived ? undefined : eq(productOptionValues.archived, false),
+          ),
+        )
+        .orderBy(
+          asc(productOptionValues.position),
+          asc(productOptionValues.createdAt),
+          asc(productOptionValues.id),
         ),
-        opts.includeArchived ? undefined : eq(productOptionValues.archived, false),
-      ),
-    )
-    .orderBy(
-      asc(productOptionValues.position),
-      asc(productOptionValues.createdAt),
-      asc(productOptionValues.id),
-    );
+  );
   // Grouped by parent id once (values arrive in position order, so each list keeps it).
   const valuesOf = new Map<string, OptionValueRow[]>();
   for (const v of values) {
@@ -112,14 +118,16 @@ export async function variantValueIds(
 ): Promise<Map<string, Map<string, string>>> {
   const out = new Map<string, Map<string, string>>();
   if (variantIds.length === 0) return out;
-  const rows = await db
-    .select({
-      variantId: variantOptionValues.variantId,
-      optionId: variantOptionValues.optionId,
-      valueId: variantOptionValues.valueId,
-    })
-    .from(variantOptionValues)
-    .where(inArray(variantOptionValues.variantId, [...new Set(variantIds)]));
+  const rows = await selectInBatches([...new Set(variantIds)], (batch) =>
+    db
+      .select({
+        variantId: variantOptionValues.variantId,
+        optionId: variantOptionValues.optionId,
+        valueId: variantOptionValues.valueId,
+      })
+      .from(variantOptionValues)
+      .where(inArray(variantOptionValues.variantId, batch)),
+  );
   for (const r of rows) {
     const m = out.get(r.variantId) ?? new Map<string, string>();
     m.set(r.optionId, r.valueId);
@@ -138,17 +146,19 @@ export async function variantOptionPairs(
 ): Promise<Map<string, OptionPair[]>> {
   const out = new Map<string, OptionPair[]>();
   if (variantIds.length === 0) return out;
-  const rows = await db
-    .select({
-      variantId: variantOptionValues.variantId,
-      name: productOptions.name,
-      value: productOptionValues.label,
-    })
-    .from(variantOptionValues)
-    .innerJoin(productOptions, eq(productOptions.id, variantOptionValues.optionId))
-    .innerJoin(productOptionValues, eq(productOptionValues.id, variantOptionValues.valueId))
-    .where(inArray(variantOptionValues.variantId, [...new Set(variantIds)]))
-    .orderBy(asc(productOptions.position), asc(productOptions.createdAt), asc(productOptions.id));
+  const rows = await selectInBatches([...new Set(variantIds)], (batch) =>
+    db
+      .select({
+        variantId: variantOptionValues.variantId,
+        name: productOptions.name,
+        value: productOptionValues.label,
+      })
+      .from(variantOptionValues)
+      .innerJoin(productOptions, eq(productOptions.id, variantOptionValues.optionId))
+      .innerJoin(productOptionValues, eq(productOptionValues.id, variantOptionValues.valueId))
+      .where(inArray(variantOptionValues.variantId, batch))
+      .orderBy(asc(productOptions.position), asc(productOptions.createdAt), asc(productOptions.id)),
+  );
   for (const id of variantIds) out.set(id, []);
   for (const r of rows) out.get(r.variantId)?.push({ name: r.name, value: r.value });
   return out;

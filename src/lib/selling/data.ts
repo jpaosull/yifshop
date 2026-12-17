@@ -3,6 +3,7 @@
 import { and, eq, gt, inArray, isNotNull, ne, or, type SQL, sql } from "drizzle-orm";
 import { orderLines, orders, products, productVariants, type StoreExecutor } from "@/db";
 import { type BuyerIdentity, identityKnown } from "@/lib/buyers/identity";
+import { selectInBatches } from "@/lib/db/batches";
 import { sentUnits } from "@/lib/returns/core";
 import {
   checkPurchaseLimits,
@@ -50,23 +51,26 @@ export async function sellLimits(
 ): Promise<Map<string, SellLimitState>> {
   const out = new Map<string, SellLimitState>();
   if (variantIds.length === 0) return out;
-  const rows = await db
-    .select({
-      id: productVariants.id,
-      limit: productVariants.sellLimit,
-      from: productVariants.sellLimitFrom,
-      name: productVariants.sellLimitName,
-      sold: sql<number>`(
-        SELECT coalesce(sum(${soldUnits(sql`ol`, sql`o`)}), 0)::int
-        FROM ${orderLines} ol JOIN ${orders} o ON o.id = ol.order_id
-        WHERE ol.variant_id = ${productVariants}.id
-          AND o.placed_at >= ${productVariants}.sell_limit_from
-          AND o.status <> 'cancelled'
-          ${excludeOrderId ? sql`AND o.id <> ${excludeOrderId}` : sql``}
-      )`,
-    })
-    .from(productVariants)
-    .where(and(inArray(productVariants.id, [...new Set(variantIds)]), isNotNull(productVariants.sellLimit)));
+  // In batches: the shop's listings ask for every variant in the catalogue (src/lib/db/batches.ts).
+  const rows = await selectInBatches([...new Set(variantIds)], (batch) =>
+    db
+      .select({
+        id: productVariants.id,
+        limit: productVariants.sellLimit,
+        from: productVariants.sellLimitFrom,
+        name: productVariants.sellLimitName,
+        sold: sql<number>`(
+          SELECT coalesce(sum(${soldUnits(sql`ol`, sql`o`)}), 0)::int
+          FROM ${orderLines} ol JOIN ${orders} o ON o.id = ol.order_id
+          WHERE ol.variant_id = ${productVariants}.id
+            AND o.placed_at >= ${productVariants}.sell_limit_from
+            AND o.status <> 'cancelled'
+            ${excludeOrderId ? sql`AND o.id <> ${excludeOrderId}` : sql``}
+        )`,
+      })
+      .from(productVariants)
+      .where(and(inArray(productVariants.id, batch), isNotNull(productVariants.sellLimit))),
+  );
   for (const r of rows) {
     if (r.limit === null || r.from === null) continue;
     const sold = Number(r.sold);
